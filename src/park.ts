@@ -1,8 +1,1150 @@
 import * as T from 'three'
-import type {Park} from './contracts'
-export function createPark(low:boolean):Park{
- const scene=new T.Scene()
- scene.background=new T.Color(0x9fe5ff)
- scene.add(new T.Mesh(new T.BoxGeometry(64,.05,64),new T.MeshBasicMaterial({color:0x207654})))
- return {scene,update(frame){},dispose(){}}
+import {
+  BALL_RADIUS,
+  BASES,
+  CONTACT,
+  PIN_HEIGHT,
+  center,
+  type Base,
+  type Frame,
+  type Park,
+  type Pin,
+} from './contracts'
+import {
+  buildStadium,
+  createBatGeometry,
+  createFallenCap,
+  createHumanoidRig,
+  createPinGeometry,
+  createRectFrameGeometry,
+} from '../art/geometry'
+import { ArtRegistry, createParkTextures } from '../art/textures'
+
+const MAX_PINS = 30
+const PARTICLE_COUNT = 28
+const TRAIL_COUNT = 14
+const LEAN_SEGMENTS = 10
+
+type Particle = {
+  active: boolean
+  x: number
+  y: number
+  z: number
+  vx: number
+  vy: number
+  vz: number
+  age: number
+  life: number
+  size: number
+  color: number
+}
+
+type Shockwave = {
+  mesh: T.Mesh
+  mat: T.MeshBasicMaterial
+  age: number
+  life: number
+  maxScale: number
+}
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v
+}
+
+function lerpAngle(current: number, target: number, alpha: number): number {
+  let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI
+  if (diff < -Math.PI) diff += Math.PI * 2
+  return current + diff * alpha
+}
+
+export function createPark(low: boolean): Park {
+  const reg = new ArtRegistry()
+  const scene = new T.Scene()
+  const textures = createParkTextures(reg, low)
+
+  // --- Lighting Rig (Bright Broadcast Ballpark) ---
+  const hemi = new T.HemisphereLight(0xd6eeff, 0x3b6d47, 0.92)
+  scene.add(hemi)
+
+  const sun = new T.DirectionalLight(0xfff5dc, 1.55)
+  sun.position.set(24, 38, 22)
+  if (!low) {
+    sun.castShadow = true
+    sun.shadow.mapSize.set(1024, 1024)
+    sun.shadow.camera.near = 10
+    sun.shadow.camera.far = 96
+    sun.shadow.camera.left = -32
+    sun.shadow.camera.right = 32
+    sun.shadow.camera.top = 34
+    sun.shadow.camera.bottom = -28
+    sun.shadow.bias = -0.0008
+  }
+  scene.add(sun)
+
+  if (!low) {
+    const rim = new T.DirectionalLight(0x9bc8f7, 0.45)
+    rim.position.set(-22, 16, -28)
+    scene.add(rim)
+  }
+
+  // --- Stadium Architecture ---
+  const stadium = buildStadium(scene, reg, textures, low)
+
+  // --- Hand-Crafted Instanced Pins + Grounded Contact Shadows ---
+  const pinGeo = createPinGeometry(reg, low ? 10 : 18)
+  const pinMat = reg.mat(
+    low
+      ? new T.MeshLambertMaterial({ color: 0xfaf6ec })
+      : new T.MeshStandardMaterial({
+          color: 0xffffff,
+          ...(textures.pin ? { map: textures.pin } : {}),
+          roughness: 0.24,
+          metalness: 0.04,
+        }),
+  )
+  const pinMesh = new T.InstancedMesh(pinGeo, pinMat, MAX_PINS)
+  pinMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  if (!low) {
+    pinMesh.castShadow = true
+    pinMesh.receiveShadow = true
+  }
+  scene.add(pinMesh)
+
+  const pinShadowGeo = reg.geo(new T.PlaneGeometry(1, 1))
+  pinShadowGeo.rotateX(-Math.PI / 2)
+  const pinShadowMat = reg.mat(
+    new T.MeshBasicMaterial({
+      map: textures.shadow,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.74,
+    }),
+  )
+  const pinShadows = new T.InstancedMesh(pinShadowGeo, pinShadowMat, MAX_PINS)
+  pinShadows.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  scene.add(pinShadows)
+
+  // --- Active Base Deck Highlight & Last-Pin Broadcast Beacons ---
+  const deckGlowMats = new Map<Base, T.MeshBasicMaterial>()
+  const baseGoalMats = new Map<Base, T.MeshBasicMaterial>()
+  const deckFrameGeo = createRectFrameGeometry(reg, 4.65, 4.95, 0.22)
+  const goalRingGeo = reg.geo(new T.RingGeometry(0.62, 0.94, low ? 16 : 24))
+  goalRingGeo.rotateX(-Math.PI / 2)
+  for (const base of BASES) {
+    const c = center(base)
+    const angleToHome = Math.atan2(c.x, -c.z)
+    const g = new T.Group()
+    g.position.set(c.x, 0.018, c.z)
+    g.rotation.y = -angleToHome
+
+    // Single hollow perimeter frame mesh per base (1 draw call when visible)
+    const frameMat = reg.mat(
+      new T.MeshBasicMaterial({
+        color: 0xffcf48,
+        transparent: true,
+        opacity: 0,
+        side: T.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    deckGlowMats.set(base, frameMat)
+    const frameMesh = new T.Mesh(deckFrameGeo, frameMat)
+    frameMesh.position.set(0, 0, -0.35)
+    frameMesh.visible = false
+    frameMesh.userData.isDeckFrame = true
+    g.add(frameMesh)
+
+    // Runner destination finish-line halo around the base bag
+    const goalMat = reg.mat(
+      new T.MeshBasicMaterial({
+        color: 0x35e8ff,
+        transparent: true,
+        opacity: 0,
+        side: T.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    baseGoalMats.set(base, goalMat)
+    const goalRing = new T.Mesh(goalRingGeo, goalMat)
+    goalRing.position.set(0, 0.01, 1.98)
+    goalRing.visible = false
+    goalRing.userData.isGoalRing = true
+    g.add(goalRing)
+
+    g.userData.frameMesh = frameMesh
+    g.userData.goalRing = goalRing
+    g.userData.base = base
+    scene.add(g)
+  }
+  const deckHighlightGroups = scene.children.filter((obj) => obj.userData.base !== undefined)
+
+  // Pooled standing-pin target rings + last-pin broadcast beacons (max 10 per active rack)
+  const standingRings: T.Mesh[] = []
+  const standingBeacons: T.Group[] = []
+  const standingRingGeo = reg.geo(new T.RingGeometry(0.32, 0.54, low ? 12 : 20))
+  standingRingGeo.rotateX(-Math.PI / 2)
+  const standingRingMat = reg.mat(
+    new T.MeshBasicMaterial({
+      color: 0xffd23f,
+      transparent: true,
+      opacity: 0.92,
+      side: T.DoubleSide,
+      depthWrite: false,
+    }),
+  )
+  const beaconBeamGeo = reg.geo(new T.CylinderGeometry(0.06, 0.32, 2.05, low ? 8 : 14, 1, true))
+  const beaconBeamMat = reg.mat(
+    new T.MeshBasicMaterial({
+      color: 0xffd54a,
+      transparent: true,
+      opacity: 0.22,
+      side: T.DoubleSide,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+  )
+  const beaconCapGeo = reg.geo(new T.ConeGeometry(0.26, 0.44, 4))
+  beaconCapGeo.rotateX(Math.PI)
+  const beaconCapMat = reg.mat(new T.MeshBasicMaterial({ color: 0xffd23f }))
+
+  for (let i = 0; i < 10; i++) {
+    const ring = new T.Mesh(standingRingGeo, standingRingMat)
+    ring.visible = false
+    scene.add(ring)
+    standingRings.push(ring)
+
+    const beacon = new T.Group()
+    const beam = new T.Mesh(beaconBeamGeo, beaconBeamMat)
+    beam.position.y = 1.02
+    const crown = new T.Mesh(beaconCapGeo, beaconCapMat)
+    crown.position.y = 1.82
+    beacon.add(beam, crown)
+    beacon.visible = false
+    scene.add(beacon)
+    standingBeacons.push(beacon)
+  }
+
+  // --- Readable Home-Plate Release Cue System (Phone-First Legibility) ---
+  const cueGroup = new T.Group()
+  cueGroup.position.set(0, 0.019, 0)
+  scene.add(cueGroup)
+
+  // Fixed high-contrast contact sweet-spot ring around home plate
+  const sweetRingMat = reg.mat(
+    new T.MeshBasicMaterial({
+      color: 0xf8fafc,
+      transparent: true,
+      opacity: 0.72,
+      side: T.DoubleSide,
+      depthWrite: false,
+    }),
+  )
+  const sweetRing = new T.Mesh(reg.geo(new T.RingGeometry(0.84, 1.02, low ? 20 : 36)), sweetRingMat)
+  sweetRing.rotation.x = -Math.PI / 2
+  cueGroup.add(sweetRing)
+
+  // Crisp lateral contact line across z = 0
+  const contactLineMat = reg.mat(
+    new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.65, depthWrite: false }),
+  )
+  const contactLine = new T.Mesh(reg.geo(new T.PlaneGeometry(3.6, 0.1)), contactLineMat)
+  contactLine.rotation.x = -Math.PI / 2
+  cueGroup.add(contactLine)
+
+  // Dynamic converging timing ring driven by approaching ball distance to z = 0
+  const approachRingMat = reg.mat(
+    new T.MeshBasicMaterial({
+      color: 0x3ef28f,
+      transparent: true,
+      opacity: 0.9,
+      side: T.DoubleSide,
+      depthWrite: false,
+    }),
+  )
+  const approachRing = new T.Mesh(reg.geo(new T.RingGeometry(0.86, 1.08, low ? 20 : 36)), approachRingMat)
+  approachRing.rotation.x = -Math.PI / 2
+  approachRing.position.y = 0.004
+  approachRing.visible = false
+  cueGroup.add(approachRing)
+
+  // 3 directional release-window chevrons (Early -> 3B left, Center -> 2B straight, Late -> 1B right)
+  const makeChevronGeo = () => {
+    const sh = new T.Shape()
+    sh.moveTo(0, 0.45)
+    sh.lineTo(-0.34, -0.18)
+    sh.lineTo(-0.14, -0.18)
+    sh.lineTo(0, 0.12)
+    sh.lineTo(0.14, -0.18)
+    sh.lineTo(0.34, -0.18)
+    sh.closePath()
+    const g = reg.geo(new T.ShapeGeometry(sh))
+    g.rotateX(-Math.PI / 2)
+    return g
+  }
+  const chevronGeo = makeChevronGeo()
+  const aimChevronMats: T.MeshBasicMaterial[] = []
+  const aimSpecs: [number, number, number][] = [
+    [-1.55, -1.9, Math.PI / 4], // Early -> 3B
+    [0, -2.3, 0], // Center -> 2B
+    [1.55, -1.9, -Math.PI / 4], // Late -> 1B
+  ]
+  for (const [cx, cz, yaw] of aimSpecs) {
+    const m = reg.mat(
+      new T.MeshBasicMaterial({ color: 0xf4e8c1, transparent: true, opacity: 0.35, depthWrite: false }),
+    )
+    aimChevronMats.push(m)
+    const mesh = new T.Mesh(chevronGeo, m)
+    mesh.position.set(cx, 0.002, cz)
+    mesh.rotation.y = yaw
+    cueGroup.add(mesh)
+  }
+
+  // Inside-pitch danger apron around batter's box (flashes crimson when frame.inside is true)
+  const dangerMat = reg.mat(
+    new T.MeshBasicMaterial({
+      color: 0xff2d44,
+      transparent: true,
+      opacity: 0,
+      side: T.DoubleSide,
+      depthWrite: false,
+    }),
+  )
+  const dangerPlate = new T.Mesh(reg.geo(new T.RingGeometry(0.45, 1.38, low ? 16 : 24)), dangerMat)
+  dangerPlate.rotation.x = -Math.PI / 2
+  dangerPlate.position.set(-0.92, 0.005, 0.18)
+  cueGroup.add(dangerPlate)
+
+  // World-space Lean / Power segmented gauge arc around the batter's box (1 instanced draw call!)
+  const leanSegGeo = reg.geo(new T.PlaneGeometry(0.24, 0.16))
+  leanSegGeo.rotateX(-Math.PI / 2)
+  const leanGaugeMat = reg.mat(
+    new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92, depthWrite: false }),
+  )
+  const leanGaugeMesh = new T.InstancedMesh(leanSegGeo, leanGaugeMat, LEAN_SEGMENTS)
+  leanGaugeMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  const leanBasePos: [number, number, number][] = []
+  for (let i = 0; i < LEAN_SEGMENTS; i++) {
+    const t = i / (LEAN_SEGMENTS - 1)
+    const theta = Math.PI * 0.62 + t * Math.PI * 0.76
+    const r = 1.65
+    leanBasePos.push([-0.75 + Math.cos(theta) * r, 0.15 + Math.sin(theta) * r, -theta + Math.PI / 2])
+  }
+  cueGroup.add(leanGaugeMesh)
+
+  // --- Bowling Ball + Ground Shadow + Velocity Trail ---
+  const ballGeo = reg.geo(new T.SphereGeometry(BALL_RADIUS, low ? 14 : 24, low ? 10 : 16))
+  const ballMat = reg.mat(
+    low
+      ? new T.MeshLambertMaterial({ color: 0x2a1a3d })
+      : new T.MeshStandardMaterial({
+          color: 0xffffff,
+          ...(textures.ball ? { map: textures.ball } : {}),
+          roughness: 0.18,
+          metalness: 0.16,
+        }),
+  )
+  const ballMesh = new T.Mesh(ballGeo, ballMat)
+  if (!low) ballMesh.castShadow = true
+  scene.add(ballMesh)
+
+  // High-visibility equator rim in low mode so spin still reads cleanly without texture
+  if (low) {
+    const stripe = new T.Mesh(
+      reg.geo(new T.TorusGeometry(BALL_RADIUS * 0.99, 0.032, 6, 16)),
+      reg.mat(new T.MeshBasicMaterial({ color: 0xffa630 })),
+    )
+    ballMesh.add(stripe)
+  }
+
+  const ballShadow = new T.Mesh(
+    reg.geo(new T.PlaneGeometry(BALL_RADIUS * 3.1, BALL_RADIUS * 3.1)),
+    reg.mat(
+      new T.MeshBasicMaterial({
+        map: textures.shadow,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.82,
+      }),
+    ),
+  )
+  ballShadow.rotation.x = -Math.PI / 2
+  ballShadow.position.y = 0.017
+  scene.add(ballShadow)
+
+  // Dynamic ball trail in high mode (1 instanced draw call)
+  let trailMesh: T.InstancedMesh | null = null
+  const trailPos: T.Vector3[] = []
+  let trailHead = 0
+  if (!low) {
+    trailMesh = new T.InstancedMesh(
+      reg.geo(new T.SphereGeometry(BALL_RADIUS * 0.55, 8, 6)),
+      reg.mat(
+        new T.MeshBasicMaterial({
+          color: 0xffc154,
+          transparent: true,
+          opacity: 0.34,
+          depthWrite: false,
+        }),
+      ),
+      TRAIL_COUNT,
+    )
+    trailMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    scene.add(trailMesh)
+    for (let i = 0; i < TRAIL_COUNT; i++) trailPos.push(new T.Vector3(0, -10, 0))
+  }
+
+  // --- Actors: Batter + Bat + Swing Smear + Fallen Cap, Runner, Fielder, Pitcher ---
+  const offensePalette = {
+    jersey: 0xf7f2e4,
+    pants: 0xe6e0d2,
+    accent: 0x1d4e89,
+    cap: 0x1d4e89,
+    skin: 0xdca57c,
+  }
+  const defensePalette = {
+    jersey: 0x172b45,
+    pants: 0xd8dde5,
+    accent: 0xc92a35,
+    cap: 0xc92a35,
+    skin: 0xd2976e,
+    ringColor: 0xff7847,
+  }
+
+  const batter = createHumanoidRig(reg, textures, offensePalette, low)
+  batter.root.position.set(-1.28, 0, 0.24)
+  batter.root.rotation.y = Math.PI * 0.52
+  scene.add(batter.root)
+
+  // Heavy lathe-turned ash bat attached to batter's hands
+  const batPivot = new T.Group()
+  batPivot.position.set(0.32, 1.32, 0.24)
+  const batMesh = new T.Mesh(
+    createBatGeometry(reg, low),
+    reg.mat(
+      low
+        ? new T.MeshLambertMaterial({ color: 0xd8a86a })
+        : new T.MeshStandardMaterial({ color: 0xdfb174, roughness: 0.36, metalness: 0.04 }),
+    ),
+  )
+  batMesh.rotation.z = -Math.PI * 0.42
+  if (!low) batMesh.castShadow = true
+  batPivot.add(batMesh)
+  batter.body.add(batPivot)
+
+  // Translucent bat swing smear fan
+  const smearMat = reg.mat(
+    new T.MeshBasicMaterial({
+      color: 0xfff0b3,
+      transparent: true,
+      opacity: 0,
+      side: T.DoubleSide,
+      depthWrite: false,
+    }),
+  )
+  const smearMesh = new T.Mesh(
+    reg.geo(new T.RingGeometry(0.45, 1.52, 14, 1, -0.9, 1.8)),
+    smearMat,
+  )
+  smearMesh.rotation.x = -Math.PI / 2
+  smearMesh.position.set(-0.35, 0.96, 0.1)
+  scene.add(smearMesh)
+
+  // Deadpan fallen baseball cap (shown on HBP death, zero gore)
+  const fallenCap = createFallenCap(reg, low)
+  const capShadow = new T.Mesh(
+    reg.geo(new T.PlaneGeometry(0.7, 0.7)),
+    reg.mat(
+      new T.MeshBasicMaterial({
+        map: textures.shadow,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.65,
+      }),
+    ),
+  )
+  capShadow.rotation.x = -Math.PI / 2
+  capShadow.position.y = 0.016
+  fallenCap.add(capShadow)
+  fallenCap.position.set(-0.82, 0, 0.38)
+  fallenCap.rotation.set(0.06, 0.65, -0.08)
+  fallenCap.visible = false
+  scene.add(fallenCap)
+
+  // Runner (continuous visibility across diamond & phone viewports)
+  const runner = createHumanoidRig(
+    reg,
+    textures,
+    { ...offensePalette, ringColor: 0x35e8ff, overheadMarker: true },
+    low,
+  )
+  runner.root.visible = false
+  scene.add(runner.root)
+
+  // Fielder
+  const fielder = createHumanoidRig(reg, textures, defensePalette, low)
+  fielder.root.position.set(5, 0, -18)
+  scene.add(fielder.root)
+
+  // Pitcher at top of center lane
+  const pitcher = createHumanoidRig(
+    reg,
+    textures,
+    { jersey: 0x172b45, pants: 0xd8dde5, accent: 0xc92a35, cap: 0x172b45, skin: 0xdca57c },
+    low,
+  )
+  pitcher.root.position.set(0, 0, -15.2)
+  scene.add(pitcher.root)
+
+  // --- Impact Particle Pool (1 draw call) & Shockwaves ---
+  const particles: Particle[] = []
+  for (let i = 0; i < PARTICLE_COUNT; i++) {
+    particles.push({
+      active: false,
+      x: 0,
+      y: -10,
+      z: 0,
+      vx: 0,
+      vy: 0,
+      vz: 0,
+      age: 0,
+      life: 1,
+      size: 0.1,
+      color: 0xffffff,
+    })
+  }
+  const particleMesh = new T.InstancedMesh(
+    reg.geo(new T.BoxGeometry(0.14, 0.14, 0.14)),
+    reg.mat(new T.MeshBasicMaterial({ color: 0xffffff })),
+    PARTICLE_COUNT,
+  )
+  particleMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  scene.add(particleMesh)
+
+  const shockwaves: Shockwave[] = []
+  const waveGeo = reg.geo(new T.RingGeometry(0.65, 1.0, low ? 16 : 28))
+  waveGeo.rotateX(-Math.PI / 2)
+  for (let i = 0; i < 3; i++) {
+    const mat = reg.mat(
+      new T.MeshBasicMaterial({
+        color: 0xffe484,
+        transparent: true,
+        opacity: 0,
+        side: T.DoubleSide,
+        depthWrite: false,
+      }),
+    )
+    const mesh = new T.Mesh(waveGeo, mat)
+    mesh.visible = false
+    scene.add(mesh)
+    shockwaves.push({ mesh, mat, age: 1, life: 1, maxScale: 3 })
+  }
+
+  // --- Scratch Math Objects (Zero Per-Frame GC Allocations) ---
+  const dummy = new T.Object3D()
+  const tmpQuat = new T.Quaternion()
+  const tmpUp = new T.Vector3()
+  const tmpAxis = new T.Vector3()
+  const tmpStepQuat = new T.Quaternion()
+  const tmpCol = new T.Color()
+
+  // --- Persistent Play Animation State ---
+  let prevTick = -1
+  let prevBallX = 0
+  let prevBallY = BALL_RADIUS
+  let prevBallZ = -14
+  let prevRunnerX = 0
+  let prevRunnerZ = 0
+  let prevFielderX = 5
+  let prevFielderZ = -18
+  let runnerYaw = -Math.PI / 4
+  let fielderYaw = 0
+  let runnerStride = 0
+  let fielderStride = 0
+  let hasSwung = false
+  let swingAge = 999
+  let hasContact = false
+  let isDead = false
+  let pickupAge = 999
+  let returnAge = 999
+  let foulFlashSide: -1 | 0 | 1 = 0
+  let foulFlashAge = 999
+  let celebrateAge = 999
+  let particleSeed = 5151
+
+  const nextRand = () => {
+    particleSeed = (particleSeed * 16807) % 2147483647
+    return (particleSeed - 1) / 2147483646
+  }
+
+  const spawnBurst = (
+    x: number,
+    y: number,
+    z: number,
+    count: number,
+    speed: number,
+    colorA: number,
+    colorB: number,
+  ) => {
+    let spawned = 0
+    for (let i = 0; i < PARTICLE_COUNT && spawned < count; i++) {
+      const p = particles[i]
+      if (p.active) continue
+      const ang = nextRand() * Math.PI * 2
+      const spd = speed * (0.45 + nextRand() * 0.85)
+      p.active = true
+      p.x = x
+      p.y = y
+      p.z = z
+      p.vx = Math.cos(ang) * spd
+      p.vy = speed * (0.45 + nextRand() * 0.85)
+      p.vz = Math.sin(ang) * spd
+      p.age = 0
+      p.life = 0.28 + nextRand() * 0.26
+      p.size = 0.65 + nextRand() * 0.85
+      p.color = spawned % 2 === 0 ? colorA : colorB
+      spawned++
+    }
+  }
+
+  const spawnShockwave = (x: number, z: number, color: number, maxScale: number, life = 0.34) => {
+    for (const sw of shockwaves) {
+      if (sw.age >= sw.life) {
+        sw.mesh.position.set(x, 0.028, z)
+        sw.mat.color.setHex(color)
+        sw.age = 0
+        sw.life = life
+        sw.maxScale = maxScale
+        sw.mesh.visible = true
+        return
+      }
+    }
+  }
+
+  const resetPlayVisuals = (frame: Frame) => {
+    hasSwung = false
+    swingAge = 999
+    hasContact = false
+    isDead = false
+    pickupAge = 999
+    returnAge = 999
+    foulFlashSide = 0
+    foulFlashAge = 999
+    celebrateAge = 999
+    fallenCap.visible = false
+    batter.root.visible = true
+    runner.root.visible = false
+    smearMat.opacity = 0
+    ballMesh.quaternion.identity()
+    prevBallX = frame.ball.x
+    prevBallY = frame.ball.y
+    prevBallZ = frame.ball.z
+    prevRunnerX = frame.runner.x
+    prevRunnerZ = frame.runner.z
+    prevFielderX = frame.fielder.x
+    prevFielderZ = frame.fielder.z
+    runnerStride = 0
+    fielderStride = 0
+    for (const p of particles) p.active = false
+    for (const sw of shockwaves) {
+      sw.age = sw.life
+      sw.mesh.visible = false
+    }
+    for (const tp of trailPos) tp.set(0, -10, 0)
+  }
+
+  const update = (frame: Frame): void => {
+    const isReset = prevTick < 0 || frame.tick < prevTick || (frame.tick <= 1 && prevTick > 2)
+    if (isReset) resetPlayVisuals(frame)
+
+    const dtTicks = isReset ? 1 : Math.max(0, Math.min(12, frame.tick - prevTick))
+    const dt = dtTicks / 120
+    prevTick = frame.tick
+
+    // --- Process Current-Tick Events ---
+    for (const ev of frame.events) {
+      if (ev.kind === 'swing') {
+        hasSwung = true
+        swingAge = 0
+      } else if (ev.kind === 'contact') {
+        hasContact = true
+        hasSwung = true
+        if (swingAge > 0.25) swingAge = 0.04
+        const pwr = clamp(ev.power ?? 1, 0.5, 2.0)
+        spawnBurst(frame.ball.x, Math.max(0.45, frame.ball.y), frame.ball.z, low ? 8 : 16, 6.5 * pwr, 0xffe484, 0xffffff)
+        spawnShockwave(frame.ball.x, frame.ball.z, 0xffe47a, 2.4 + pwr * 1.1, 0.34)
+      } else if (ev.kind === 'pin') {
+        const hitPin = frame.pins.find((p) => p.base === ev.base && p.id === ev.id)
+        if (hitPin) {
+          spawnBurst(hitPin.pos.x, hitPin.pos.y, hitPin.pos.z, low ? 3 : 6, 4.2, 0xf7f2e2, 0xd8323c)
+          spawnShockwave(hitPin.pos.x, hitPin.pos.z, 0xfaf2d6, 1.35, 0.24)
+        }
+      } else if (ev.kind === 'pickup') {
+        pickupAge = 0
+      } else if (ev.kind === 'return') {
+        returnAge = 0
+        spawnShockwave(frame.fielder.x, frame.fielder.z, 0xff8a47, 1.8, 0.28)
+      } else if (ev.kind === 'death') {
+        isDead = true
+        fallenCap.visible = true
+      } else if (ev.kind === 'foul') {
+        foulFlashSide = frame.ball.x < 0 ? -1 : 1
+        foulFlashAge = 0
+      } else if (ev.kind === 'homer' || ev.kind === 'clear') {
+        celebrateAge = 0
+        if (ev.kind === 'homer') {
+          spawnBurst(frame.ball.x, Math.min(8, Math.max(1.5, frame.ball.y)), frame.ball.z, 18, 9.0, 0xffd54a, 0x3ef28f)
+        }
+      }
+    }
+
+    if (frame.play?.result === 'death') {
+      isDead = true
+      fallenCap.visible = true
+    } else if ((frame.play?.result === 'homer' || frame.play?.result === 'clear') && celebrateAge > 10) {
+      celebrateAge = 0
+    }
+
+    swingAge += dt
+    pickupAge += dt
+    returnAge += dt
+    foulFlashAge += dt
+    celebrateAge += dt
+
+    // --- 1. Update All 30 Instanced Pins + Grounded Contact Shadows ---
+    const activeBase = frame.base
+    const activeStanding: Pin[] = []
+    const pinCount = Math.min(MAX_PINS, frame.pins.length)
+    for (let i = 0; i < MAX_PINS; i++) {
+      if (i >= pinCount) {
+        dummy.position.set(0, -50, 0)
+        dummy.scale.set(0.001, 0.001, 0.001)
+        dummy.updateMatrix()
+        pinMesh.setMatrixAt(i, dummy.matrix)
+        pinShadows.setMatrixAt(i, dummy.matrix)
+        continue
+      }
+
+      const p = frame.pins[i]
+      if (activeBase && p.base === activeBase && !p.down) activeStanding.push(p)
+
+      // Pin mesh transform
+      tmpQuat.set(p.rot.x, p.rot.y, p.rot.z, p.rot.w)
+      if (tmpQuat.lengthSq() < 1e-6) tmpQuat.identity()
+      else tmpQuat.normalize()
+
+      dummy.position.set(p.pos.x, p.pos.y, p.pos.z)
+      dummy.quaternion.copy(tmpQuat)
+      dummy.scale.set(1, 1, 1)
+      dummy.updateMatrix()
+      pinMesh.setMatrixAt(i, dummy.matrix)
+
+      // Standing vs knocked-down visual contrast
+      if (p.down) {
+        tmpCol.setHex(0xb4bcc5)
+      } else if (activeBase === p.base) {
+        tmpCol.setHex(0xffffff)
+      } else {
+        tmpCol.setHex(0xf4f0e4)
+      }
+      pinMesh.setColorAt(i, tmpCol)
+
+      // Grounded Contact Shadow: circular when upright, elongated along tilt axis when fallen
+      tmpUp.set(0, 1, 0).applyQuaternion(tmpQuat)
+      const upright = Math.abs(tmpUp.y)
+      const lift = Math.max(0, p.pos.y - PIN_HEIGHT * 0.5)
+      const liftAtten = 1 / (1 + lift * 0.45)
+      const sx = (0.72 - (1 - upright) * 0.14) * liftAtten
+      const sz = (0.72 + (1 - upright) * 0.88) * liftAtten
+      const yaw = upright < 0.98 ? Math.atan2(tmpUp.x, tmpUp.z) : 0
+
+      dummy.position.set(p.pos.x, 0.015, p.pos.z)
+      dummy.rotation.set(0, yaw, 0)
+      dummy.scale.set(sx, 1, sz)
+      dummy.updateMatrix()
+      pinShadows.setMatrixAt(i, dummy.matrix)
+    }
+    pinMesh.instanceMatrix.needsUpdate = true
+    if (pinMesh.instanceColor) pinMesh.instanceColor.needsUpdate = true
+    pinShadows.instanceMatrix.needsUpdate = true
+
+    // --- 2. Active Rack Perimeter Glow & Last-Pin Broadcast Beacons ---
+    const pulse = 0.5 + 0.5 * Math.sin(frame.tick * 0.14)
+    for (const grp of deckHighlightGroups) {
+      const base = grp.userData.base as Base
+      const isActive = activeBase === base
+      const frameMesh = grp.userData.frameMesh as T.Mesh
+      const goalRing = grp.userData.goalRing as T.Mesh
+      frameMesh.visible = isActive
+      goalRing.visible = isActive
+      if (isActive) {
+        deckGlowMats.get(base)!.opacity = 0.58 + pulse * 0.34
+        baseGoalMats.get(base)!.opacity = 0.65 + pulse * 0.3
+      }
+    }
+
+    const showStandingHints = Boolean(activeBase) && activeStanding.length > 0 && activeStanding.length < 10
+    const showLastPinBeacons = showStandingHints && activeStanding.length <= 4
+    for (let i = 0; i < 10; i++) {
+      const p = showStandingHints ? activeStanding[i] : undefined
+      const ring = standingRings[i]
+      const beacon = standingBeacons[i]
+      if (p) {
+        ring.visible = true
+        ring.position.set(p.pos.x, 0.022, p.pos.z)
+        const s = 0.92 + pulse * 0.22
+        ring.scale.set(s, 1, s)
+
+        if (showLastPinBeacons) {
+          beacon.visible = true
+          beacon.position.set(p.pos.x, 0.02, p.pos.z)
+          beacon.rotation.y = frame.tick * 0.05
+          const bScale = activeStanding.length === 1 ? 1.18 + pulse * 0.2 : 0.95 + pulse * 0.12
+          beacon.scale.set(bScale, 1, bScale)
+        } else {
+          beacon.visible = false
+        }
+      } else {
+        ring.visible = false
+        beacon.visible = false
+      }
+    }
+
+    // --- 3. Bowling Ball, Physical Roll Spin, Shadow & Motion Trail ---
+    const bdx = frame.ball.x - prevBallX
+    const bdy = frame.ball.y - prevBallY
+    const bdz = frame.ball.z - prevBallZ
+    const planarDist = Math.hypot(bdx, bdz)
+    ballMesh.position.set(frame.ball.x, frame.ball.y, frame.ball.z)
+    if (planarDist > 1e-4) {
+      tmpAxis.set(bdz / planarDist, 0, -bdx / planarDist)
+      tmpStepQuat.setFromAxisAngle(tmpAxis, planarDist / BALL_RADIUS)
+      ballMesh.quaternion.premultiply(tmpStepQuat)
+    }
+
+    const ballAlt = Math.max(0, frame.ball.y - BALL_RADIUS)
+    ballShadow.position.set(frame.ball.x, 0.017, frame.ball.z)
+    const shScale = 1 + ballAlt * 0.14
+    ballShadow.scale.set(shScale, shScale, 1)
+    ;(ballShadow.material as T.MeshBasicMaterial).opacity = clamp(0.84 / (1 + ballAlt * 0.42), 0.12, 0.84)
+
+    if (trailMesh) {
+      if (planarDist > 0.06 && frame.tick % 2 === 0) {
+        trailPos[trailHead].set(frame.ball.x, frame.ball.y, frame.ball.z)
+        trailHead = (trailHead + 1) % TRAIL_COUNT
+      } else if (planarDist < 0.015 && frame.tick % 3 === 0) {
+        trailPos[trailHead].set(0, -10, 0)
+        trailHead = (trailHead + 1) % TRAIL_COUNT
+      }
+      for (let i = 0; i < TRAIL_COUNT; i++) {
+        const idx = (trailHead - 1 - i + TRAIL_COUNT) % TRAIL_COUNT
+        const tp = trailPos[idx]
+        const ageNorm = i / TRAIL_COUNT
+        const sc = tp.y < -5 ? 0.001 : (1 - ageNorm) * 0.92
+        dummy.position.copy(tp)
+        dummy.rotation.set(0, 0, 0)
+        dummy.scale.set(sc, sc, sc)
+        dummy.updateMatrix()
+        trailMesh.setMatrixAt(i, dummy.matrix)
+      }
+      trailMesh.instanceMatrix.needsUpdate = true
+    }
+
+    prevBallX = frame.ball.x
+    prevBallY = frame.ball.y
+    prevBallZ = frame.ball.z
+
+    // --- 4. Home-Plate Release Cue, Timing Window, Inside Danger & Lean Arc ---
+    const runnerDistFromHome = Math.hypot(frame.runner.x, frame.runner.z)
+    const isPitchIncoming =
+      !hasContact &&
+      !hasSwung &&
+      !frame.play &&
+      runnerDistFromHome < 0.3 &&
+      frame.ball.z > -15.5 &&
+      frame.ball.z < 1.9 &&
+      Math.abs(frame.ball.x) < 2.2
+
+    const lean = clamp(frame.lean, 0, 1)
+
+    if (isPitchIncoming) {
+      approachRing.visible = true
+      const distToPlate = Math.abs(frame.ball.z)
+      const normDist = clamp(distToPlate / 14, 0, 1)
+      const ringScale = 1.0 + normDist * 2.15
+      approachRing.scale.set(ringScale, ringScale, 1)
+
+      const inSweetWindow = frame.ball.z >= -2.6 && frame.ball.z <= 0.75
+      if (frame.inside) {
+        approachRingMat.color.setHex(0xff3148)
+        approachRingMat.opacity = 0.78 + pulse * 0.22
+        sweetRingMat.color.setHex(0xff4d5e)
+        sweetRingMat.opacity = 0.85
+      } else if (inSweetWindow) {
+        approachRingMat.color.setHex(0x36f58c)
+        approachRingMat.opacity = 0.96
+        sweetRingMat.color.setHex(0xffe169)
+        sweetRingMat.opacity = 0.96
+      } else {
+        approachRingMat.color.setHex(0xe8f6ff)
+        approachRingMat.opacity = 0.35 + (1 - normDist) * 0.5
+        sweetRingMat.color.setHex(0xf8fafc)
+        sweetRingMat.opacity = 0.65
+      }
+
+      // Highlight the Early (3B) -> Center (2B) -> Late (1B) chevrons in sync with ball progress
+      const timingPhase = frame.ball.z // -2.8..-0.8 early, -0.8..+0.4 center, +0.4..+1.5 late
+      const earlyLit = timingPhase > -4.2 && timingPhase < -0.55
+      const centerLit = timingPhase >= -1.1 && timingPhase <= 0.45
+      const lateLit = timingPhase > 0.25 && timingPhase < 1.8
+      aimChevronMats[0].opacity = earlyLit ? 0.95 : 0.26
+      aimChevronMats[0].color.setHex(earlyLit ? 0xffd147 : 0xf4e8c1)
+      aimChevronMats[1].opacity = centerLit ? 0.98 : 0.28
+      aimChevronMats[1].color.setHex(centerLit ? 0x36f58c : 0xf4e8c1)
+      aimChevronMats[2].opacity = lateLit ? 0.95 : 0.26
+      aimChevronMats[2].color.setHex(lateLit ? 0xff9e54 : 0xf4e8c1)
+    } else {
+      approachRing.visible = false
+      sweetRingMat.color.setHex(0xf8fafc)
+      sweetRingMat.opacity = 0.28
+      for (const m of aimChevronMats) {
+        m.opacity = 0.16
+        m.color.setHex(0xf4e8c1)
+      }
+    }
+
+    // Inside pitch danger glow on batter's box
+    if (frame.inside && !frame.play && !hasContact) {
+      const urgency = 0.42 + lean * 0.42 + pulse * 0.16
+      dangerMat.opacity = clamp(urgency, 0.3, 0.95)
+      dangerPlate.scale.setScalar(0.95 + pulse * 0.12)
+    } else {
+      dangerMat.opacity = 0
+    }
+
+    // World-space Lean / Power gauge arc (instanced)
+    const showLean = !hasContact && !isDead && !frame.play && runnerDistFromHome < 0.3 && lean > 0.02
+    leanGaugeMesh.visible = showLean
+    if (showLean) {
+      for (let i = 0; i < LEAN_SEGMENTS; i++) {
+        const [lx, lz, lyaw] = leanBasePos[i]
+        const threshold = (i + 0.5) / LEAN_SEGMENTS
+        const lit = lean >= threshold
+        dummy.position.set(lx, 0.006, lz)
+        dummy.rotation.set(0, lyaw, 0)
+        dummy.scale.set(lit ? 1.1 : 0.72, 1, lit ? 1.15 : 0.72)
+        dummy.updateMatrix()
+        leanGaugeMesh.setMatrixAt(i, dummy.matrix)
+        if (lit) {
+          if (frame.inside && lean > 0.4) tmpCol.setHex(0xff364c)
+          else if (threshold > 0.72) tmpCol.setHex(0xff9f2e)
+          else tmpCol.setHex(0x3ce8ff)
+        } else {
+          tmpCol.setHex(0x6e8599)
+        }
+        leanGaugeMesh.setColorAt(i, tmpCol)
+      }
+      leanGaugeMesh.instanceMatrix.needsUpdate = true
+      if (leanGaugeMesh.instanceColor) leanGaugeMesh.instanceColor.needsUpdate = true
+    }
+
+    // --- 5. Batter, Bat Swing & Deadpan Fallen Cap ---
+    const showRunner = runnerDistFromHome > 0.35 || (hasContact && runnerDistFromHome > 0.12)
+
+    batter.root.visible = !showRunner && !isDead
+    if (batter.root.visible) {
+      // Lean physically shifts the batter out over home plate & cocks the bat back
+      batter.root.position.set(-1.28 + lean * 0.54, 0, 0.24 - lean * 0.08)
+      batter.body.rotation.x = lean * 0.26
+      batter.body.position.y = -lean * 0.08
+
+      if (swingAge < 0.38) {
+        const u = clamp(swingAge / 0.14, 0, 1)
+        const ease = 1 - Math.pow(1 - u, 3)
+        batPivot.rotation.y = -1.25 - lean * 0.55 + ease * 3.15
+        batter.body.rotation.y = -0.3 + ease * 1.15
+        batter.rightArm.rotation.x = -0.9 - ease * 0.4
+        batter.leftArm.rotation.x = -0.9 - ease * 0.25
+        smearMat.opacity = swingAge < 0.18 ? (1 - swingAge / 0.18) * 0.65 : 0
+        smearMesh.rotation.z = -0.4 + ease * 1.4
+      } else {
+        const cock = -0.85 - lean * 0.75
+        batPivot.rotation.y = cock
+        batter.body.rotation.y = -lean * 0.32
+        batter.rightArm.rotation.x = -0.65 - lean * 0.35
+        batter.leftArm.rotation.x = -0.55 - lean * 0.35
+        smearMat.opacity = 0
+      }
+    } else {
+      smearMat.opacity = 0
+    }
+
+    // --- 6. Runner (Continuous Phone-Legible Tracking) ---
+    runner.root.visible = showRunner && !isDead
+    const rdx = frame.runner.x - prevRunnerX
+    const rdz = frame.runner.z - prevRunnerZ
+    const rSpeed = Math.hypot(rdx, rdz)
+    if (runner.root.visible) {
+      runner.root.position.set(frame.runner.x, frame.runner.y, frame.runner.z)
+      if (rSpeed > 0.004) {
+        const targetYaw = Math.atan2(rdx, rdz)
+        runnerYaw = lerpAngle(runnerYaw, targetYaw, 0.32)
+        runnerStride += rSpeed * 2.5
+      }
+      runner.root.rotation.y = runnerYaw
+      const swing = rSpeed > 0.004 ? Math.sin(runnerStride) * 0.85 : 0
+      runner.leftLeg.rotation.x = swing
+      runner.rightLeg.rotation.x = -swing
+      runner.leftArm.rotation.x = -swing * 0.9
+      runner.rightArm.rotation.x = swing * 0.9
+      runner.body.position.y = Math.abs(Math.cos(runnerStride)) * (rSpeed > 0.004 ? 0.09 : 0)
+
+      if (runner.marker) {
+        runner.marker.position.y = 2.85 + Math.sin(frame.tick * 0.12) * 0.14
+        runner.marker.rotation.y = frame.tick * 0.06
+      }
+    }
+    prevRunnerX = frame.runner.x
+    prevRunnerZ = frame.runner.z
+
+    // --- 7. Fielder ---
+    const fdx = frame.fielder.x - prevFielderX
+    const fdz = frame.fielder.z - prevFielderZ
+    const fSpeed = Math.hypot(fdx, fdz)
+    fielder.root.position.set(frame.fielder.x, frame.fielder.y, frame.fielder.z)
+    if (fSpeed > 0.004) {
+      fielderYaw = lerpAngle(fielderYaw, Math.atan2(fdx, fdz), 0.3)
+      fielderStride += fSpeed * 2.4
+    } else {
+      // Look toward the ball or active rack when ready
+      const lookX = frame.ball.x - frame.fielder.x
+      const lookZ = frame.ball.z - frame.fielder.z
+      if (Math.hypot(lookX, lookZ) > 0.2) {
+        fielderYaw = lerpAngle(fielderYaw, Math.atan2(lookX, lookZ), 0.15)
+      }
+    }
+    fielder.root.rotation.y = fielderYaw
+    const fSwing = fSpeed > 0.004 ? Math.sin(fielderStride) * 0.78 : 0
+    fielder.leftLeg.rotation.x = fSwing
+    fielder.rightLeg.rotation.x = -fSwing
+    fielder.leftArm.rotation.x = -fSwing * 0.8
+    fielder.rightArm.rotation.x = fSwing * 0.8
+    fielder.body.rotation.x = 0
+
+    if (pickupAge < 0.35) {
+      const crouch = Math.sin((pickupAge / 0.35) * Math.PI)
+      fielder.body.rotation.x = crouch * 0.65
+      fielder.rightArm.rotation.x = -crouch * 1.1
+    } else if (returnAge < 0.45) {
+      const bowl = 1 - returnAge / 0.45
+      fielder.body.rotation.x = bowl * 0.35
+      fielder.rightArm.rotation.x = -1.65 * bowl
+    }
+    prevFielderX = frame.fielder.x
+    prevFielderZ = frame.fielder.z
+
+    // --- 8. Pitcher Delivery & Step-Aside ---
+    const pitchT = clamp(frame.tick / Math.max(1, CONTACT * 0.22), 0, 1)
+    if (frame.tick < 42) {
+      // Bowling delivery slide forward down the lane
+      pitcher.root.position.set(0, 0, -15.4 + pitchT * 1.35)
+      pitcher.root.rotation.y = 0
+      pitcher.body.rotation.x = Math.sin(pitchT * Math.PI) * 0.45
+      pitcher.rightArm.rotation.x = 0.7 - pitchT * 2.2
+      pitcher.leftLeg.rotation.x = -0.35 * pitchT
+      pitcher.rightLeg.rotation.x = 0.35 * pitchT
+    } else {
+      // Smoothly step slightly aside so line drives toward 2nd base stay unobstructed
+      const aside = clamp((frame.tick - 42) / 36, 0, 1)
+      pitcher.root.position.set(-1.55 * aside, 0, -14.05 - 1.15 * aside)
+      pitcher.root.rotation.y = aside * 0.35
+      pitcher.body.rotation.x = 0
+      pitcher.rightArm.rotation.x = 0
+      pitcher.leftLeg.rotation.x = 0
+      pitcher.rightLeg.rotation.x = 0
+    }
+
+    // --- 9. Particles, Shockwaves, Foul Gutter Glow & Stadium Life ---
+    for (let i = 0; i < PARTICLE_COUNT; i++) {
+      const p = particles[i]
+      if (!p.active) {
+        dummy.position.set(0, -50, 0)
+        dummy.scale.set(0.001, 0.001, 0.001)
+        dummy.updateMatrix()
+        particleMesh.setMatrixAt(i, dummy.matrix)
+        continue
+      }
+      p.age += dt
+      if (p.age >= p.life) {
+        p.active = false
+        dummy.position.set(0, -50, 0)
+        dummy.scale.set(0.001, 0.001, 0.001)
+        dummy.updateMatrix()
+        particleMesh.setMatrixAt(i, dummy.matrix)
+        continue
+      }
+      p.vy -= 14 * dt
+      p.x += p.vx * dt
+      p.y = Math.max(0.05, p.y + p.vy * dt)
+      p.z += p.vz * dt
+      const k = (1 - p.age / p.life) * p.size
+      dummy.position.set(p.x, p.y, p.z)
+      dummy.rotation.set(p.age * 8, p.age * 6, 0)
+      dummy.scale.set(k, k, k)
+      dummy.updateMatrix()
+      particleMesh.setMatrixAt(i, dummy.matrix)
+      tmpCol.setHex(p.color)
+      particleMesh.setColorAt(i, tmpCol)
+    }
+    particleMesh.instanceMatrix.needsUpdate = true
+    if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true
+
+    for (const sw of shockwaves) {
+      if (sw.age < sw.life) {
+        sw.age += dt
+        const t = clamp(sw.age / sw.life, 0, 1)
+        const s = 0.4 + t * sw.maxScale
+        sw.mesh.scale.set(s, 1, s)
+        sw.mat.opacity = (1 - t) * 0.85
+        if (t >= 1) sw.mesh.visible = false
+      }
+    }
+
+    // Foul gutter flash
+    const foulOpacity = foulFlashAge < 0.7 ? (1 - foulFlashAge / 0.7) * 0.75 : 0
+    stadium.gutterGlowLeft.opacity = foulFlashSide === -1 ? foulOpacity : 0
+    stadium.gutterGlowRight.opacity = foulFlashSide === 1 ? foulOpacity : 0
+
+    // Swaying outfield pennants
+    for (let i = 0; i < stadium.pennants.length; i++) {
+      const f = stadium.pennants[i]
+      const baseYaw = (f.userData.baseYaw as number) ?? 0.5
+      f.rotation.y = baseYaw + Math.sin(frame.tick * 0.055 + i * 1.1) * 0.22
+    }
+
+    // Scoreboard 10-bulb marquee reactivity (1 instanced draw call)
+    for (let i = 0; i < 10; i++) {
+      if (isDead) {
+        tmpCol.setHex(0x45352b)
+      } else if (celebrateAge < 2.2) {
+        const chase = Math.floor(frame.tick / 5 + i) % 2 === 0
+        tmpCol.setHex(chase ? 0xffe45e : 0x3ef28f)
+      } else if (activeBase) {
+        tmpCol.setHex(i < activeStanding.length ? 0xffd24c : 0x26343c)
+      } else {
+        tmpCol.setHex(0xffe184)
+      }
+      stadium.scoreboardLampMesh.setColorAt(i, tmpCol)
+    }
+    if (stadium.scoreboardLampMesh.instanceColor) stadium.scoreboardLampMesh.instanceColor.needsUpdate = true
+
+    // Suppress unused variable warning on bdy if needed
+    void bdy
+  }
+
+  const dispose = (): void => {
+    reg.dispose()
+    scene.clear()
+  }
+
+  return { scene, update, dispose }
 }
