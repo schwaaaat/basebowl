@@ -81,6 +81,7 @@ export function plan(p:Pickup):Plan{
       const inTime=line.looks.map(l=>l.filter(t=>t<time).length)
       const sum=(ns:number[])=>ns.reduce((a,b)=>a+b,0)
       const next=[
+        inTime[0]===targets.length?1:0,
         inTime.filter(n=>n===targets.length).length,
         sum(inTime),
         sum(line.looks.map(l=>l.length)),

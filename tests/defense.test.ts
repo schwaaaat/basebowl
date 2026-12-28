@@ -39,6 +39,12 @@ test('7-10 has a line through both pins from the side but not from behind',()=>{
     assert.equal(plan(rear).expected,1)
   }
 })
+test('the committed line itself covers the leave, not just its near misses',()=>{
+  for(const degrees of [0,90,180]) for(const ids of [[3,10],[7,10],[10]]) for(const distance of [4,11]){
+    const t=plan(at(1,around(1,degrees,distance),ids))
+    if(t.releaseTick===400+WINDUPS[0]) assert.equal(t.expected,t.targets,`${ids} ${degrees} ${distance}`)
+  }
+})
 test('a hurried fielder releases sooner, and a hopeless one still throws',()=>{
   const ball=around(1,90,8)
   const calm=plan(at(1,ball,[7,10]))
