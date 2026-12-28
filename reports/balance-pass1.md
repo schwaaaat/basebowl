@@ -18,10 +18,13 @@ Run it with `npm run balance -- --seeds 3 --innings 5 --out log.json`. The JSON 
 
 The result is the same at 4 m and 11 m, for all three racks, with a 10 second clock. Throws are 16 m/s, released 30, 20 or 12 ticks after pickup; the fielder hurries only when the calmer throw is not expected to beat the runner. Pin radius .19 m, a ball-to-pin mass ratio of 4.3, bounce .6, pin drag and an 18-tick fall are guesses in `src/defense.ts`, to be replaced with the engine's values.
 
+Pass-two check: the fielder keeps the calm release if the estimate beats the runner by even one tick, and that estimate ignores rolling slowdown. Compare it with the real `clearTick` and add a margin from the measured error.
+
 ## Needed from the engine
 
 - A way to start from a chosen leave and pickup point. Without it, side and rear 7-10 and 3-10 can only be measured when they happen to occur.
 - Pin radius and mass, ball mass, bounce, rolling slowdown, the pinfall threshold, and the fastest return speed that stays stable.
+- The hold length at which lean and power stop growing. The lab assumes charge is `releaseTick - holdTick`.
 - `Pickup.standing` should list upright pins from all racks. The planner treats other racks as obstacles but cannot see what it is not given.
 - `Pickup.ball` must be the actual release position. If the fielder carries the ball, the aim will be wrong.
 - `replay` should report its play exactly once. `apply` cannot recognise a repeat because `Play` has no id.
