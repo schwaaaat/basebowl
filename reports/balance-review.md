@@ -5,8 +5,8 @@ Integrated engine confirmed: `dbl/claude` was at `041537f`, engine `b56f2a8`. **
 ## Verdict
 
 - **Weak contact breaks the game.** A light swing at second or first is almost never out, so the inning never ends. The fielder cannot fix this.
-- **The fielder was poor and is now better.** On unseen seeds, outs rose from 62 to 100 in 432 swings.
-- **Recommended next:** two small changes outside my files, below. Together they remove the weak-contact exploit without touching full-lean results.
+- **The fielder was poor and is now better.** On unseen seeds, outs rose from 61 to 100 in 432 swings.
+- **Recommended next:** two small changes outside my files, below. Together they remove the weak-contact exploit. The first also makes full-lean singles and triples harder and doubles slightly easier; the second leaves full lean alone.
 
 ## Recommendations for the director
 
@@ -82,7 +82,7 @@ Contact to result averages 2.7 to 7.4 simulated seconds, or 1.7 to 3.8 on screen
 - The planner uses the engine's pin size, mass ratio and speed loss. Bounce, tumble, drag and fall time were fitted to 69 real pickups on seeds 1-4: 21 wins against 11 before, where 35 were winnable by some throw. It still never runs the solver to choose.
 - Planning took 1.5 ms at the median and 24 ms at worst over 49 throws, so one frame may drop at pickup.
 
-Unseen seeds 101-112, outs before and after, 144 swings a base: third 42 to 67, second 17 to 25, first 3 to 8.
+Unseen seeds 101-112, outs before and after, 144 swings a base: third 42 to 67, second 17 to 25, first 2 to 8.
 
 Director's seeds, full lean, before and after: 1/162 clear, 1/171 homer, 1/197 out, 2/180 safe after 5.66 s, 2/198 out and 5/198 death are identical. 1/180 is still out at second, .1 s sooner.
 
