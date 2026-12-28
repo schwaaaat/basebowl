@@ -1,4 +1,36 @@
-# Basebowl | Dual Astra kickoff
+# Basebowl | Dead Ball League
+
+**Open dist/index.html in a browser to play offline.** A fresh checkout needs the build below first. No account, network, audio samples or asset downloads are required at play time.
+
+Hold Space, the mouse or a finger on the field. Release as the white marker reaches the middle of a colored zone. Early sends the ball toward third, on time toward second and late toward first. Tap briefly and hold again to try a softer shot. Short holds are less accurate. Escape or a swipe up bails out for a strike.
+
+All ten pins on offense secure the base. Otherwise the fielder gets one roll from the pickup point. The dots show pins left standing and the bar tracks the runner. If the last pin falls before the runner arrives, the batter is out. Ties go to the runner. A fair miss is an out and a foul is a strike.
+
+Inside pitch? Release early or take the strike. A hit batter gets first posthumously, advances forced runners and retires permanently from the lineup. The red base marker tracks a deceased runner. Every runner crossing home scores. Three outs or nine deaths end the inning. Hold again to restart. Sound and best score are local to the browser.
+
+## Develop and verify
+
+Use a recent Node.js release with npm. The launch build used Node 24.
+
+```powershell
+npm ci
+npm run dev
+```
+
+Open the URL printed by Vite, normally http://localhost:5173/. To produce and test the offline game, run the following in the checkout.
+
+```powershell
+npm test
+npm run build
+npm run e2e
+npm run balance -- --seeds 3 --innings 2
+```
+
+Browser tests use an installed Chrome by default. Set PLAYWRIGHT_CHANNEL to msedge for Edge. The browser suite opens the production file and drives the controls with a fixed animation clock. A separate real-time frame sample is recorded in TRACKER.md. The game uses WebGL2 with a simpler overhead canvas fallback.
+
+For rules and replay conventions see DESIGN.md, src/contracts.ts and the reports directory. The launcher below is for team development only.
+
+## Original team kickoff
 
 Extract to a new permanent folder outside any existing repo. Open the folder as a local Paseo project. Start **one** agent in the main checkout on the primary **Codex** provider with **GPT-6.3 Astra** selected. Paste this message.
 
