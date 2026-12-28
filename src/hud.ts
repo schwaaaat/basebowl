@@ -1,0 +1,113 @@
+import {CONTACT,HZ,type Base,type Frame,type Play} from './contracts'
+import {SIDE} from './engine'
+import type {CareerStats} from './stats'
+
+const NAMES=['Home','First','Second','Third']
+/** The engine rules an inside pitch fatal above this lean. */
+const FATAL_LEAN=.72
+
+export function escapeHtml(value:unknown):string{
+  return String(value).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+}
+const join=(...parts:(string|false|undefined)[])=>parts.filter(Boolean).join(' · ')
+const seconds=(ticks:number)=>(ticks/HZ).toFixed(2)+' s'
+const pad=(n:number)=>String(n).padStart(2,'0')
+
+export type SwingTelemetry = {
+  releaseTick:number|null,
+  /** Zero when the bat never met the ball. */
+  contactTick:number,
+  lean:number,quality?:number,exitSpeed?:number,play:Play,
+  /** Final arrival, after any dive. */
+  arrivalTick?:number,
+  dive?:Frame['dive'],returnTick?:number,leaveAtThrow?:number,bailed?:boolean
+}
+
+/** Plain text. `primary` is the lesson and carries the base name, `detail` is the numbers behind it. */
+export function formatSwingTelemetry(params:SwingTelemetry):{primary:string,detail:string}{
+  const {play,lean,dive}=params, {result,down}=play
+  const reach='Lean '+Math.round(Math.max(0,Math.min(1,lean))*100)+'%'
+  if(result==='death') return {primary:'Inside pitch · Swing early or bail',detail:reach+' · Fatal above '+FATAL_LEAN*100+'%'}
+  if(result==='taken') return params.bailed
+    ?{primary:'Bailed · Strike',detail:'No swing · Batter intact'}
+    :{primary:'No swing · Strike',detail:'Release in a colored zone'}
+
+  const offset=(params.releaseTick??(params.contactTick||CONTACT))-CONTACT
+  const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE)))
+  const error=offset-lane*SIDE
+  const timing=error===0?'Dead center'
+    :`${error>0?'+':''}${error} ${Math.abs(error)===1?'tick':'ticks'} · ${error<0?'Early':'Late'}`
+  if(result==='whiff') return {
+    primary:error<0?'Too early · Hold a little longer':'Too late · Release sooner',
+    detail:timing+' for '+NAMES[2-lane],
+  }
+
+  const speed=params.exitSpeed!==undefined&&params.exitSpeed>0&&Number.isFinite(params.exitSpeed)
+    &&Math.round(params.exitSpeed)+' m/s'
+  // Lift lives in the gaps, nine ticks from a lane. That is the target here, not a mistake.
+  if(result==='homer') return {primary:'Home run · Fence cleared',
+    detail:join('Between lanes',`${offset>0?'+':''}${offset} ticks from Second`,speed)}
+
+  if(result==='foul'||result==='miss'){
+    // Near the lane center only a short reach sends the ball astray. Further out, timing is the lesson.
+    const primary=Math.abs(error)<=2&&lean<.95?'Short reach · Hold from the start for control'
+      :error===0?(result==='foul'?'Foul · Good timing, bad angle':'No rack · Good timing, bad angle')
+      :error<0?'Too early · Hold a little longer':'Too late · Release sooner'
+    return {primary,detail:join(timing+' for '+NAMES[2-lane],speed,reach)}
+  }
+
+  const quality=params.quality??1-Math.abs(error)/(SIDE/2)
+  const contact=[timing,quality>=.85&&lean>=.95&&'Squared up',speed]
+  const base=play.base&&NAMES[play.base]
+  if(result==='clear') return {primary:join(base,'All ten'),detail:join(...contact)}
+
+  const margin=params.arrivalTick===undefined?undefined:params.arrivalTick-play.tick
+  let call:string
+  if(result==='out') call=margin!==undefined&&margin>0?'Out by '+seconds(margin):'Out · Spare converted'
+  else if(down===10) call=margin!==undefined&&margin<0?'Safe by '+seconds(-margin):'Dead heat · Tie goes to runner'
+  // The ruling lands on arrival with pins still up, so there is no last pin to measure against.
+  else call=`Safe · ${10-down} ${down===9?'pin':'pins'} standing`
+
+  const shift=dive&&dive.deltaTicks!==0&&(dive.deltaTicks<0?'Shaved ':'Lost ')+seconds(Math.abs(dive.deltaTicks))
+  const slide=dive&&join(dive.quality==='early'?'Early dive':result==='safe'?'Clutch dive':'Dive',shift)
+  const left=params.returnTick&&params.leaveAtThrow!==undefined&&params.leaveAtThrow+' left at throw'
+  return {primary:join(base,call),detail:join(slide,...contact,left||undefined)}
+}
+
+/** Log an entry when the at-bat ends: a lone strike has no chip of its own, so every strike reads K. */
+export function formatPlayChip(entry:{batter:number,result:Play['result'],base?:Base,runs:number,down:number}):
+  {label:string,tone:'win'|'out'|'death'|'neutral'}{
+  const {batter,result,base,runs}=entry
+  const scored=runs>0?' +'+runs:'', bag=base?base+'B':''
+  switch(result){
+    case 'homer': return {label:'HR'+scored,tone:'win'}
+    case 'clear': return {label:(bag+' ★').trim()+scored,tone:'win'}
+    case 'safe': return {label:(bag||'SAFE')+scored,tone:'win'}
+    case 'death': return {label:'☠ #'+pad(batter)+scored,tone:'death'}
+    case 'out': case 'miss': return {label:'OUT',tone:'out'}
+    case 'whiff': case 'taken': case 'foul': return {label:'K',tone:'out'}
+    default: return {label:'—',tone:'neutral'}
+  }
+}
+
+/** HTML. Uses the box score's `.stats` and `.memorial` markup, with no ids. */
+export function formatCareerLedger(career:CareerStats,today:{date:string,seed:number}):string{
+  const stat=(label:string,value:unknown)=>`<span>${label} <b>${escapeHtml(value)}</b></span>`
+  const stats=(...items:string[])=>`<div class="stats">${items.join(' ')}</div>`
+  const {daily,recent}=career
+  const played=daily?.date===today.date&&daily.seed===today.seed?daily:null
+  const innings=recent.map(r=>`<li>${join(
+    stat('Runs',r.runs),stat('Hits',r.hits),stat('Clears',r.clears),
+    r.homers>0&&stat('Homers',r.homers),r.deaths>0&&stat('Dead',r.deaths),r.daily&&'Daily',
+  )}</li>`).join('')
+  return `<section class="ledger"><h3>Official Almanac</h3>`
+    +stats(stat('Lifetime runs',career.totalRuns),stat('Innings',career.innings),stat('Best inning',career.bestRuns),
+      stat('Hits',career.totalHits),stat('Clears',career.totalClears),stat('Homers',career.totalHomers),
+      stat('Turkeys',career.totalTurkeys),stat('Saved by dive',career.totalDivesSaved),stat('Best streak',career.bestStreak))
+    +`<div class="memorial">Lifetime memorial toll: <b>${escapeHtml(career.totalDeaths)}</b></div>`
+    +`<h4>Daily challenge ${escapeHtml(today.date)}</h4>`
+    +(played?stats(stat('Best',played.bestRuns),stat('Attempts',played.attempts)):'<p>No attempt on file.</p>')
+    +`<h4>Last five innings</h4>`
+    +(innings?`<ol class="recent">${innings}</ol>`:'<p>No innings on file. The league is patient.</p>')
+    +'</section>'
+}

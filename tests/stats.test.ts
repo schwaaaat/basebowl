@@ -1,0 +1,219 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {CONTACT,type Inning,type Play,type Result,type Swing} from '../src/contracts'
+import {decide} from '../src/defense'
+import {createSimulation,initEngine} from '../src/engine'
+import {fresh,resolve} from '../src/rules'
+import {dailySeed,freshCareer,loadCareer,recordInning,saveCareer,type CareerStats} from '../src/stats'
+import {formatCareerLedger,formatPlayChip,formatSwingTelemetry,type SwingTelemetry} from '../src/hud'
+
+const freeze=<T>(v:T):T=>{
+  if(typeof v==='object'&&v!==null){Object.values(v).forEach(freeze);Object.freeze(v)}
+  return v
+}
+const inning=(runs:number,deaths=0):Inning=>({...fresh(),runs,outs:3,over:true,deaths:Array.from({length:deaths},(_,i)=>i+1)})
+const none={hits:0,clears:0,homers:0,bestStreak:0}
+const store=(data:Record<string,string>={})=>({data,
+  getItem:(k:string)=>data[k]??null,
+  setItem:(k:string,v:string)=>{data[k]=v},
+})
+
+test('the daily seed follows the local day and never opens on an inside pitch',()=>{
+  const morning=dailySeed(new Date(2026,0,5,0,1)), night=dailySeed(new Date(2026,0,5,23,59))
+  assert.deepEqual(morning,night)
+  assert.equal(morning.date,'2026-01-05')
+  const seen:number[]=[]
+  for(let day=0;day<800;day++){
+    const {seed}=dailySeed(new Date(2026,0,1+day,12))
+    assert.ok(Number.isInteger(seed)&&seed>0&&seed<=999999999&&seed%5!==0,String(seed))
+    seen.push(seed)
+  }
+  seen.sort((a,b)=>a-b)
+  // Pitches count up from the seed, so close seeds would share an inning.
+  assert.ok(seen.every((s,i)=>i===0||s-seen[i-1]>20))
+})
+
+test('a career survives a round trip and keeps the legacy best in step',()=>{
+  const s=store()
+  const {next}=recordInning(freshCareer(),inning(6,2),{...none,hits:5},{dailyDate:'2026-01-05',dailySeed:7})
+  saveCareer(next,s)
+  assert.equal(s.data['dbl.best'],'6')
+  assert.deepEqual(loadCareer(s),next)
+})
+
+test('loading migrates the legacy best and never lowers it',()=>{
+  assert.deepEqual(loadCareer(store({'dbl.best':'8'})),{...freshCareer(),bestRuns:8})
+  const s=store({'dbl.best':'9','dbl.career':JSON.stringify({...freshCareer(),bestRuns:4,innings:2})})
+  assert.deepEqual([loadCareer(s).bestRuns,loadCareer(s).innings],[9,2])
+})
+
+test('corrupt or blocked storage yields a usable career',()=>{
+  for(const bad of ['','{','null','[]','"x"','7','{"recent":{},"daily":[]}'])
+    assert.deepEqual(loadCareer(store({'dbl.career':bad,'dbl.best':'NaN'})),freshCareer(),bad)
+  const messy=loadCareer(store({'dbl.career':JSON.stringify({
+    innings:-3,totalRuns:'12',totalHits:4.7,recent:[null,3,...Array(9).fill({runs:1,hits:'<b>'})],
+    daily:{date:'<img src=x>',seed:1,bestRuns:1,attempts:1},
+  })}))
+  assert.deepEqual([messy.innings,messy.totalRuns,messy.totalHits,messy.recent.length,messy.daily],[0,0,4,5,null])
+  assert.deepEqual(messy.recent[0],{runs:1,hits:0,clears:0,homers:0,deaths:0})
+  const blocked={getItem():string{throw new Error('blocked')},setItem(){throw new Error('blocked')}}
+  assert.deepEqual(loadCareer(blocked),freshCareer())
+  assert.doesNotThrow(()=>saveCareer(freshCareer(),blocked))
+  assert.deepEqual(loadCareer(null),freshCareer())
+  assert.doesNotThrow(()=>saveCareer(freshCareer(),null))
+})
+
+test('blocked global storage is harmless too',()=>{
+  const before=Object.getOwnPropertyDescriptor(globalThis,'localStorage')
+  Object.defineProperty(globalThis,'localStorage',{configurable:true,get(){throw new Error('denied')}})
+  try{
+    assert.deepEqual(loadCareer(),freshCareer())
+    assert.doesNotThrow(()=>saveCareer(freshCareer()))
+  }finally{
+    if(before)Object.defineProperty(globalThis,'localStorage',before)
+    else Reflect.deleteProperty(globalThis,'localStorage')
+  }
+})
+
+test('recording an inning is pure, adds totals and keeps the last five, newest first',()=>{
+  let career=freeze(freshCareer())
+  for(let runs=1;runs<=7;runs++)
+    career=freeze(recordInning(career,freeze(inning(runs,1)),freeze({hits:2,clears:1,homers:1,turkeys:1,divesSaved:1,bestStreak:runs})).next)
+  assert.deepEqual(career.recent.map(r=>r.runs),[7,6,5,4,3])
+  const {recent,...totals}=career
+  assert.deepEqual(totals,{innings:7,bestRuns:7,totalRuns:28,totalHits:14,totalClears:7,totalHomers:7,
+    totalTurkeys:7,totalDivesSaved:7,totalDeaths:7,bestStreak:7,daily:null})
+})
+
+test('milestones fire once, on the inning that crosses them',()=>{
+  const summary={...none,clears:3,homers:1,turkeys:1}
+  const first=recordInning(freshCareer(),inning(3),summary)
+  assert.ok(first.isNewBest)
+  for(const line of [/new best inning: 3 runs/i,/first home run/i,/first turkey/i])
+    assert.ok(first.milestones.some(m=>line.test(m)),String(line))
+  const again=recordInning(first.next,inning(3),summary)
+  assert.deepEqual([again.isNewBest,again.milestones],[false,[]])
+  // Nine can die in one inning, so the tenth is usually jumped over.
+  const toll=recordInning({...first.next,totalDeaths:7},inning(0,5),none)
+  assert.ok(toll.milestones.some(m=>m.startsWith('10 lifetime fatalities')))
+  assert.equal(recordInning(freshCareer(),inning(0),none).isNewBest,false)
+})
+
+test('the daily record counts attempts, ignores normal play and resets on a new day',()=>{
+  const day={dailyDate:'2026-01-05',dailySeed:7}
+  const a=recordInning(freshCareer(),inning(4),none,day)
+  const b=recordInning(a.next,inning(2),none,day)
+  const c=recordInning(b.next,inning(9),none)
+  const d=recordInning(c.next,inning(5),none,day)
+  assert.deepEqual([a,b,c,d].map(r=>r.isNewDailyBest),[true,false,false,true])
+  assert.deepEqual(c.next.daily,{date:'2026-01-05',seed:7,bestRuns:4,attempts:2})
+  assert.deepEqual(d.next.daily,{date:'2026-01-05',seed:7,bestRuns:5,attempts:3})
+  assert.deepEqual([d.isNewBest,d.next.recent[0].daily,d.next.recent[1].daily],[false,true,undefined])
+  const e=recordInning(d.next,inning(1),none,{dailyDate:'2026-01-06'})
+  assert.ok(e.isNewDailyBest)
+  assert.deepEqual(e.next.daily,{...dailySeed(new Date(2026,0,6)),bestRuns:1,attempts:1})
+})
+
+const play=(result:Result,over:Partial<Play>={}):Play=>({result,down:0,tick:500,...over})
+const call=(over:Partial<SwingTelemetry>&{play:Play})=>
+  formatSwingTelemetry({releaseTick:CONTACT,contactTick:CONTACT,lean:1,...over})
+
+test('timing is signed from the nearest lane center',()=>{
+  const at=(releaseTick:number,base:1|2|3)=>call({releaseTick,exitSpeed:27.6,play:play('clear',{base,down:10})})
+  assert.deepEqual(at(160,3),{primary:'Third · All ten',detail:'-2 ticks · Early · 28 m/s'})
+  assert.deepEqual(at(180,2),{primary:'Second · All ten',detail:'Dead center · Squared up · 28 m/s'})
+  assert.deepEqual(at(201,1),{primary:'First · All ten',detail:'+3 ticks · Late · 28 m/s'})
+  assert.match(at(181,2).detail,/^\+1 tick · Late/)
+})
+
+test('race calls print only margins the play measured',()=>{
+  const race=(result:Result,down:number,tick:number,over={})=>
+    call({arrivalTick:500,play:play(result,{base:2,down,tick}),...over})
+  assert.equal(race('out',10,490).primary,'Second · Out by 0.08 s')
+  assert.equal(race('safe',10,505).primary,'Second · Safe by 0.04 s')
+  assert.equal(race('safe',10,500).primary,'Second · Dead heat · Tie goes to runner')
+  assert.equal(race('safe',9,500).primary,'Second · Safe · 1 pin standing')
+  assert.match(race('safe',8,500,{returnTick:400,leaveAtThrow:3}).detail,/3 left at throw$/)
+  assert.doesNotMatch(race('safe',8,500,{returnTick:0,leaveAtThrow:0}).detail,/throw/)
+})
+
+test('dives report the time they moved',()=>{
+  const dive=(result:Result,quality:'perfect'|'early',deltaTicks:number)=>
+    call({arrivalTick:510,dive:{tick:470,quality,deltaTicks},play:play(result,{base:1,down:9,tick:result==='out'?500:510})})
+  assert.match(dive('safe','perfect',-20).detail,/^Clutch dive · Shaved 0\.17 s/)
+  assert.match(dive('safe','early',14).detail,/^Early dive · Lost 0\.12 s/)
+  assert.match(dive('out','perfect',-20).detail,/^Dive · Shaved/)
+  assert.match(dive('out','perfect',-20).primary,/Out by 0\.08 s/)
+  assert.doesNotMatch(dive('safe','perfect',0).detail,/Shaved|0\.00/)
+})
+
+test('misses, fouls and takes name the correction',()=>{
+  assert.match(call({releaseTick:80,contactTick:0,play:play('whiff')}).primary,/^Too early/)
+  assert.match(call({releaseTick:205,contactTick:0,play:play('whiff')}).primary,/^Too late/)
+  assert.match(call({releaseTick:204,play:play('foul')}).primary,/^Too late/)
+  assert.match(call({releaseTick:156,play:play('miss')}).primary,/^Too early/)
+  assert.match(call({lean:.3,play:play('foul')}).primary,/^Short reach/)
+  assert.doesNotMatch(call({play:play('miss')}).primary,/Too/)
+  assert.match(call({releaseTick:null,contactTick:0,bailed:true,play:play('taken')}).primary,/^Bailed/)
+  assert.match(call({releaseTick:null,contactTick:0,play:play('taken')}).primary,/^No swing/)
+})
+
+test('real engine plays keep the words the browser tests look for',async()=>{
+  await initEngine()
+  const swing=(seed:number,releaseTick:number)=>{
+    const input:Swing={seed,holdTick:0,releaseTick}
+    const sim=createSimulation(seed,{decide,resolve})
+    let contactTick=0, returnTick=0, leaveAtThrow=0, quality:number|undefined, exitSpeed:number|undefined
+    try{
+      for(let i=0;i<3000;i++){
+        const f=sim.step(input)
+        for(const e of f.events){
+          if(e.kind==='contact'){
+            contactTick=e.tick;quality=e.quality
+            exitSpeed=Math.hypot(f.ballVel!.x,f.ballVel!.y,f.ballVel!.z)
+          }
+          if(e.kind==='return'){returnTick=e.tick;leaveAtThrow=f.pins.filter(p=>p.base===f.base&&!p.down).length}
+        }
+        if(f.play) return {result:f.play.result,...formatSwingTelemetry({releaseTick,contactTick,lean:f.lean,quality,exitSpeed,
+          play:f.play,arrivalTick:f.arrivalTick,dive:f.dive,returnTick,leaveAtThrow})}
+      }
+      throw new Error('no play')
+    }finally{sim.dispose()}
+  }
+  for(const [seed,tick,want] of [
+    [1,162,/Third/],[2,199,/First/],[3,80,/Too early/],[4,205,/Too late/],[5,200,/Inside pitch/],
+    [1,180,/Second/],[1,181,/Second · Out by \d+\.\d\d s/],[3,171,/Home run/],
+  ] as const){
+    const t=swing(seed,tick)
+    assert.match(t.primary,want,`seed ${seed} tick ${tick}: ${t.result}`)
+    assert.doesNotMatch(t.primary+t.detail,/undefined|NaN|0\.00 s/)
+  }
+})
+
+test('play chips are compact',()=>{
+  const chip=(result:Result,base?:1|2|3,runs=0)=>formatPlayChip({batter:3,result,base,runs,down:0})
+  assert.deepEqual(chip('clear',3),{label:'3B ★',tone:'win'})
+  assert.deepEqual(chip('homer',undefined,2),{label:'HR +2',tone:'win'})
+  assert.deepEqual(chip('safe',1),{label:'1B',tone:'win'})
+  assert.deepEqual(chip('out',2),{label:'OUT',tone:'out'})
+  assert.deepEqual(chip('miss'),{label:'OUT',tone:'out'})
+  for(const r of ['whiff','taken','foul'] as const)assert.deepEqual(chip(r),{label:'K',tone:'out'})
+  assert.deepEqual(chip('death'),{label:'☠ #03',tone:'death'})
+})
+
+test('the almanac shows today only, and escapes everything it is given',()=>{
+  const today={date:'2026-01-05',seed:7}
+  const {next}=recordInning(freshCareer(),inning(6,2),{...none,hits:5},{dailyDate:today.date,dailySeed:today.seed})
+  const html=formatCareerLedger(next,today)
+  assert.match(html,/Lifetime runs <b>6<\/b>/)
+  assert.match(html,/memorial toll: <b>2<\/b>/)
+  assert.match(html,/Attempts <b>1<\/b>/)
+  assert.match(formatCareerLedger(next,{date:'2026-01-06',seed:8}),/No attempt on file/)
+  assert.match(formatCareerLedger(freshCareer(),today),/No innings on file/)
+  const evil='<img src=x onerror="a()">'
+  const dirty={...next,totalRuns:evil,totalDeaths:evil,recent:[{...next.recent[0],runs:evil}],
+    daily:{date:evil,seed:7,bestRuns:evil,attempts:evil}} as unknown as CareerStats
+  const out=formatCareerLedger(dirty,{date:evil,seed:7})
+  assert.ok(!out.includes('<img'))
+  assert.ok(!out.includes('"a()"'))
+})
