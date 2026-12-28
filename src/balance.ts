@@ -1,25 +1,25 @@
-// Headless balance lab: npm run balance -- [--seeds 3] [--innings 5] [--out file.json]
-// Three separate kinds of evidence. Only the "physical" section says anything about how the game plays.
+// Headless balance lab: npm run balance -- [--only rules|defense|bench|sweep|policies] [--policy text]
+//   [--seeds 3] [--innings 5] [--miss 3] [--min-felled 4] [--out file.json]
+// Sections are separate kinds of evidence. Only "sweep" and "policies" play the real game.
+// Each section and policy can run in its own process, which is the quick way to do a large sample.
 import {writeFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
-import {BALL_RADIUS,CONTACT,HZ,center,rack,type Base,type Decisions,type GameEvent,type Pickup,type Play,type Swing,type Throw,type Vec} from './contracts'
+import R from '@dimforge/rapier3d-compat'
+import {BALL_RADIUS,CONTACT,HZ,PIN_HEIGHT,center,rack,type Base,type Pin,type Decisions,type GameEvent,type Pickup,type Play,type Swing,type Throw,type Vec} from './contracts'
 import {decide,plan} from './defense'
-import {initEngine,replay} from './engine'
+import {SIDE,WINDOW,createSimulation,initEngine,replay} from './engine'
 import {apply,fresh,resolve} from './rules'
 
 export type Replay=(input:Swing,d:Decisions)=>{play:Play|undefined,events:GameEvent[]}
-/** `offset` null means lean in and never swing. */
-export type Shape={charge:number,offset:number|null}
-/** Ticks held before release: a tap, a normal cut, and about the longest hold the earliest release allows. */
-export const CHARGES={weak:15,medium:60,hard:150}
-// From dbl/engine 8b16455: the bat meets the ball within 24 ticks of CONTACT, and points at the
-// first and third racks 18 ticks late and early. Import WINDOW and SIDE once the engine is merged.
-const WINDOW=24, SIDE=18
+/** `offset` null means lean in and never swing. `bail` steps out before an inside pitch arrives. */
+export type Shape={charge:number,offset:number|null,bail?:true}
+/** Ticks held before release. Lean is full at 144, and an inside pitch only kills above lean .72 (104 ticks). */
+export const CHARGES={weak:43,medium:72,safe:100,hard:150}
 /** Every release tick relative to CONTACT, just past both ends of the window. One tick turns the bat 2.5 degrees. */
 export const OFFSETS=Array.from({length:2*WINDOW+5},(_,i)=>i-WINDOW-2)
 export const nominal=(offset:number|null)=>offset===null?'no swing':offset< -SIDE/2?'early':offset>SIDE/2?'late':'on time'
-export const toSwing=(seed:number,{charge,offset}:Shape):Swing=>
-  ({seed,holdTick:CONTACT+(offset??0)-charge,releaseTick:offset===null?null:CONTACT+offset})
+export const toSwing=(seed:number,{charge,offset,bail}:Shape):Swing=>
+  ({seed,holdTick:CONTACT+(offset??0)-charge,releaseTick:offset===null?null:CONTACT+offset,...(bail&&{bailTick:CONTACT-10})})
 
 // ---------- 1. Rule fixtures: scripted plays, no physics ----------
 export function ruleFixtures(){
@@ -59,8 +59,17 @@ export function defenseFixtures(){
 
 // ---------- 3. Physical simulations: the real engine, whatever it returns ----------
 export type Row={seed:number,charge:number,offset:number|null,window:string,result:Play['result']|'timeout',base?:Base,down:number,
-  contact:boolean,leave?:string,angle?:number,contactToPickup?:number,pickupToRelease?:number,releaseToResult?:number,contactToResult?:number,totalTime?:number}
+  /** Pins the batter's own shot put down before pickup. `down` also counts the fielder's. */
+  felled:number,contact:boolean,leave?:string,angle?:number,contactToPickup?:number,pickupToRelease?:number,releaseToResult?:number,contactToResult?:number,totalTime?:number,shown?:number,
+  /** Seconds between the last thing that happened (a pin or the throw) and the result. */
+  idle?:number}
 const seconds=(from?:number,to?:number)=>from===undefined||to===undefined?undefined:+((to-from)/HZ).toFixed(3)
+
+/** Seconds of screen time from contact to result, using the playback speeds in main.ts. */
+export function shownWait(contact:number,end:number,release=end){
+  const chase=release-contact, back=Math.min(165,end-release), rest=end-release-back
+  return +(.055+(chase/1.65+back/1.1+rest/4)/HZ).toFixed(3)
+}
 
 export function attempt(seed:number,shape:Shape,run:Replay=replay):{row:Row,play?:Play}{
   let seen:Pickup|undefined, thrown:Throw|undefined
@@ -83,9 +92,12 @@ export function attempt(seed:number,shape:Shape,run:Replay=replay):{row:Row,play
     angle=Math.round(Math.abs(Math.atan2(-c.x*bz+c.z*bx,-c.x*bx-c.z*bz))*180/Math.PI)
   }
   const row:Row={seed,...shape,window:nominal(shape.offset),result:play?.result??'timeout',base:play?.base,down:play?.down??0,contact:contact!==undefined,
+    felled:seen?10-seen.standing.length:play?.down??0,
     leave:seen?.standing.filter(p=>!p.down&&p.base===seen!.base).map(p=>p.id).sort((a,b)=>a-b).join('-'),angle,
     contactToPickup:seconds(contact,seen?.tick),pickupToRelease:seconds(seen?.tick,thrown?.releaseTick),
-    releaseToResult:seconds(thrown?.releaseTick,play?.tick),contactToResult:seconds(contact,play?.tick),totalTime:seconds(0,play?.tick)}
+    releaseToResult:seconds(thrown?.releaseTick,play?.tick),contactToResult:seconds(contact,play?.tick),totalTime:seconds(0,play?.tick),
+    shown:play&&contact!==undefined?shownWait(contact,play.tick,events.find(e=>e.kind==='return')?.tick):undefined,
+    idle:contact===undefined?undefined:seconds(events.filter(e=>e.kind==='pin'||e.kind==='return'||e.kind==='contact').at(-1)?.tick,play?.tick)}
   return {row,play}
 }
 
@@ -96,29 +108,100 @@ export function sweep(seeds:number,run:Replay=replay):Row[]{
   return rows
 }
 
-/** A policy is the list of swings a player cycles through. */
-export const POLICIES:Record<string,Shape[]>={
-  'weak, square':[{charge:CHARGES.weak,offset:0}],
-  'weak clip':[{charge:CHARGES.weak,offset:1}],
-  'hard clip':[{charge:CHARGES.hard,offset:1}],
-  'hard singles (late)':[{charge:CHARGES.hard,offset:SIDE}],
-  'hard doubles (on time)':[{charge:CHARGES.hard,offset:0}],
-  'hard triples (early)':[{charge:CHARGES.hard,offset:-SIDE}],
-  'mixed honest':[-SIDE,0,SIDE].map(offset=>({charge:CHARGES.medium,offset})),
-  'death farming (long hold, very late)':[{charge:CHARGES.hard,offset:WINDOW}],
-  'death farming (long hold, no swing)':[{charge:CHARGES.hard,offset:null}],
+/** Swings a player cycles through, and what they do instead when the game warns of an inside pitch. */
+export type Policy={swings:Shape[],inside?:Shape}
+const cut=(charge:keyof typeof CHARGES,offset:number|null):Shape=>({charge:CHARGES[charge],offset})
+const BAIL:Shape={...cut('weak',null),bail:true}, DIE=cut('hard',null)
+export const POLICIES:Record<string,Policy>={
+  'weak singles':{swings:[cut('weak',SIDE-1)]},
+  'weak doubles':{swings:[cut('weak',0)]},
+  'weak clipped doubles':{swings:[cut('weak',2)]},
+  'safe-lean singles':{swings:[cut('safe',SIDE-1)]},
+  'hard singles, bail inside':{swings:[cut('hard',SIDE-1)],inside:BAIL},
+  'hard singles, never react':{swings:[cut('hard',SIDE-1)]},
+  'hard doubles':{swings:[cut('hard',0)]},
+  'hard triples':{swings:[cut('hard',-SIDE)]},
+  'hard homers':{swings:[cut('hard',-SIDE/2)]},
+  'honest mix, early if inside':{swings:[-SIDE,0,SIDE-1].map(o=>cut('hard',o)),inside:cut('hard',-SIDE)},
+  'weak singles, die inside':{swings:[cut('weak',SIDE-1)],inside:DIE},
+  'hard doubles, die inside':{swings:[cut('hard',0)],inside:DIE},
+  'only deaths, bail otherwise':{swings:[BAIL],inside:DIE},
 }
-export const PITCH_CAP=120
-export function playInning(firstSeed:number,shapes:Shape[],run:Replay=replay){
+export const PITCH_CAP=60
+export type Options={
+  /** Largest release error in ticks. A stand-in for a sloppy hand, not a measurement of people. */
+  miss?:number
+  /** What-if: a hit that fells fewer pins than this is an out. Not a game rule. */
+  minFelled?:number
+}
+/** Repeatable release error, denser near zero. */
+function slip(seed:number,miss:number){
+  const unit=(n:number)=>(Math.imul(n^n>>>15,0x2c1b3c6d)>>>0)/2**32
+  return Math.round((unit(seed*7919)+unit(seed*104729+1)-1)*miss)
+}
+const isInside=(seed:number)=>{
+  const sim=createSimulation(seed,{decide,resolve})
+  try{return sim.frame.inside}finally{sim.dispose()}
+}
+export function playInning(firstSeed:number,{swings,inside}:Policy,run:Replay=replay,{miss=0,minFelled=0}:Options={}){
   let state=fresh(),pitches=0,timeouts=0
   const rows:Row[]=[]
   while(!state.over&&pitches<PITCH_CAP){
-    const {row,play}=attempt(firstSeed+pitches,shapes[pitches%shapes.length],run)
+    const seed=firstSeed+pitches, shape={...(inside&&isInside(seed)?inside:swings[pitches%swings.length])}
+    if(shape.offset!==null) shape.offset+=slip(seed,miss)
+    const {row,play}=attempt(seed,shape,run)
+    if(play?.result==='safe'&&row.felled<minFelled) play.result=row.result='out'
     pitches++; rows.push(row)
     if(play) state=apply(state,play)
     else timeouts++
   }
   return {firstSeed,runs:state.runs,outs:state.outs,deaths:state.deaths.length,pitches,timeouts,capped:!state.over,rows}
+}
+
+// ---------- 4. Return bench: one rack, a chosen leave, the engine's own body settings ----------
+/** Keep these bodies in step with src/engine. tests/balance.test.ts compares the two. */
+export function benchThrow(ball:Vec,standing:Pin[],velocity:Vec,ticks=5*HZ){
+  const world=new R.World({x:0,y:-9.81,z:0})
+  try{
+    world.timestep=1/HZ
+    world.integrationParameters.maxCcdSubsteps=4
+    world.createCollider(R.ColliderDesc.cuboid(60,.5,60).setTranslation(0,-.5,0).setFriction(.48))
+    const up=standing.map(({pos,rot})=>{
+      const body=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(pos.x,pos.y,pos.z).setRotation(rot)
+        .setSleeping(true).setCcdEnabled(true).setAngularDamping(.65).setLinearDamping(.55))
+      world.createCollider(R.ColliderDesc.cylinder(PIN_HEIGHT/2,.235).setMass(1.5).setFriction(.58).setRestitution(.24),body)
+      return body
+    })
+    const body=world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(ball.x,ball.y,ball.z).setCcdEnabled(true).setLinearDamping(.48))
+    world.createCollider(R.ColliderDesc.ball(BALL_RADIUS).setMass(6).setFriction(.25).setRestitution(.18),body)
+    body.setLinvel(velocity,true)
+    const down=new Set<number>()
+    for(let tick=1;tick<=ticks;tick++){
+      world.step()
+      up.forEach((pin,i)=>{const {x,z}=pin.rotation();if(1-2*(x*x+z*z)<=.5) down.add(i)})
+      if(down.size===up.length) return {down:down.size,clearTick:tick}
+    }
+    return {down:down.size,clearTick:undefined}
+  }finally{world.free()}
+}
+export function bench(){
+  const rows=[]
+  for(const [leave,ids] of Object.entries(LEAVES)) for(const [from,degrees] of [['front',0],['side',90],['rear',180]] as const){
+    let tries=0,cleared=0,winnable=0,time=0
+    for(const distance of [4,8,12]) for(const turn of [-12,-6,0,6,12]){
+      const ball=pickupAt(2,degrees+turn,distance), standing=rack(2).filter(p=>ids.includes(p.id))
+      const {velocity,releaseTick}=plan({tick:0,ball,standing,arrivalTick:5*HZ,base:2,seed:0})
+      const {clearTick}=benchThrow(ball,standing,velocity,5*HZ-releaseTick)
+      tries++
+      if(clearTick){cleared++;time+=(releaseTick+clearTick)/HZ}
+      // Is there any line at all? Sweep a fan wide enough to cover both pins.
+      const mid=Math.atan2(velocity.x,velocity.z), speed=Math.hypot(velocity.x,velocity.z)
+      if(clearTick||Array.from({length:61},(_,i)=>mid+(i-30)*.8/distance/6).some(a=>
+        benchThrow(ball,standing,{x:Math.sin(a)*speed,y:0,z:Math.cos(a)*speed},2*HZ).clearTick)) winnable++
+    }
+    rows.push({leave,from,tries,cleared,anyLineClears:winnable,pickupToClear:cleared?+(time/cleared).toFixed(2):undefined})
+  }
+  return rows
 }
 
 const mean=(ns:(number|undefined)[])=>{
@@ -132,51 +215,64 @@ const tally=(rows:Row[])=>{
 }
 const side=(angle:number)=>angle<60?'front':angle<=120?'side':'rear'
 
-export function physical(seeds:number,innings:number,run:Replay=replay){
-  const rows=sweep(seeds,run)
-  const policies=Object.entries(POLICIES).map(([policy,shapes])=>{
-    const games=Array.from({length:innings},(_,i)=>playInning(1000+i*PITCH_CAP,shapes,run))
-    return {policy,innings:games}
-  })
-  const all=[...rows,...policies.flatMap(p=>p.innings.flatMap(g=>g.rows))]
-  return {
-    contacts:all.filter(r=>r.contact).length, attempts:all.length, rows, policies,
-    windows:Object.entries(CHARGES).flatMap(([charge,ticks])=>['early','on time','late'].map(window=>{
-      const some=rows.filter(r=>r.charge===ticks&&r.window===window)
-      return {charge,window,attempts:some.length,results:tally(some),bases:[...new Set(some.flatMap(r=>r.base??[]))].sort().join('/'),wait:mean(some.map(r=>r.contactToResult))}
-    })),
-    summary:policies.map(({policy,innings:games})=>{
-      const plays=games.flatMap(g=>g.rows), runs=games.reduce((a,g)=>a+g.runs,0)
-      return {policy,innings:games.length,capped:games.filter(g=>g.capped).length,attempts:plays.length,runs,runsPerAttempt:+(runs/plays.length).toFixed(3),runsPerInning:+(runs/games.length).toFixed(2),
-        results:tally(plays),toPickup:mean(plays.map(r=>r.contactToPickup)),toRelease:mean(plays.map(r=>r.pickupToRelease)),toResult:mean(plays.map(r=>r.releaseToResult))}
-    }),
-    // Natural occurrences only: the engine has no way to start from a chosen leave.
-    leaves:Object.values(LEAVES).map(ids=>ids.join('-')).flatMap(leave=>['front','side','rear'].map(from=>{
-      const some=all.filter(r=>r.leave===leave&&r.angle!==undefined&&side(r.angle)===from)
-      return {leave,from,seen:some.length,outs:some.filter(r=>r.result==='out').length,seeds:some.slice(0,5).map(r=>`${r.seed}:${r.charge}/${r.offset}`).join(' ')}
-    })),
-  }
+export function sweepSummary(rows:Row[]){
+  return Object.entries(CHARGES).flatMap(([charge,ticks])=>['early','on time','late'].map(window=>{
+    const some=rows.filter(r=>r.charge===ticks&&r.window===window), hits=some.filter(r=>r.base)
+    return {charge,window,attempts:some.length,results:tally(some),felled:mean(hits.map(r=>r.felled)),wait:mean(hits.map(r=>r.contactToResult)),shown:mean(hits.map(r=>r.shown)),idle:mean(hits.map(r=>r.idle))}
+  }))
+}
+export function leaveSummary(rows:Row[]){
+  const count:Record<string,Row[]>={}
+  for(const r of rows) if(r.leave&&r.leave.split('-').length<=2) (count[r.leave]??=[]).push(r)
+  return Object.entries(count).sort((a,b)=>b[1].length-a[1].length).map(([leave,some])=>({leave,seen:some.length,
+    ...Object.fromEntries(['front','side','rear'].map(from=>{
+      const here=some.filter(r=>side(r.angle!)===from)
+      return [from,`${here.filter(r=>r.result==='out').length}/${here.length}`]
+    })),seeds:some.slice(0,3).map(r=>`${r.seed}:${r.charge}/${r.offset}`).join(' ')}))
+}
+export function policyRun(policy:string,innings:number,options:Options={},run:Replay=replay){
+  const games=Array.from({length:innings},(_,i)=>playInning(1001+i*PITCH_CAP,POLICIES[policy],run,options))
+  const rows=games.flatMap(g=>g.rows), runs=games.reduce((a,g)=>a+g.runs,0), outs=games.reduce((a,g)=>a+g.outs,0)
+  return {games,summary:{policy,innings,neverEnded:games.filter(g=>g.capped).length,attempts:rows.length,runs,outs,
+    deaths:games.reduce((a,g)=>a+g.deaths,0),runsPerAttempt:+(runs/rows.length).toFixed(2),runsPerInning:+(runs/innings).toFixed(1),
+    results:tally(rows),wait:mean(rows.map(r=>r.contactToResult)),shown:mean(rows.map(r=>r.shown)),idle:mean(rows.map(r=>r.idle)),
+    longest:Math.max(0,...rows.map(r=>r.contactToResult??0))}}
 }
 
 async function main(){
   const option=(name:string)=>{const i=process.argv.indexOf(`--${name}`);return i<0?undefined:process.argv[i+1]}
-  const count=(name:string,fallback:number)=>{
+  const count=(name:string,fallback:number,least=1)=>{
     const n=Number(option(name)??fallback)
-    if(!Number.isInteger(n)||n<1) throw new Error(`--${name} needs a positive whole number`)
+    if(!Number.isInteger(n)||n<least) throw new Error(`--${name} needs a whole number of at least ${least}`)
     return n
   }
+  const sections=['rules','defense','bench','sweep','policies'], only=option('only')
+  if(only&&!sections.includes(only)) throw new Error(`--only takes one of ${sections.join(', ')}`)
+  const wants=(name:string)=>!only||only===name
   const seeds=count('seeds',3), innings=count('innings',5)
-  const rules=ruleFixtures(), defense=defenseFixtures()
-  console.log('\n1. RULE FIXTURES (scripted plays, no physics)'); console.table(rules)
-  console.log('\n2. DEFENSE FIXTURES (planner estimate, no physics, not conversion rates)'); console.table(defense)
+  const options={miss:count('miss',0,0),minFelled:count('min-felled',0,0)}
+  const log:Record<string,unknown>={seeds,innings,options}
+  const show=(title:string,table:unknown)=>{console.log(`\n${title}`);console.table(table)}
+  if(wants('rules')) show('RULE FIXTURES (scripted plays, no physics)',log.rules=ruleFixtures())
+  if(wants('defense')) show('DEFENSE FIXTURES (planner opinion, no physics)',log.defense=defenseFixtures())
   await initEngine()
-  const sim=physical(seeds,innings)
-  console.log(`\n3. PHYSICAL SIMULATIONS (${sim.attempts} attempts, seeds 1-${seeds} and 1000+)`)
-  if(!sim.contacts) console.log('NO BAT CONTACT IN ANY ATTEMPT: engine is a mock or broken. These numbers are not balance evidence.')
-  console.table(sim.windows); console.table(sim.summary); console.table(sim.leaves)
+  if(wants('bench')) show('RETURN BENCH (real solver, placed leaves, no fallen pins, 5 s clock)',log.bench=bench())
+  if(wants('sweep')){
+    const rows=sweep(seeds)
+    log.sweep=rows
+    if(!rows.some(r=>r.contact)) console.log('NO BAT CONTACT: engine is a mock or broken. Not balance evidence.')
+    show(`SWEEP (real game, ${rows.length} attempts, seeds 1-${seeds}, every release tick)`,sweepSummary(rows))
+    show('NATURAL LEAVES of one or two pins at pickup (outs/seen by angle)',leaveSummary(rows))
+  }
+  if(wants('policies')){
+    const names=Object.keys(POLICIES).filter(name=>name.includes(option('policy')??''))
+    const runs=names.map(name=>policyRun(name,innings,options))
+    log.policies=runs
+    show(`POLICIES (real game, seeds from 1001, cap ${PITCH_CAP} pitches, ${JSON.stringify(options)})`,runs.map(r=>r.summary))
+  }
   const out=option('out')
   if(out){
-    writeFileSync(out,JSON.stringify({rules,defense,physical:sim},null,1))
+    writeFileSync(out,JSON.stringify(log,null,1))
     console.log(`Every seed, input and timing written to ${out}`)
   }
 }

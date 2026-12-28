@@ -1,7 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {CHARGES,OFFSETS,PITCH_CAP,attempt,defenseFixtures,physical,pickupAt,playInning,ruleFixtures,sweep,toSwing,type Replay} from '../src/balance'
-import {rack} from '../src/contracts'
+import {CHARGES,OFFSETS,PITCH_CAP,attempt,benchThrow,defenseFixtures,pickupAt,playInning,ruleFixtures,shownWait,sweep,toSwing,type Replay} from '../src/balance'
+import {rack,type Pickup,type Pin,type Throw} from '../src/contracts'
+import {decide} from '../src/defense'
+import {createSimulation,initEngine} from '../src/engine'
+import {resolve} from '../src/rules'
+
+await initEngine()
 
 // Stand-ins for the engine, so these tests check the lab and not the physics.
 const deadly:Replay=()=>({play:{result:'death',down:0,tick:200},events:[{kind:'contact',tick:180}]})
@@ -26,16 +31,51 @@ test('an attempt records the leave, approach angle and each wait',()=>{
   assert.ok(Math.abs(row.pickupToRelease!+row.releaseToResult!-1)<.01)
 })
 test('an unfinished play is logged as a timeout and cannot hang an inning',()=>{
-  const game=playInning(1,[{charge:60,offset:0}],stuck)
+  const game=playInning(1,{swings:[{charge:60,offset:0}]},stuck)
   assert.deepEqual([game.timeouts,game.capped,game.rows[0].result],[PITCH_CAP,true,'timeout'])
   assert.throws(()=>attempt(1,{charge:60,offset:0},()=>{throw new Error('solver broke')}),/solver broke/)
 })
 test('nine deaths score six forced runs, in the script and through the lab',()=>{
   assert.deepEqual([ruleFixtures()['every batter dies'].runs,ruleFixtures()['every batter dies'].attempts],[6,9])
-  assert.equal(playInning(1,[{charge:120,offset:30}],deadly).runs,6)
+  assert.equal(playInning(1,{swings:[{charge:120,offset:24}]},deadly).runs,6)
 })
 test('the same settings give the same log',()=>{
   assert.deepEqual(sweep(2,fielded),sweep(2,fielded))
   assert.deepEqual(defenseFixtures(),defenseFixtures())
-  assert.equal(physical(1,1,stuck).contacts,0)
+})
+test('a policy can react to the inside warning and slip its timing repeatably',()=>{
+  const seen:(number|null)[]=[]
+  const spy:Replay=(input,d)=>{seen.push(input.releaseTick);return deadly(input,d)}
+  playInning(1,{swings:[{charge:43,offset:0}],inside:{charge:150,offset:null}},spy)
+  assert.deepEqual(seen.slice(0,5),[180,180,180,180,null])
+  const swings=[{charge:43,offset:0}]
+  const sloppy=()=>playInning(1,{swings},deadly,{miss:3}).rows.map(r=>r.offset!)
+  assert.deepEqual(sloppy(),sloppy())
+  assert.ok(sloppy().every(o=>Math.abs(o)<=3)&&new Set(sloppy()).size>1)
+  assert.equal(swings[0].offset,0)
+})
+test('screen time follows the playback speeds in the game shell',()=>{
+  assert.equal(shownWait(0,198),1.055)
+  assert.equal(shownWait(0,198+132,198),+(1.055+1).toFixed(3))
+})
+test('the return bench matches the engine once the rack has settled',()=>{
+  let compared=0
+  for(const offset of [-18,18]) for(const seed of [1,2,3,4,6]){
+    let s:Pickup|undefined,t:Throw|undefined,standing:Pin[]=[]
+    const input=toSwing(seed,{charge:43,offset})
+    const sim=createSimulation(seed,{resolve,decide:p=>{s=structuredClone(p);return t=decide(p)}})
+    try{
+      while(!sim.frame.play){
+        // Pins can still drift during the windup, so start the bench from where they are at release.
+        if(t&&sim.frame.tick===t.releaseTick-1) standing=structuredClone(sim.frame.pins.filter(p=>p.base===s!.base&&!p.down))
+        sim.step(input)
+      }
+      if(!standing.length) continue
+      const {tick,down}=sim.frame.play, bench=benchThrow(s!.ball,standing,t!.velocity,tick-t!.releaseTick+1).down
+      const engine=down-(10-standing.length)
+      assert.ok(Math.abs(bench-engine)<=1,`${offset}/${seed}: bench ${bench}, engine ${engine}`)
+      compared++
+    }finally{sim.dispose()}
+  }
+  assert.ok(compared>=5)
 })
