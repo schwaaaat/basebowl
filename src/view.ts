@@ -26,12 +26,12 @@ export function createView(host:HTMLElement){
   }
   resize()
   window.addEventListener('resize',resize)
-  let impact=-100, travel=false, lastTick=-1
+  let impact=-100, travel=false, lastTick=-1, aftermath=0
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   const offset=new T.Vector3()
   return {
     update(f:Frame){
-      if(f.tick===0){travel=false;impact=-100;lastTick=-1}
+      if(f.tick===0){travel=false;impact=-100;lastTick=-1;aftermath=0}
       if(f.events.some(e=>e.kind==='contact')){travel=true;impact=f.tick}
       if(f.events.some(e=>e.kind==='rack'))impact=f.tick
       park.update(f)
@@ -42,8 +42,8 @@ export function createView(host:HTMLElement){
       target.set(0,.5,narrow?-8:-5.15)
       position.set(0,narrow?11:8.4,narrow?12:9)
       if(f.play?.result==='death'){
-        position.set(-1,3,3.6)
-        target.set(-.72,0,1.34)
+        position.set(-1.6,2.25,2.9)
+        target.set(-1.32,0,1.12)
       }
       if(travel && f.tick>=CONTACT-30){
         const b=f.ball
@@ -65,6 +65,7 @@ export function createView(host:HTMLElement){
       camera.lookAt(focus)
       if(!reduced && f.tick-impact<14)camera.rotateZ(Math.sin(f.tick-impact)*.012*(1-(f.tick-impact)/14))
       lastTick=f.tick
+      if(f.play)park.aftermath(f,aftermath+=dt)
       renderer.render(park.scene,camera)
       if(dt>.032 && dt<.25)slow++;else slow=Math.max(0,slow-1)
       if(slow>22 && scale>.71){scale=Math.max(.7,scale*.78);resize();slow=0}

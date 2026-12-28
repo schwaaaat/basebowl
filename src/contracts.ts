@@ -29,4 +29,9 @@ export type Decisions = {decide:Decide,resolve:(race:Race)=>Play}
 export type Frame = {tick:number,ball:Vec,pins:Pin[],fielder:Vec,runner:Vec,lean:number,inside:boolean,base?:Base,arrivalTick?:number,play?:Play,events:GameEvent[]}
 export type Simulation = {frame:Frame,step:(input:Swing)=>Frame,dispose:()=>void}
 export type Inning = {runs:number,outs:number,strikes:number,deaths:number[],batter:number,bases:(number|null)[],over:boolean}
-export type Park = {scene:import('three').Scene,update:(frame:Frame)=>void,dispose:()=>void}
+export type Park = {
+  scene:import('three').Scene
+  update:(frame:Frame)=>void
+  aftermath:(frame:Frame,seconds:number)=>void
+  dispose:()=>void
+}

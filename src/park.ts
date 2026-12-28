@@ -465,7 +465,7 @@ export function createPark(low: boolean): Park {
   capShadow.rotation.x = -Math.PI / 2
   capShadow.position.y = 0.016
   fallenCap.add(capShadow)
-  fallenCap.position.set(-0.82, 0, 0.38)
+  fallenCap.position.set(-1.32, 0, 0.62)
   fallenCap.rotation.set(0.06, 0.65, -0.08)
   fallenCap.visible = false
   scene.add(fallenCap)
@@ -631,6 +631,7 @@ export function createPark(low: boolean): Park {
     foulFlashAge = 999
     celebrateAge = 999
     fallenCap.visible = false
+    if (trailMesh) trailMesh.visible = true
     batter.root.visible = true
     runner.root.visible = false
     smearMat.opacity = 0
@@ -1153,5 +1154,23 @@ export function createPark(low: boolean): Park {
     scene.clear()
   }
 
-  return { scene, update, dispose }
+  // The score is final. Let the ball roll out and the cap land on its own
+  // clock so the next pitch can begin immediately.
+  function aftermath(frame:Frame, seconds:number) {
+    if (frame.play?.result !== 'death') return
+    if (trailMesh) trailMesh.visible = false
+    const t = Math.min(seconds,.62)
+    const z = frame.ball.z + 7*t - t*t
+    ballMesh.position.z = z
+    ballShadow.position.z = z
+    ballMesh.rotation.x = (z-frame.ball.z)/BALL_RADIUS
+    const fall = Math.min(t,.46)
+    const bounce = Math.max(0,t-.46)
+    fallenCap.position.set(-.76-1.25*fall,
+      4.9*(.46*.46-fall*fall)+Math.max(0,4.9*bounce*(.15-bounce))+.022,
+      .35+.58*fall)
+    fallenCap.rotation.y = 2.7 - 5.3*fall
+  }
+
+  return { scene, update, aftermath, dispose }
 }
