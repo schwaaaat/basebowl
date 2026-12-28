@@ -6,26 +6,47 @@ Integrated engine confirmed: `dbl/claude` was at `041537f`, engine `b56f2a8`. **
 
 - **Weak contact breaks the game.** A light swing at second or first is almost never out, so the inning never ends. The fielder cannot fix this.
 - **The fielder was poor and is now better.** On unseen seeds, outs rose from 61 to 100 in 432 swings.
-- **Recommended next:** two small changes outside my files, below. Together they remove the weak-contact exploit. The first also makes full-lean singles and triples harder and doubles slightly easier; the second leaves full lean alone.
+- **Recommended next:** two changes outside my files, made together. Either one alone leaves a swing that never makes an out.
 
 ## Recommendations for the director
 
 1. **Engine: start the fielder at contact.** They now stand still until the ball reaches a rack, while the runner leaves at once. In `step`, first line inside `if(!base || !arrivalTick){`:
    `frame.fielder = advance(frame.fielder,p,10/HZ)`
    Seed 1, hold 137, release 180 (weak double) is a good case to watch.
-2. **Justin's call: a hit must knock over at least one pin before pickup, or the batter is out.** This is a new rule, so it is not applied. `Race.down` includes the fielder's pins, so the engine would have to report the batter's own count.
-3. **Still open after both:** hard singles remain the best repeatable plan, at 5 to 7 runs an inning against 1.5 for triples. Slowing the runner from 6 to 4.5 m/s cuts them to 1 or less but adds about a second to doubles. I would playtest changes 1 and 2 first.
+   **Do not ship this without change 2.** Alone, it makes light triples completely safe (seed 201, hold 117, release 160; 16 of 16 seeds).
+2. **Justin's call: a hit must knock over a minimum number of pins before pickup, or the batter is out.** I suggest 3 to start. This is a new rule, so it is not applied. `Race.down` includes the fielder's pins, so the engine would have to report the batter's own count. Alone, it does not work: a medium single is still completely safe with a one-pin rule (seed 201, hold 126, release 198; 16 of 16 seeds).
+   Side effect of both together: doubles only work near full lean, because the fielder reaches the ball before a softer one fells anything.
+3. **Still open after both:** hard singles remain the best full-lean plan, at 5 runs an inning against 1.5 for triples. Slowing the runner from 6 to 4.5 m/s cuts them to .3 but adds about a second to doubles. Playtest changes 1 and 2 first.
 4. **Vary the pitches.** Inside pitches are exactly every fifth seed, and the game always starts at seed 1 and counts up, so every page load has the same sequence.
 5. **Optional contract change:** pins hit at close range drift up to .3 m between pickup and release, and the fielder aims at the old positions. Fallen pins are not reported either.
+
+## Which minimum?
+
+I searched 90 swings at leans an inside pitch cannot punish: 6 hold lengths, 15 release ticks, 16 unseen seeds each (201-216), 1,440 attempts per engine. Each cell is the share of attempts that reach base with the best such swing.
+
+| Minimum pins | Now: 1st / 2nd / 3rd | Fielder starts at contact: 1st / 2nd / 3rd |
+|---|---|---|
+| none | 100% / 100% / 94% | 100% / 94% / 100% |
+| 1 | 100% / 56% / 81% | 88% / 0% / 75% |
+| 2 | 100% / 31% / 75% | 75% / 0% / 63% |
+| 3 | 100% / 19% / 63% | 56% / 0% / 56% |
+| 4 | 94% / 0% / 56% | 31% / 0% / 25% |
+| 5 | 88% / 0% / 56% | 25% / 0% / 25% |
+
+Full innings with the strongest remaining low-risk swing, a late single just under the death lean (hold 99, release 199), with the fielder starting at contact: 12.8 runs an inning with no minimum, 10.5 at one pin, 5.5 at two, 1.8 at three. Hard singles stay at 5 up to three pins, so three is the first value where leaning all the way in pays better than playing safe. With up to 3 ticks of simulated error the late single makes 3.2 at three pins.
 
 ## What was tried
 
 Runs per attempt, then runs per inning. Six innings each, seeds from 1001, perfect timing, at most 60 pitches an inning. "Never ends" means all six innings hit that cap, so the true figure is higher.
 
-| Policy | Before | New fielder (committed) | + rule 2 only | + fielder start only | + both |
+| Policy | Before | New fielder (committed) | + one-pin rule only | + fielder start only | + both, one pin |
 |---|---|---|---|---|---|
 | Weak doubles | .98 / 58.8, never ends | .98 / 58.8, never ends | 0 | .25 / 1.3 | 0 |
 | Weak singles | .95 / 57, never ends | .95 / 57, never ends | 0 | .79 / 22.2 | 0 |
+| Medium singles | not run | .95 / 57, never ends | .89 / 44 | .85 / 31.2 | 0 |
+| Light triples | not run | .42 / 2.8 | .35 / 2 | .97 / 58.2, never ends | 0 |
+| Triples just under the death lean | not run | .61 / 6.3 | .61 / 6.3 | .57 / 5.3 | .57 / 5.3 |
+| Late singles just under the death lean | not run | .91 / 49 | .91 / 49 | .68 / 12.8 | .64 / 10.5 |
 | Weak clipped doubles | .74 / 11.2 | .48 / 3.5 | 0 | .70 / 9.3 | 0 |
 | Singles just under the death lean | .90 / 44.7 | .74 / 16.8 | .74 / 16.8 | .23 / 1.7 | .15 / 1.0 |
 | Hard singles, bail inside | .69 / 33.3 | .60 / 16 | .60 / 16 | .39 / 5 | .39 / 5 |
@@ -40,7 +61,7 @@ With up to 3 ticks of simulated timing error, weak singles still make 39.5 an in
 
 ### Weak clip against hard contact
 
-Sweep of 1,272 attempts, seeds 1-6, every release tick from 26 early to 26 late, new fielder.
+Sweep of 1,272 attempts, seeds 1-6, every release tick from 26 early to 26 late, new fielder. Seeds 1-4 were also used to fit the fielder, so take the unseen-seed figures under "Changes made" as the fair measure.
 
 | Lean | Singles out | Doubles out | Triples out | Pins felled by the batter (1st / 2nd / 3rd) |
 |---|---|---|---|---|
@@ -70,6 +91,8 @@ No 7-10 or 3-10 appeared naturally in 712 pickups. The common two-pin leave was 
 
 For the failed 7-10s, none of 61 other angles worked either. For 3-10 there was a winning line in 2 more throws from the side and 2 more from behind, so the fielder misses a few. The pickup angle matters exactly as DESIGN.md hopes.
 
+The bench is close to the game, not identical. Over 68 natural pickups it felled exactly as many pins as the engine 40 times and averaged .37 fewer.
+
 ### Dead time
 
 Contact to result averages 2.7 to 7.4 simulated seconds, or 1.7 to 3.8 on screen. The longest was 8.5, or 4.5 on screen (seed 2, hold 10, release 160). Safe weak triples have the most idle time: 4.4 s after the last pin, which the 4x playback cuts to about 1. I would leave this alone.
@@ -93,7 +116,8 @@ npm run balance -- --only sweep --seeds 6 --out sweep.json
 npm run balance -- --only bench
 npm run balance -- --only policies --innings 6 --policy "weak doubles"
 npm run balance -- --only policies --innings 6 --miss 3        # simulated sloppy timing
-npm run balance -- --only policies --innings 6 --min-felled 1  # rule 2
+npm run balance -- --only policies --innings 6 --min-felled 3  # change 2 alone
+npm run balance -- --only search --seeds 16                    # risk-free swings by minimum
 ```
 
 `--policy` takes any part of a name, so policies can run side by side in separate terminals. The "before" column used the pass-one fielder from `294305f`. The fielder-start and runner-speed columns used a scratch engine copy with the one-line edit above, which is not committed.
@@ -101,5 +125,5 @@ npm run balance -- --only policies --innings 6 --min-felled 1  # rule 2
 ## Limits
 
 - Six innings a policy, one machine, one Rapier build.
-- The bench repeats the engine's body settings by hand. A test compares the two and will fail if they drift apart by more than a pin.
+- The bench repeats the engine's body settings by hand. A test compares settled racks and fails if they differ by more than a pin.
 - Policies use fixed plans. A person will find others.
