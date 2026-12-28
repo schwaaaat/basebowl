@@ -92,3 +92,30 @@ test('phone touch release and help',async({browser})=>{
   await expect(page.locator('#coaching')).toContainText('Second')
   await page.close()
 })
+
+test('full contact, a physical split and a return in the 3D park',async({page})=>{
+  await open(page)
+  await expect(page.locator('#field canvas')).toHaveCount(1)
+  expect(await page.evaluate(()=>!!document.querySelector('canvas')?.getContext('webgl2'))).toBe(true)
+  await page.keyboard.down('Space')
+  await advance(page,atTick(180.5))
+  await page.keyboard.up('Space')
+  const seen=await page.evaluate(()=>{
+    const calls=new Set<string>()
+    for(let i=0;i<95;i++){
+      window.framesBy(40)
+      calls.add(document.querySelector('#call')!.textContent!)
+      calls.add(document.querySelector('#detail')!.textContent!)
+    }
+    return [...calls]
+  })
+  expect(seen).toContain('2–7 split')
+  expect(seen).toContain('Spare attempt')
+  await expect(page.locator('#headline')).toHaveText('Safe!')
+  await page.reload()
+  await expect(page.locator('#swing')).toBeEnabled()
+  expect(await swing(page,162)).toMatch(/ALL TEN/i)
+  expect(await swing(page,197)).toMatch(/FIRST/i)
+  expect(await swing(page,171)).toMatch(/HOME RUN/i)
+  await expect(page.locator('#runs')).toHaveText('3')
+})
