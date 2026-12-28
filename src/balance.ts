@@ -10,8 +10,8 @@ import {apply,fresh,resolve} from './rules'
 export type Replay=(input:Swing,d:Decisions)=>{play:Play|undefined,events:GameEvent[]}
 /** `offset` null means lean in and never swing. */
 export type Shape={charge:number,offset:number|null}
-/** Ticks held before release: a tap, a normal cut, a full lean. */
-export const CHARGES={weak:15,medium:60,hard:120}
+/** Ticks held before release: a tap, a normal cut, and about the longest hold the earliest release allows. */
+export const CHARGES={weak:15,medium:60,hard:150}
 // From dbl/engine 8b16455: the bat meets the ball within 24 ticks of CONTACT, and points at the
 // first and third racks 18 ticks late and early. Import WINDOW and SIDE once the engine is merged.
 const WINDOW=24, SIDE=18
@@ -105,8 +105,8 @@ export const POLICIES:Record<string,Shape[]>={
   'hard doubles (on time)':[{charge:CHARGES.hard,offset:0}],
   'hard triples (early)':[{charge:CHARGES.hard,offset:-SIDE}],
   'mixed honest':[-SIDE,0,SIDE].map(offset=>({charge:CHARGES.medium,offset})),
-  'death farming (full lean, very late)':[{charge:CHARGES.hard,offset:WINDOW}],
-  'death farming (full lean, no swing)':[{charge:CHARGES.hard,offset:null}],
+  'death farming (long hold, very late)':[{charge:CHARGES.hard,offset:WINDOW}],
+  'death farming (long hold, no swing)':[{charge:CHARGES.hard,offset:null}],
 }
 export const PITCH_CAP=120
 export function playInning(firstSeed:number,shapes:Shape[],run:Replay=replay){
