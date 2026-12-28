@@ -216,10 +216,10 @@ test('one dive flips a close race each way, on the scorecard as well as in the e
     return {result:play.result,outs:card.state.outs,first:card.state.bases[0],hits:card.box.hits}
   }
   const aboard = {result:'safe',outs:0,first:1,hits:1}, retired = {result:'out',outs:1,first:null,hits:0}
-  assert.deepEqual(outs({seed:8,release:198}),retired)
-  assert.deepEqual(outs({seed:8,release:198,dive:552}),aboard)
-  assert.deepEqual(outs({seed:13,release:197}),aboard)
-  assert.deepEqual(outs({seed:13,release:197,dive:550}),retired)
+  assert.deepEqual(outs({seed:13,release:197}),retired)
+  assert.deepEqual(outs({seed:13,release:197,dive:551}),aboard)
+  assert.deepEqual(outs({seed:6,release:196}),aboard)
+  assert.deepEqual(outs({seed:6,release:196,dive:549}),retired)
 })
 
 test('dives at any moment stay finite, land on the base and replay exactly',()=>{
@@ -260,7 +260,7 @@ function checkScene(root:Object3D,label:string){
 for(const low of [false,true]) test(`park lifecycle in ${low?'low':'high'} detail: pitch, race, dive, aftermath, replay and dispose`,()=>{
   const plans:[Plan,Play['result']][] = [
     [{seed:1,release:162},'clear'],[{seed:1,release:171},'homer'],[{seed:1,release:178},'safe'],
-    [{seed:8,release:198,dive:552},'safe'],[{seed:13,release:197,dive:550},'out'],
+    [{seed:13,release:197,dive:551},'safe'],[{seed:6,release:196,dive:549},'out'],
     [{seed:5,release:null},'death'],[{seed:1,release:156},'foul'],[{seed:7,release:null,bail:100},'taken'],
   ]
   for(let life=0;life<2;life++){

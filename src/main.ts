@@ -1,18 +1,21 @@
 import './style.css'
 import { CONTACT,HZ,type Frame,type Play,type Swing,type Result } from './contracts'
-import { createSimulation,initEngine,SIDE } from './engine'
+import { createSimulation,DIVE_MAX,DIVE_MIN,initEngine } from './engine'
 import { decide } from './defense'
 import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
 import { createAudio } from './audio'
-import { inningSummary,obituary,ruling,splitCall } from './copy'
+import { closeFinishCall,diveCall,inningSummary,obituary,ruling,splitCall,streakCall } from './copy'
+import { dailySeed,loadCareer,recordInning,saveCareer } from './stats'
+import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry } from './hud'
 
 const $ = <T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!
 const game=$('#game'), dialog=$<HTMLDialogElement>('dialog'), swing=$<HTMLButtonElement>('#swing')
-const sound=$('#sound'),audio=createAudio() as ReturnType<typeof createAudio>&{sync?:(frame:Frame)=>void,fanfare?:(kind:'turkey'|'record')=>void}
+const sound=$('#sound'),audio=createAudio() as ReturnType<typeof createAudio>&{sync?:(frame:Frame)=>void,fanfare?:(kind:'turkey'|'record')=>void,pause?:(paused:boolean)=>void}
 const verdict=$('#verdict'), live=$('#live'), meterEl=$('#meter'), powerBar=$('#power i'), lastMark=$('#last')
 const boxEl=$('#box'), streakEl=$('#streak'), replayTag=$('#replay-tag'), replayBtn=$<HTMLButtonElement>('#replay')
-const diveCue=$('#dive-cue'), diveZone=$('#dive-zone')
+const diveCue=$('#dive-cue'), diveZone=$('#dive-zone'), telemetryEl=$('#telemetry')
+const dailyTag=$('#daily-tag'), dailyBtn=$<HTMLButtonElement>('#daily-btn'), almanacEl=$('#almanac')
 const decisions={decide,resolve}
 const names=['Home','First','Second','Third']
 const headlines:Record<Result,string>={
@@ -21,7 +24,7 @@ const headlines:Record<Result,string>={
 }
 const load=(k:string)=>{try{return Number(localStorage.getItem('dbl.'+k))||0}catch{return 0}}
 function save(k:string,v:number){try{localStorage.setItem('dbl.'+k,String(v))}catch{}}
-let best=load('best'), muted=!!load('mute')
+let career=loadCareer(), best=career.bestRuns, muted=!!load('mute')
 function volume(){
   audio.mute(muted)
   sound.setAttribute('aria-pressed',String(muted))
@@ -29,8 +32,7 @@ function volume(){
 }
 function toggleMute(){muted=!muted;audio.unlock();volume();save('mute',+muted)}
 volume()
-sound.onclick=toggleMute
-$('#help').onclick=()=>dialog.showModal()
+sound.onclick=e=>{toggleMute();if(e.detail)sound.blur()}
 $('#resume').onclick=()=>dialog.close()
 if(!('closedBy' in HTMLDialogElement.prototype)){
   let pressedOutside=false
@@ -45,18 +47,23 @@ if(!('closedBy' in HTMLDialogElement.prototype)){
 async function start(){
   await initEngine()
   const view=createView($('#field'))
-  // A supplied seed gives a consecutive replay sequence like the headless lab.
-  // In normal play only pitch selection varies, never the physical outcome.
-  const requested=new URLSearchParams(location.search).get('seed')
+  const params=new URLSearchParams(location.search)
+  const requested=params.get('seed')
   const replay=requested!==null && /^\d{1,9}$/.test(requested)
+  let dailyMode=!replay && params.has('daily')
+  let dailyInfo=dailySeed()
   const nextPitch=()=>1+Math.floor(Math.random()*999999999)
-  let state=fresh(), box=freshBox(), bestBeforeInning=best, seed=replay?Number(requested):nextPitch()
-  if(!replay && seed%5===0)seed++
+  let state=fresh(), beforeState=state, box=freshBox(), bestBeforeInning=best, recordChimed=false
+  let seed=replay?Number(requested):dailyMode?dailyInfo.seed:nextPitch()
+  if(!replay && !dailyMode && seed%5===0)seed++
   let sim=createSimulation(seed,decisions)
   let input:Swing={seed,holdTick:0,releaseTick:null}, lastInput:Swing|null=null
   let mode:'ready'|'pitch'|'flight'|'result'='ready', replaying=false
   let previous=performance.now(),remaining=0,freeze=0,returnTick=0
-  let contactTick=0,leaveAtThrow=0,lastReleaseX:number|null=null,coastRemaining=0,boardFlash=''
+  let contactTick=0,contactQuality:number|undefined,exitSpeed:number|undefined
+  let leaveAtThrow=0,lastReleaseX:number|null=null,coastRemaining=0,boardFlash=''
+  let lastBoardTitle='',lastBoardDetail='',lastMilestones:string[]=[]
+  let resultAt=-1000,cameFromFlight=false,needsRedraw=false
   const leave=$('#leave')
   for(let row=0;row<4;row++)for(let col=0;col<=row;col++){
     const pin=document.createElement('i')
@@ -71,6 +78,10 @@ async function start(){
       deaths:state.deaths.length,batter:state.batter,
       ...(headline?{headline}:{}),...(detail?{detail}:{}),
     })
+  }
+  function updateDailyUi(){
+    dailyTag.hidden=!dailyMode
+    dailyBtn.textContent=dailyMode?'Switch to free play':'Play daily challenge ('+dailyInfo.date+')'
   }
   function board(){
     game.dataset.seed=String(seed)
@@ -101,14 +112,23 @@ async function start(){
       `<span>Hits <b>${box.hits}</b></span>`,
       `<span>Clears <b>${box.clears}</b></span>`,
       ...(box.homers?[`<span>Homers <b>${box.homers}</b></span>`]:[]),
+      ...(box.turkeys?[`<span>Turkeys <b>${box.turkeys}</b></span>`]:[]),
       ...(box.sparesSurvived+box.sparesLost?[`<span>Spares <b>${box.sparesSurvived}–${box.sparesLost}</b></span>`]:[]),
+      ...(box.divesSaved?[`<span>Clutch dives <b>${box.divesSaved}</b></span>`]:[]),
       ...(box.bestStreak>=2?[`<span>Best streak <b>${box.bestStreak}</b></span>`]:[]),
     ]
     const recordBadge=state.runs>0 && state.runs>bestBeforeInning?'<div class="record-badge">New best</div>':''
     const dead=box.obituaries.length
       ? `<div class="memorial">Memorial: ${box.obituaries.map(o=>'#'+String(o.batter).padStart(2,'0')+(o.forcedRuns?' (+'+o.forcedRuns+')':'')).join(', ')}</div>`
       : ''
-    boxEl.innerHTML=`${recordBadge}<div class="stats">${parts.join('')}</div>${dead}`
+    const chips=box.history
+      .filter(h=>!['whiff','taken','foul'].includes(h.result))
+      .slice(-8)
+      .map(h=>{const c=formatPlayChip(h);return `<span class="chip ${c.tone}">${escapeHtml(c.label)}</span>`})
+      .join('')
+    const chipsRow=chips?`<div class="chips">${chips}</div>`:''
+    const mileRow=lastMilestones.length?`<div class="milestone">${escapeHtml(lastMilestones[0])}</div>`:''
+    boxEl.innerHTML=`${recordBadge}<div class="stats">${parts.join('')}</div>${chipsRow}${dead}${mileRow}`
   }
   function change(next:typeof mode,label:string,hint:string){
     mode=next
@@ -122,7 +142,7 @@ async function start(){
     diveCue.hidden=true
     diveCue.className=''
     replayTag.hidden=!replaying
-    if(next!=='result'){boxEl.hidden=true;replayBtn.hidden=true}
+    if(next!=='result'){boxEl.hidden=true;replayBtn.hidden=true;telemetryEl.textContent=''}
     if(next!=='pitch')meterEl.removeAttribute('data-zone')
   }
   function needleX(tick:number){
@@ -132,55 +152,67 @@ async function start(){
   function finish(play:Play){
     if(replaying){
       replaying=false
+      view.setInning?.(state)
       change('result',state.over?'New inning':'Next pitch',state.over?'Hold to start again':'Hold to pitch · Release to swing')
       renderBox()
       replayBtn.hidden=!lastInput
+      syncJumbotron(lastBoardTitle||undefined,lastBoardDetail||undefined)
       coastRemaining=0
       return
     }
-    const before=state
-    const prevBest=best
+    const prevTurkeys=box.turkeys
+    cameFromFlight=mode==='flight'
+    resultAt=performance.now()
+    beforeState=state
     state=apply(state,play)
-    box=recordPlay(box,before,play,state,Boolean(input.bailTick))
+    const dived=Boolean(sim.frame.dive)
+    const diveSaved=dived && sim.frame.dive?.quality==='perfect' && play.result==='safe'
+    box=recordPlay(box,beforeState,play,state,{bailed:Boolean(input.bailTick),dived,diveSaved})
     lastInput={...input}
+    lastMilestones=[]
+    if(state.over){
+      const rec=recordInning(career,state,box,dailyMode?{dailyDate:dailyInfo.date,dailySeed:dailyInfo.seed}:{})
+      career=rec.next
+      best=Math.max(best,career.bestRuns)
+      lastMilestones=rec.milestones
+      saveCareer(career)
+    }
     board()
-    if(state.runs>prevBest && state.runs>0)audio.fanfare?.('record')
+    if(!recordChimed && state.runs>bestBeforeInning && state.runs>0){
+      recordChimed=true
+      audio.fanfare?.('record')
+    }
+    if(box.turkeys>prevTurkeys)audio.fanfare?.('turkey')
     if(input.releaseTick!==null)lastReleaseX=needleX(input.releaseTick-1)
-    const delta=(input.releaseTick??CONTACT)-CONTACT
-    const tag=play.base?' • '+names[play.base]:''
-    const runs=state.runs-before.runs
-    const title=state.outs>before.outs && before.strikes===2 && ['whiff','taken','foul'].includes(play.result)
+    const runs=state.runs-beforeState.runs
+    const title=state.outs>beforeState.outs && beforeState.strikes===2 && ['whiff','taken','foul'].includes(play.result)
       ? 'Strikeout' : headlines[play.result]
     change('result',state.over?'New inning':'Next pitch',state.over?'Hold to start again':'Hold to pitch · Release to swing')
-    game.dataset.tone=state.outs>before.outs?'out':['safe','clear','homer'].includes(play.result)?'win':'neutral'
+    game.dataset.tone=state.outs>beforeState.outs?'out':['safe','clear','homer'].includes(play.result)?'win':'neutral'
     $('#headline').textContent=state.over?'Inning over • '+state.runs+(state.runs===1?' run':' runs'):title+(runs?' +'+runs:'')
-    const line=play.result==='death'?obituary(before.batter,state.deaths.length,seed):ruling(play,seed)
+    const outMargin=play.result==='out' && sim.frame.arrivalTick?(sim.frame.arrivalTick-play.tick)/HZ:Infinity
+    let line=play.result==='death'?obituary(beforeState.batter,state.deaths.length,seed):ruling(play,seed)
+    if(!state.over){
+      if(sim.frame.dive)line=diveCall(sim.frame.dive.quality==='perfect',diveSaved,seed)
+      else if(box.turkeys>prevTurkeys || (['clear','homer'].includes(play.result) && box.clearStreak>=3) || (['safe','clear','homer'].includes(play.result) && box.currentStreak>=3))
+        line=streakCall(box.currentStreak,box.clearStreak,seed)
+      else if(play.result==='out' && outMargin<=.15)line=closeFinishCall(false,outMargin,seed)
+    }
     $('#ruling').textContent=state.over?title+' — '+inningSummary(state.runs,state.outs,state.deaths.length,seed):line
-    const timing=delta<-9?'Early':delta>9?'Late':'On time'
-    let advice=timing+tag+' • '+play.down+' pins down'
-    if(returnTick)advice=timing+tag+' • '+leaveAtThrow+' left at throw'
-    if(play.result==='out' && sim.frame.arrivalTick){
-      const margin=((sim.frame.arrivalTick-play.tick)/HZ).toFixed(2)
-      advice=timing+tag+' • Out by '+margin+' s'
-    }
-    if(play.result==='safe' && play.down===10)advice='Dead heat • Tie goes to the runner'
-    if(sim.frame.dive){
-      advice=sim.frame.dive.quality==='perfect'
-        ?(play.result==='safe'?'Clutch dive • Beat the throw':advice+' • Dive')
-        :'Early dive • Lost stride'
-    }
-    if(play.result==='homer')advice='Fence cleared • '+runs+' scored'
-    if(play.result==='whiff'||play.result==='foul'||play.result==='miss'){
-      const error=delta-Math.max(-1,Math.min(1,Math.round(delta/SIDE)))*SIDE
-      advice=error<0?'Too early • Hold a little longer':'Too late • Release sooner'
-      if(play.result!=='whiff' && sim.frame.lean<1)advice='Short reach • Hold from the start for control'
-    }
-    if(play.result==='death')advice='Inside pitch • Swing early or bail'
-    if(play.result==='taken')advice=input.bailTick?'Bailed • Strike':'Release in a colored zone'
-    $('#coaching').textContent=advice
+    const tel=formatSwingTelemetry({
+      releaseTick:input.releaseTick,contactTick,lean:sim.frame.lean,quality:contactQuality,
+      exitSpeed,play,arrivalTick:sim.frame.arrivalTick,dive:sim.frame.dive,
+      returnTick:returnTick||undefined,leaveAtThrow:returnTick?leaveAtThrow:undefined,
+      bailed:Boolean(input.bailTick),
+    })
+    const diveTag=sim.frame.dive?(sim.frame.dive.quality==='early'?'Early dive':play.result==='safe'?'Clutch dive':'Dive'):''
+    $('#coaching').textContent=diveTag?tel.primary+' · '+diveTag:tel.primary
+    telemetryEl.textContent=tel.detail
     renderBox()
     replayBtn.hidden=!(contactTick>0 || play.result==='death')
-    syncJumbotron(title.toUpperCase(),advice)
+    lastBoardTitle=(box.turkeys>prevTurkeys?'TURKEY!':title).toUpperCase()
+    lastBoardDetail=tel.primary
+    syncJumbotron(lastBoardTitle,lastBoardDetail)
     coastRemaining=0
   }
   function startReplay(){
@@ -190,7 +222,8 @@ async function start(){
     sim.dispose()
     input={...lastInput}
     sim=createSimulation(input.seed,decisions)
-    change('pitch','Instant replay','Press Space to skip')
+    view.setInning?.(beforeState)
+    change('pitch','Instant replay','Tap or press Space to skip')
     previous=performance.now();remaining=0;freeze=0;returnTick=0
     contactTick=0;leaveAtThrow=0;coastRemaining=0;boardFlash=''
     view.update(sim.frame)
@@ -201,17 +234,56 @@ async function start(){
     if(mode!=='flight' || replaying)return false
     const f=sim.frame
     if(!f.base || !f.arrivalTick || f.play || f.tick<=contactTick+35 || input.diveTick!==undefined)return false
+    if(f.arrivalTick-f.tick>90)return false
+    if(returnTick && f.tick-returnTick>160)return false
     input.diveTick=f.tick+1
     return true
   }
+  function resetToNewInning(){
+    state=fresh();beforeState=state;box=freshBox();bestBeforeInning=best;recordChimed=false
+    lastReleaseX=null;lastInput=null;lastMilestones=[];lastBoardTitle='';lastBoardDetail=''
+    if(dailyMode){dailyInfo=dailySeed();seed=dailyInfo.seed}
+    else if(!replay){seed=nextPitch();if(seed%5===0)seed++}
+    sim.dispose()
+    sim=createSimulation(seed,decisions)
+    view.update(sim.frame)
+    updateDailyUi()
+    board()
+    change('ready','Hold to pitch','Release in a colored zone to swing')
+  }
+  dailyBtn.onclick=()=>{
+    dailyMode=!dailyMode
+    if(dailyMode)dailyInfo=dailySeed()
+    dialog.close()
+    resetToNewInning()
+  }
+  $('#help').onclick=()=>{
+    if(mode==='pitch' && input.releaseTick===null)bail()
+    dailyInfo=dailySeed()
+    updateDailyUi()
+    almanacEl.innerHTML=formatCareerLedger(career,dailyInfo)
+    audio.pause?.(true)
+    dialog.showModal()
+  }
+  dialog.addEventListener('close',()=>{
+    audio.pause?.(document.hidden)
+    rest=0
+    needsRedraw=true
+  })
+  document.addEventListener('visibilitychange',()=>{
+    audio.pause?.(document.hidden || dialog.open)
+  })
   function begin(){
     if(dialog.open)return false
     if(replaying){
       replaying=false
+      view.setInning?.(state)
       change('result',state.over?'New inning':'Next pitch',state.over?'Hold to start again':'Hold to pitch · Release to swing')
+      cameFromFlight=false
       return begin()
     }
     if(mode==='flight')return dive()
+    if(mode==='result' && cameFromFlight && performance.now()-resultAt<380)return false
     if(mode==='pitch'){
       if(input.holdTick!==Infinity||input.bailTick!==undefined)return false
       input.holdTick=sim.frame.tick
@@ -220,16 +292,22 @@ async function start(){
     }
     audio.unlock()
     if(mode==='result'){
-      if(state.over){state=fresh();box=freshBox();bestBeforeInning=best;lastReleaseX=null;lastInput=null;board()}
+      if(state.over){
+        state=fresh();beforeState=state;box=freshBox();bestBeforeInning=best;recordChimed=false
+        lastReleaseX=null;lastInput=null;lastMilestones=[]
+        if(dailyMode){dailyInfo=dailySeed();seed=dailyInfo.seed-1}
+        board()
+      }
       sim.dispose()
-      seed=replay?seed+1:nextPitch()
+      seed=(replay||dailyMode)?seed+1:nextPitch()
       game.dataset.seed=String(seed)
       sim=createSimulation(seed,decisions)
     }
     input={seed,holdTick:0,releaseTick:null}
     change('pitch','Release to swing','Early to third · Center to second · Late to first')
     previous=performance.now();remaining=0;freeze=0;returnTick=0
-    contactTick=0;leaveAtThrow=0;coastRemaining=0;boardFlash=''
+    contactTick=0;contactQuality=undefined;exitSpeed=undefined
+    leaveAtThrow=0;coastRemaining=0;boardFlash='';cameFromFlight=false
     if(lastReleaseX!==null){lastMark.hidden=false;lastMark.style.left=lastReleaseX+'%'}
     else lastMark.hidden=true
     view.update(sim.frame)
@@ -253,7 +331,7 @@ async function start(){
   }
   function bail(){
     if(replaying)return
-    if(mode==='pitch' && input.releaseTick===null){
+    if(mode==='pitch' && input.releaseTick===null && input.bailTick===undefined){
       input.bailTick=Math.max(1,sim.frame.tick)
       $('#swing span').textContent='Taking pitch'
       $('#bail').hidden=true
@@ -265,6 +343,7 @@ async function start(){
     if(el.closest('#bail')){bail();return}
     if(el.closest('#replay')){return}
     if(e.button || !e.isPrimary || el.closest('nav') || pointer!==null)return
+    if(document.activeElement instanceof HTMLElement && document.activeElement.closest('nav'))document.activeElement.blur()
     e.preventDefault()
     if(begin()){pointer=e.pointerId;origin=e.clientY;game.setPointerCapture(pointer)}
   }
@@ -278,6 +357,7 @@ async function start(){
     if(e.code==='KeyR' && !e.repeat && mode==='result'){startReplay();return}
     if(e.code==='Escape'){bail();return}
     if(e.code!=='Space'||e.repeat)return
+    if(document.activeElement?.matches('nav button:focus-visible'))return
     e.preventDefault()
     begin()
   }
@@ -299,7 +379,10 @@ async function start(){
     const f=sim.step(input)
     for(const e of f.events){
       audio.event(e)
-      if(e.kind==='contact'){change('flight','','');freeze=.055;contactTick=e.tick}
+      if(e.kind==='contact'){
+        change('flight','','');freeze=.055;contactTick=e.tick;contactQuality=e.quality
+        if(f.ballVel)exitSpeed=Math.hypot(f.ballVel.x,f.ballVel.y,f.ballVel.z)
+      }
       if(e.kind==='return'){
         returnTick=e.tick
         leaveAtThrow=f.pins.filter(p=>p.base===f.base && !p.down).length
@@ -323,25 +406,30 @@ async function start(){
       const callText=split?up.map(p=>p.id).join('–')+' split':names[f.base]+' • '+up.length+' left'
       $('#call').textContent=callText
       $('#detail').textContent=returnTick?'Spare attempt':f.windup?(up.length<=3?splitCall(up.map(p=>p.id),seed):'Fielder lining up'):'Runner advancing'
-      if(split && boardFlash!==callText){boardFlash=callText;syncJumbotron(callText.toUpperCase(),'SPARE ATTEMPT')}
+      if(split && (f.windup || returnTick) && boardFlash!==callText){boardFlash=callText;syncJumbotron(callText.toUpperCase(),'SPARE ATTEMPT')}
       const total=Math.max(1,(f.arrivalTick??f.tick+1)-contactTick)
       const fraction=(f.tick-contactTick)/total
       $('#race i').style.width=Math.min(100,100*fraction)+'%'
       const rem=(f.arrivalTick??f.tick)-f.tick
-      const showZone=!replaying && !f.dive && f.arrivalTick!==undefined && f.tick>contactTick+35
+      const fastForward=Boolean(returnTick && f.tick-returnTick>160)
+      const showZone=!replaying && !f.dive && !fastForward && f.arrivalTick!==undefined && f.tick>contactTick+35
       diveZone.hidden=!showZone
       if(showZone){
-        const widthPct=Math.min(28,Math.max(8,100*48/total))
-        diveZone.style.width=widthPct+'%'
+        diveZone.style.width=(100*(DIVE_MAX-DIVE_MIN)/total)+'%'
+        diveZone.style.right=(100*DIVE_MIN/total)+'%'
       }
       if(f.dive){
         diveCue.hidden=false
         diveCue.className=f.dive.quality==='perfect'?'good':'early'
         diveCue.textContent=f.dive.quality==='perfect'?'Clutch dive!':'Early dive!'
-      }else if(showZone && rem<=105){
+      }else if(showZone && rem<=DIVE_MAX && rem>=DIVE_MIN){
         diveCue.hidden=false
-        diveCue.className=rem<=54 && rem>=6?'hot':''
-        diveCue.innerHTML=rem<=54 && rem>=6?'Dive now! <kbd>Space</kbd>':'Tap to dive <kbd>Space</kbd>'
+        diveCue.className='hot'
+        diveCue.innerHTML='Dive now! <kbd>Space</kbd>'
+      }else if(showZone && rem<=90 && rem>DIVE_MAX){
+        diveCue.hidden=false
+        diveCue.className=''
+        diveCue.textContent='Get ready…'
       }else{
         diveCue.hidden=true
       }
@@ -358,6 +446,10 @@ async function start(){
   function render(now:number){
     const dt=Math.max(0,Math.min(.1,(now-previous)/1000))
     previous=now
+    if(needsRedraw && !document.hidden){
+      view.draw(sim.frame,0)
+      needsRedraw=false
+    }
     if(!dialog.open && !document.hidden){
       if(mode==='pitch'||mode==='flight'){
         rest=0
@@ -392,7 +484,8 @@ async function start(){
     }
     requestAnimationFrame(render)
   }
-  window.addEventListener('resize',()=>rest=0)
+  window.addEventListener('resize',()=>{rest=0;needsRedraw=true})
+  updateDailyUi()
   view.update(sim.frame)
   board()
   change('ready','Hold to pitch','Release in a colored zone to swing')

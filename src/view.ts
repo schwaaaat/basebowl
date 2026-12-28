@@ -106,10 +106,10 @@ export function createView(host:HTMLElement){
       }
       if(!reduced && f.tick-impact<14)camera.rotateZ(Math.sin(f.tick-impact)*.012*(1-(f.tick-impact)/14))
       lastTick=f.tick
-      if(f.play)park.aftermath(f,aftermath+=dt)
-      renderer.render(park.scene,camera)
       if(dt>.032 && dt<.25)slow++;else slow=Math.max(0,slow-1)
       if(slow>22 && scale>.71){scale=Math.max(.7,scale*.78);resize();slow=0}
+      if(f.play)park.aftermath(f,aftermath+=dt)
+      renderer.render(park.scene,camera)
     }
   }
 }

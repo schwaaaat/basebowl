@@ -116,7 +116,7 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
         return frame
       }
     }
-    if(frame.inside && t>=CONTACT+12 && frame.lean>.72) return result('death')
+    if(frame.inside && !swung && t>=CONTACT+12 && frame.lean>.72) return result('death')
     if(t>CONTACT+WINDOW) return result(swung?'whiff':'taken')
     return frame
   }

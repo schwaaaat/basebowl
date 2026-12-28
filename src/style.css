@@ -46,6 +46,7 @@ nav button:hover,#bail:hover{color:var(--sun)}
 #status{left:var(--edge);top:100px;border-radius:4px;font-size:14px;padding:7px 11px;gap:14px}
 #lost{color:#ff987a}
 #streak{color:var(--sun);border-left:1px solid #456076;padding-left:12px}
+#daily-tag{color:var(--ink);background:var(--sun);padding:2px 7px;border-radius:3px;font-size:12px;letter-spacing:.08em}
 #replay-tag{color:#fff;background:var(--hot);padding:2px 7px;border-radius:3px;font-size:12px;letter-spacing:.1em}
 #panel{bottom:max(3.6%,env(safe-area-inset-bottom));width:min(460px,94vw);text-align:center}
 #console,#verdict{border-radius:12px;padding:14px 18px 12px}
@@ -77,10 +78,18 @@ dialog kbd{position:static;padding:1px 5px;font-size:12px}
 #verdict{margin-bottom:9px}
 #headline{font-size:42px;color:var(--sun);margin-bottom:6px}
 #coaching{color:var(--green);margin-top:8px}
+#telemetry{margin-top:4px;font:700 13px/1.25 'Barlow Condensed',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#a8c1d6}
+#telemetry:empty{display:none}
 #box{margin-top:10px;padding-top:9px;border-top:1px solid #30475f;font:700 13px/1.35 'Barlow Condensed',sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#cde0f0}
-#box .stats{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px}
-#box .stats b{color:var(--sun)}
-#box .memorial{margin-top:5px;color:#ff987a}
+#box .stats,.ledger .stats{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px}
+#box .stats b,.ledger .stats b{color:var(--sun)}
+#box .memorial,.ledger .memorial{margin-top:5px;color:#ff987a}
+#box .milestone{margin-top:5px;color:#89edb0;font-size:13px;letter-spacing:.03em;text-transform:none}
+#box .chips{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;margin-top:7px}
+#box .chip{padding:2px 6px;border-radius:3px;background:#1d354d;color:#dceafb;font-size:11px;letter-spacing:.04em}
+#box .chip.win{background:#1b4d3e;color:var(--green)}
+#box .chip.out{background:#3c2530;color:#ff947f}
+#box .chip.death{background:#521c24;color:#ff987a}
 #box .record-badge{display:inline-block;margin-bottom:5px;padding:2px 8px;border-radius:3px;background:var(--sun);color:var(--ink);font-size:12px}
 #verdict-actions{margin-top:9px;display:flex;justify-content:center}
 #verdict-actions:empty{display:none}
@@ -107,10 +116,18 @@ dialog kbd{position:static;padding:1px 5px;font-size:12px}
 #game[data-mode=flight] #panel{display:none}
 #game[data-mode=pitch] #swing{background:var(--green);box-shadow:none}
 #game.danger #swing{background:var(--hot);color:white}
-dialog{width:min(440px,92vw);color:inherit;border:0;border-radius:14px;padding:26px;line-height:1.38}
+dialog{width:min(480px,92vw);max-height:86dvh;overflow-y:auto;color:inherit;border:0;border-radius:14px;padding:24px;line-height:1.38}
 dialog:modal{overscroll-behavior:contain}
 dialog::backdrop{background:#08152099;overflow:hidden;overscroll-behavior:contain}
 dialog b,h2{color:var(--sun)}
+.ledger{margin-top:14px;padding-top:12px;border-top:1px solid #2b435a;font-size:14px}
+.ledger h3,.ledger h4{margin:8px 0 5px;font:700 15px/1.1 'Barlow Condensed',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:var(--sun)}
+.ledger .stats{justify-content:flex-start;font:700 13px/1.35 'Barlow Condensed',sans-serif;letter-spacing:.05em;text-transform:uppercase;color:#cde0f0}
+.ledger .recent{margin:4px 0 0;padding-left:18px;font-size:13px;color:#cde0f0}
+.ledger p{margin:4px 0;font-size:13px;color:#adbfce}
+.dialog-actions{display:grid;gap:8px;margin-top:14px}
+#daily-btn{width:100%;padding:9px 12px;border-radius:6px;background:#1d354d;color:#fff9e5;border:1px solid #3c5d7d;font:700 18px/1 'Barlow Condensed',sans-serif;letter-spacing:.06em;text-transform:uppercase}
+#daily-btn:hover{border-color:var(--sun);color:var(--sun)}
 @media(max-width:850px){
  header{top:max(10px,env(safe-area-inset-top));min-height:42px}
  #board{top:56px;height:47px;font-size:14px}

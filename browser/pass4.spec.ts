@@ -80,8 +80,8 @@ const flightTick=(page:Page,contact:number,tick:number)=>page.evaluate(([contact
 },[contact,tick])
 
 for(const {name,seed,release,press,cue,style,before,after} of [
-  {name:'a perfect dive turns an out into a safe single',seed:8,release:198,press:552,cue:'Clutch dive!',style:'good',before:/^Bowled out$/i,after:/^Safe!$/i},
-  {name:'diving one tick early throws away a safe single',seed:13,release:197,press:550,cue:'Early dive!',style:'early',before:/^Safe!$/i,after:/^Bowled out$/i},
+  {name:'a perfect dive turns an out into a safe single',seed:13,release:197,press:551,cue:'Clutch dive!',style:'good',before:/^Bowled out$/i,after:/^Safe!$/i},
+  {name:'diving one tick early throws away a safe single',seed:6,release:196,press:549,cue:'Early dive!',style:'early',before:/^Safe!$/i,after:/^Bowled out$/i},
 ])test(name,async({page,watch})=>{
   watch(page)
   await open(page,seed,true)

@@ -1120,7 +1120,7 @@ export function createPark(low: boolean): Park {
       }
     }
 
-    const showStandingHints = Boolean(activeBase) && activeStanding.length > 0 && activeStanding.length < 10
+    const showStandingHints = !frame.play && Boolean(activeBase) && activeStanding.length > 0 && activeStanding.length < 10
     const showLastPinBeacons = showStandingHints && activeStanding.length <= 4
     for (let i = 0; i < 10; i++) {
       const p = showStandingHints ? activeStanding[i] : undefined
@@ -1503,7 +1503,27 @@ export function createPark(low: boolean): Park {
     const rdz = frame.runner.z - prevRunnerZ
     const rSpeed = Math.hypot(rdx, rdz)
     if (runner.root.visible) {
-      runner.root.position.set(frame.runner.x, frame.runner.y, frame.runner.z)
+      let drawX = frame.runner.x
+      let drawZ = frame.runner.z
+      if (activeBase && activeBase === 1) {
+        // Align visual arrival cleanly with the front white base bag (1.98m nearer home than rack center).
+        const bagScale = 1 - 1.98 / Math.hypot(12, -12)
+        drawX *= bagScale
+        drawZ *= bagScale
+      } else if (activeBase) {
+        const tc = center(activeBase)
+        const dToRack = Math.hypot(drawX - tc.x, drawZ - tc.z)
+        if (dToRack < 8) {
+          const prevC = center((activeBase - 1) as Base)
+          const legLen = Math.hypot(tc.x - prevC.x, tc.z - prevC.z) || 1
+          const tLeg = clamp(1 - dToRack / legLen, 0, 1)
+          const pull = 1.98 * tLeg
+          const toHomeLen = Math.hypot(tc.x, tc.z) || 1
+          drawX -= (tc.x / toHomeLen) * pull
+          drawZ -= (tc.z / toHomeLen) * pull
+        }
+      }
+      runner.root.position.set(drawX, frame.runner.y, drawZ)
       if (rSpeed > 0.004) {
         const targetYaw = Math.atan2(rdx, rdz)
         runnerYaw = lerpAngle(runnerYaw, targetYaw, 0.32)
@@ -1755,10 +1775,6 @@ export function createPark(low: boolean): Park {
     if (frame.play?.result === 'death') {
       if (trailMesh) trailMesh.visible = false
       const t = Math.min(seconds, 0.62)
-      const z = frame.ball.z + 7 * t - t * t
-      ballMesh.position.z = z
-      ballShadow.position.z = z
-      ballMesh.rotation.x = (z - frame.ball.z) / BALL_RADIUS
       const fall = Math.min(t, 0.46)
       const bounce = Math.max(0, t - 0.46)
       fallenCap.position.set(

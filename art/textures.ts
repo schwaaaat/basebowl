@@ -464,7 +464,7 @@ function createScoreboardSurface(reg: ArtRegistry): ScoreboardSurface {
         upper.includes('ALL TEN') ||
         upper.includes('SAFE') ||
         upper.includes('TURKEY') ||
-        upper.includes('DIVE') ||
+        upper.includes('CLUTCH') ||
         upper.includes('CLEAN')
 
       // Vintage colored marquee header stripe

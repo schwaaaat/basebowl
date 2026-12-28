@@ -26,6 +26,7 @@ type Bus = {
 export function createAudio() {
   let bus: Bus | null = null
   let muted = false
+  let paused = false
   let silenced = false
   let voices = 0
   let lastPinTick = -1
@@ -226,8 +227,19 @@ export function createAudio() {
     if (muted) applyRoll(0, false)
   }
 
+  function pause(value: boolean) {
+    paused = value
+    if (!bus) return
+    if (paused) {
+      applyRoll(0, false)
+      if (bus.ctx.state === 'running') void bus.ctx.suspend()
+    } else if (!muted && bus.ctx.state === 'suspended') {
+      void bus.ctx.resume()
+    }
+  }
+
   function ready() {
-    if (!bus || muted) return null
+    if (!bus || muted || paused) return null
     if (bus.ctx.state === 'suspended') void bus.ctx.resume()
     return bus
   }
@@ -493,6 +505,16 @@ export function createAudio() {
 
   function event(e: GameEvent) {
     track(e)
+    if (e.kind === 'pitch' && bus) {
+      if (deathTimer) {
+        window.clearTimeout(deathTimer)
+        timers.delete(deathTimer)
+        deathTimer = 0
+      }
+      const now = bus.ctx.currentTime
+      bus.sfx.gain.cancelScheduledValues(now)
+      bus.sfx.gain.setValueAtTime(1, now)
+    }
     const next = ready()
     if (!next) {
       if (muted || silenced) applyRoll(0, false)
@@ -503,13 +525,6 @@ export function createAudio() {
     const quality = e.quality ?? 0.78
 
     if (e.kind === 'pitch') {
-      if (deathTimer) {
-        window.clearTimeout(deathTimer)
-        timers.delete(deathTimer)
-        deathTimer = 0
-      }
-      next.sfx.gain.cancelScheduledValues(t)
-      next.sfx.gain.setValueAtTime(1, t)
       applyCrowd()
       applyRoll(9, true)
       burst(next, t, 0.12, 0.16, 220, 0.6, 'lowpass')
@@ -756,5 +771,5 @@ export function createAudio() {
     else chime(next, t)
   }
 
-  return {unlock, mute, event, sync, fanfare, dispose}
+  return {unlock, mute, pause, event, sync, fanfare, dispose}
 }

@@ -371,7 +371,7 @@ export function obituary(batter: number, totalDeaths: number, seed: number): str
     `#${id} is deceased. The remaining roster bats on.`,
     `A death is entered for #${id}. The inning does not stop.`,
   ]
-  return pick(n >= 9 ? extra.concat(OBITS.map(line => fill(line, {id}))) : extra, seed)
+  return pick(n >= 9 ? extra.concat(OBITS.map(line => fill(line, {id}))) : extra, Math.floor(seed / 5))
 }
 
 export function splitCall(pins: number[], seed: number): string {
@@ -497,7 +497,7 @@ export function inningSummary(runs: number, outs: number, deaths: number, seed: 
       ...EXTINCT,
       `Inning closed. ${d} deceased. Roster exhausted by rule.`,
       `Nine deaths, ${r} ${runWord}. The lineup is gone.`,
-    ], seed)
+    ], Math.floor(seed / 5))
   }
 
   if (r === 0) {
