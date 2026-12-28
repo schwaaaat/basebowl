@@ -30,6 +30,8 @@ export function createAudio() {
   let voices = 0
   let lastPinTick = -1
   let pinSlot = 0
+  let fallen = 0
+  const fallenIds = new Set<number>()
   let crowdSrc: AudioBufferSourceNode | null = null
   let pitching = false
   let returning = false
@@ -279,6 +281,7 @@ export function createAudio() {
     freq: number,
     q: number,
     type: BiquadFilterType = 'bandpass',
+    sweepTo?: number,
   ) {
     if (voices >= MAX_VOICES) return
     hold(decay)
@@ -286,7 +289,8 @@ export function createAudio() {
     src.buffer = next.noise
     const filter = next.ctx.createBiquadFilter()
     filter.type = type
-    filter.frequency.value = freq
+    filter.frequency.setValueAtTime(freq, t)
+    if (sweepTo != null) filter.frequency.exponentialRampToValueAtTime(Math.max(40, sweepTo), t + decay)
     filter.Q.value = q
     const gain = next.ctx.createGain()
     env(gain, t, peak, 0.004, decay)
@@ -338,6 +342,67 @@ export function createAudio() {
     const click = 1400 + n * 90
     tone(next, t, body, 'triangle', 0.16, 0.002, 0.045)
     burst(next, t, 0.22, 0.028, click, 2.2)
+  }
+
+  function pinHitTense(next: Bus, t: number, id: number, count: number) {
+    const n = ((id - 1) % 10) + 1
+    const lift = count >= 10 ? 1.28 : count >= 9 ? 1.14 : 1.04
+    const body = (420 + n * 26) * lift
+    const ring = (1680 + n * 70) * lift
+    const crack = (2100 + n * 80) * lift
+    tone(next, t, body, 'triangle', 0.18, 0.0015, 0.055)
+    tone(next, t, ring, 'sine', 0.07 + (count - 8) * 0.015, 0.001, 0.07)
+    burst(next, t, 0.26, 0.022, crack, 2.8)
+  }
+
+  function noteFallen(id?: number) {
+    const key = id ?? fallen + 1
+    if (fallenIds.has(key)) return fallen
+    fallenIds.add(key)
+    fallen++
+    return fallen
+  }
+
+  function diveSlide(next: Bus, t: number, perfect: boolean) {
+    if (perfect) {
+      burst(next, t, 0.22, 0.22, 1800, 1.15, 'bandpass', 550)
+      tone(next, t + 0.04, 92, 'sine', 0.28, 0.003, 0.08)
+      burst(next, t + 0.05, 0.16, 0.05, 240, 0.8, 'lowpass')
+      burst(next, t, 0.08, 0.28, 980, 0.55)
+      if (!muted && !silenced) {
+        const now = next.ctx.currentTime
+        next.crowd.gain.cancelScheduledValues(now)
+        next.crowd.gain.setTargetAtTime(0.16, now, 0.04)
+        next.crowd.gain.setTargetAtTime(STADIUM, now + 0.32, 0.18)
+      }
+    } else {
+      burst(next, t, 0.2, 0.34, 420, 0.7, 'bandpass', 180)
+      burst(next, t, 0.14, 0.28, 160, 0.6, 'lowpass')
+      tone(next, t + 0.06, 68, 'sine', 0.18, 0.006, 0.12)
+      tone(next, t + 0.08, 110, 'triangle', 0.06, 0.004, 0.08)
+    }
+  }
+
+  function charge(next: Bus, t: number) {
+    const notes = [196, 246.9, 293.7, 392, 493.9]
+    for (let i = 0; i < notes.length; i++) {
+      const f = notes[i]!
+      const at = t + i * 0.11
+      tone(next, at, f, 'sine', 0.1, 0.012, 0.2)
+      tone(next, at + 0.006, f * 2, 'triangle', 0.038, 0.01, 0.14)
+      tone(next, at, f / 2, 'sine', 0.045, 0.014, 0.18)
+    }
+  }
+
+  function chime(next: Bus, t: number) {
+    const notes = [261.6, 329.6, 392]
+    for (let i = 0; i < notes.length; i++) {
+      const f = notes[i]!
+      const at = t + i * 0.16
+      tone(next, at, f, 'sine', 0.11, 0.018, 0.42)
+      tone(next, at, f * 2, 'triangle', 0.04, 0.014, 0.28)
+      tone(next, at, f * 3, 'sine', 0.018, 0.012, 0.18)
+    }
   }
 
   function whoosh(next: Bus, t: number, peak: number, freq: number) {
@@ -392,6 +457,8 @@ export function createAudio() {
     contacted = false
     insideWarned = false
     lastBall = null
+    fallen = 0
+    fallenIds.clear()
   }
 
   function markResult() {
@@ -414,6 +481,7 @@ export function createAudio() {
       returning = true
       pitching = false
     }
+    if (e.kind === 'pin') noteFallen(e.id)
     if (
       e.kind === 'pickup' || e.kind === 'whiff' || e.kind === 'taken' || e.kind === 'death' ||
       e.kind === 'miss' || e.kind === 'homer' || e.kind === 'clear' || e.kind === 'safe' || e.kind === 'out'
@@ -465,10 +533,15 @@ export function createAudio() {
           pinSlot = 0
         }
         if (pinSlot >= 6) break
-        pinHit(next, t + pinSlot * PIN_GAP, e.id ?? pinSlot + 1)
+        const at = t + pinSlot * PIN_GAP
+        if (returning && fallen >= 8) pinHitTense(next, at, e.id ?? pinSlot + 1, fallen)
+        else pinHit(next, at, e.id ?? pinSlot + 1)
         pinSlot++
         break
       }
+      case 'dive':
+        diveSlide(next, t, e.quality === 1)
+        break
       case 'rack':
         for (let i = 0; i < 4; i++) pinHit(next, t + i * PIN_GAP, i + 3)
         burst(next, t, 0.2, 0.12, 500, 0.8)
@@ -671,7 +744,17 @@ export function createAudio() {
     insideWarned = false
     lastTick = -1
     lastBall = null
+    fallen = 0
+    fallenIds.clear()
   }
 
-  return {unlock, mute, event, sync, dispose}
+  function fanfare(kind: 'turkey' | 'record') {
+    const next = ready()
+    if (!next || silenced) return
+    const t = next.ctx.currentTime
+    if (kind === 'turkey') charge(next, t)
+    else chime(next, t)
+  }
+
+  return {unlock, mute, event, sync, fanfare, dispose}
 }
