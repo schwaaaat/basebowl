@@ -190,6 +190,28 @@ test('real engine plays keep the words the browser tests look for',async()=>{
   }
 })
 
+test('a dive never claims more time than the engine gave it',async()=>{
+  await initEngine()
+  const run=(diveTick?:number)=>{
+    const sim=createSimulation(1,{decide,resolve})
+    try{
+      for(let i=0;i<3000;i++){
+        const f=sim.step({seed:1,holdTick:0,releaseTick:178,diveTick})
+        if(f.play)return {arrival:f.arrivalTick!,dive:f.dive,
+          detail:call({releaseTick:178,play:f.play,arrivalTick:f.arrivalTick,dive:f.dive}).detail}
+      }
+      throw new Error('no play')
+    }finally{sim.dispose()}
+  }
+  const {arrival}=run()
+  const full=run(arrival-40), late=run(arrival-10), last=run(arrival-3), early=run(arrival-80)
+  assert.deepEqual([full,late,last,early].map(r=>arrival-r.arrival),[20,10,3,-14])
+  assert.match(full.detail,/dive · Shaved 0\.17 s/i)
+  assert.match(late.detail,/dive · Shaved up to 0\.17 s/i)
+  assert.match(last.detail,/dive · Shaved 0\.0[23] s/i)
+  assert.match(early.detail,/^Early dive · Lost 0\.12 s/)
+})
+
 test('play chips are compact',()=>{
   const chip=(result:Result,base?:1|2|3,runs=0)=>formatPlayChip({batter:3,result,base,runs,down:0})
   assert.deepEqual(chip('clear',3),{label:'3B ★',tone:'win'})

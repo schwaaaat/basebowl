@@ -58,7 +58,8 @@ function readDaily(v:unknown):DailyRecord|null{
   return {date:d.date,seed:count(d.seed)||seedFor(d.date),bestRuns:count(d.bestRuns),attempts:count(d.attempts)}
 }
 
-/** Never throws. Omit storage for localStorage, or pass null for none. */
+/** Never throws. Omit storage for localStorage, or pass null for none.
+ * Load once at startup and keep the result: the live best is saved mid-inning, so a reload at the end hides a new best. */
 export function loadCareer(storage?:Pick<Storage,'getItem'>|null):CareerStats{
   const read=(key:string)=>{
     // Blocked storage can throw on the global itself, not just on the call.

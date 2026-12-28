@@ -1,5 +1,5 @@
 import {CONTACT,HZ,type Base,type Frame,type Play} from './contracts'
-import {SIDE} from './engine'
+import {DIVE_GAIN,SIDE} from './engine'
 import type {CareerStats} from './stats'
 
 const NAMES=['Home','First','Second','Third']
@@ -68,7 +68,10 @@ export function formatSwingTelemetry(params:SwingTelemetry):{primary:string,deta
   // The ruling lands on arrival with pins still up, so there is no last pin to measure against.
   else call=`Safe · ${10-down} ${down===9?'pin':'pins'} standing`
 
-  const shift=dive&&dive.deltaTicks!==0&&(dive.deltaTicks<0?'Shaved ':'Lost ')+seconds(Math.abs(dive.deltaTicks))
+  // Arrival cannot move before the dive itself, so a late dive gains less than the engine's nominal figure.
+  const clamped=dive&&dive.deltaTicks===-DIVE_GAIN&&params.arrivalTick===dive.tick
+  const shift=dive&&dive.deltaTicks!==0
+    &&(dive.deltaTicks>0?'Lost ':clamped?'Shaved up to ':'Shaved ')+seconds(Math.abs(dive.deltaTicks))
   const slide=dive&&join(dive.quality==='early'?'Early dive':result==='safe'?'Clutch dive':'Dive',shift)
   const left=params.returnTick&&params.leaveAtThrow!==undefined&&params.leaveAtThrow+' left at throw'
   return {primary:join(base,call),detail:join(slide,...contact,left||undefined)}
