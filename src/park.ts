@@ -1631,6 +1631,9 @@ export function createPark(low: boolean): Park {
     for (let i = 0; i < baseSlots.length; i++) {
       const slot = baseSlots[i]
       if (slot.state === 'empty') continue
+      const hideArrivalDuplicate = Boolean(frame.play) && showRunner && activeBase === slot.base && slot.state === 'living'
+      if (slot.state === 'living') slot.living.root.visible = !hideArrivalDuplicate
+      if (hideArrivalDuplicate) continue
       const tuck = showRunner && activeBase === slot.base
       const targetX = tuck ? slot.tuckX : slot.restX
       const targetZ = tuck ? slot.tuckZ : slot.restZ

@@ -264,6 +264,7 @@ async function start(){
     almanacEl.innerHTML=formatCareerLedger(career,dailyInfo)
     audio.pause?.(true)
     dialog.showModal()
+    dialog.scrollTop=0
   }
   dialog.addEventListener('close',()=>{
     audio.pause?.(document.hidden)

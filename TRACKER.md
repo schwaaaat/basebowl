@@ -104,3 +104,30 @@ Lead handoff to Gemini Neon (`6442f951`) completed Pass 3 and Pass 3B across all
 - Live real-time Chrome sample (`1280×800`, NVIDIA GTX 980 Ti): **59.2 fps** over 316 frames (`median 16.7 ms`, `p95 17.1 ms`), **0 console/page errors**.
 - Visual screenshots inspected in `.local/pass3-01-ready-desktop.png` through `.local/pass3-06-mobile-390.png`.
 - Remaining unverified: physical phones, Safari, Firefox, and live human listening of the new Web Audio mix.
+
+## Pass 4 & Multi-Claude QA/Systems release • 2026-12-28
+
+Coordinated all four specialist branches plus three additional Claude Opus 5.6 worktrees (`dbl/claude-ux`, `dbl/claude-qa`, `dbl/claude-pitches`) cleanly onto `main`:
+- **GPT-6.3 Astra on Codex 2** (`dbl/engine`, `743d42a`): optional timed runner dive (`diveTick`, `DIVE_MIN = 6`, `DIVE_MAX = 54`, `DIVE_GAIN = 20`, `DIVE_PENALTY = 14`, smooth non-teleporting interpolation, zero impact when omitted) and real Rapier `Pin.vel` + `Pickup.fallen` snapshots at pickup.
+- **Claude Opus 5.6 #1** (`dbl/claude`, `0d1e59c`): upgraded `src/defense.ts` to lead moving pins with `Pin.vel` and avoid `Pickup.fallen` obstacles (**41.7% → 45.0%** live conversion across 1,815 races, `0.27 ms` median / `0.82 ms` steady-state worst-case), extended `BoxScore` with `clearStreak`/`turkeys`/`divesAttempted`/`divesSaved`/`history`, and delivered the 45-inning Pass 4 dive & early-swing study ([reports/balance-pass4.md](reports/balance-pass4.md)).
+- **Claude Opus 5.6 #2** (`dbl/claude-ux`, `15174b3`): Career Record Book, Daily Seed Challenge (`?daily` + Almanac toggle), Lifetime Memorial Toll, Last 5 Innings, deadpan milestones, play-by-play chips, and signed swing telemetry (`src/stats.ts`, `src/hud.ts`, `tests/stats.test.ts`).
+- **Claude Opus 5.6 #3** (`dbl/claude-qa`, `7c220f0`): full-codebase audit finding 1 P0, 10 P1, and 13 P2 issues ([reports/qa-audit-pass4.md](reports/qa-audit-pass4.md)), 64-seed headless integration stress suite (`tests/integration.test.ts`), and 8-test Pass 4 Playwright browser suite (`browser/pass4.spec.ts`).
+- **Claude Opus 5.6 #4** (`dbl/claude-pitches`, `3df89ca`): opt-in bowling-alley pitch personality lab (`src/pitches.ts`, `tests/pitches.test.ts`, [reports/pitch-design.md](reports/pitch-design.md)); kept unwired per its 36-inning evidence because hook spin cut honest-mix offense from 4.1 to 2.1 runs/inning.
+- **Gemini Neon** (`dbl/gemini`, `8d9a17a`): live dynamic 3D centerfield jumbotron (`setBoard`, redrawn only on state/pin changes), head-first runner dive animation + terracotta slide dust cloud, dynamic shot-energy ball trail colors, and subtle athlete idle life (**+0 extra draw calls**).
+- **Grok 4.7 xhigh** (`dbl/grok`, `37f3610`): synthesized dive dirt-slide / early belly-flop audio, ascending tension on spare pins 8–10, vintage organ `fanfare('turkey' | 'record')`, and `diveCall` / `streakCall` / `closeFinishCall` (`src/audio.ts`, `src/copy.ts`).
+- **Director integration & QA fixes** (`main`): Instant Replay (`R` / button) with pre-play base restoration and zero score mutation, dynamic contact FOV punch + photo-finish dive camera, fixed P0-1 (`!swung` on inside-pitch death check) and P1-1..P1-10 + key P2 items (late dive verdict guard, exact dive-zone width & non-baiting cue, 90-tick dive window guard, muted post-death SFX restore, Help/visibility audio pause & resize redraw, pre-render quality scaling, visual first-base bag arrival alignment, full 10-obituary rotation, single record chime, non-duplicate post-dive runner, top-scrolled Help/Almanac dialog).
+
+### Pass 4 dive showcase seeds (`?seed=…`, hold from tick 0)
+
+- **Perfect dive reversal (OUT → SAFE)**: `?seed=13`, release `197`, tap Space at tick `551` (out at 594 → **safe at 585**).
+- **Early dive penalty (SAFE → OUT)**: `?seed=6`, release `196`, tap Space at tick `549` (safe at 604 → **out at 608**).
+
+### Verification evidence
+
+- `npm test`: **102/102 passed** (unit, defense, balance, rules, stats, pitches, and 64-seed integration stress tests)
+- `npm run build`: passed (`dist/index.html`)
+- `npm run e2e`: **11/11 passed** in Chrome (`browser/game.spec.ts` 3/3 + `browser/pass4.spec.ts` 8/8 across `1280×800`, `390×844`, and `844×390`)
+- Live real-time Chrome sample (`1280×800`, NVIDIA GTX 980 Ti): **59.4 fps** over 317 frames (`median 16.6 ms`, `p95 17.1 ms`), **0 console/page errors**.
+- Visual screenshots inspected in `.local/pass4-01-clutch-dive.png` through `.local/pass4-05-almanac-dialog.png`.
+- Remaining open design question for Justin: early 21-tick outer-edge 3rd-base graze (`reports/balance-pass4.md` §3 — narrowing foul ratio from `1.24` to `1.12` kills it but clips the outer corner pins `7`/`10` and turns dead-center `198` on seed 8 foul, so `1.24` was preserved).
+- Remaining unverified: physical phones, Safari, Firefox, screen readers, and live human audio listening.
