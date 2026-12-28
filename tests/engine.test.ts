@@ -92,3 +92,12 @@ test('fence ruling depends on height at crossing',()=>{
     assert.equal(events.find(e=>e.kind==='bounds')?.tick,play.tick)
   }
 })
+
+test('releasing at the same time can clip or miss an off-centre pitch with a short hold',()=>{
+  const result=(seed:number,hold:number)=>replay(swing(180,seed,hold),decisions)
+  const edge=result(2,136)
+  assert.ok(edge.events.some(e=>e.kind==='contact'))
+  assert.equal(edge.play.result,'miss')
+  assert.equal(result(1,136).play.base,2)
+  assert.equal(result(2,0).play.base,2)
+})

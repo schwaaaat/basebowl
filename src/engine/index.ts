@@ -34,8 +34,11 @@ function launch(frame:Frame, variation:number){
   const lane = Math.round(offset/SIDE)
   const target = center((2-lane) as Base)
   const error = offset-lane*SIDE
+  // A short reach catches the edge of an off-centre pitch. A full lean
+  // squares up that same delivery. Only the launch direction changes.
+  const deflection = variation * (.037 + .23*Math.sqrt(1-frame.lean))
   const angle = Math.atan2(target.x-frame.ball.x,frame.ball.z-target.z)
-    + (batAngle(frame.tick)-lane*Math.PI/4)*(.55+.05*Math.abs(error)) + variation*.037
+    + (batAngle(frame.tick)-lane*Math.PI/4)*(.55+.05*Math.abs(error)) + deflection
   const speed = (12+18*frame.lean)*(1-.025*Math.abs(error))
   const lift = Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*frame.lean
   return {x:Math.sin(angle)*speed,y:lift*(19+4*variation),z:-Math.cos(angle)*speed}

@@ -91,6 +91,7 @@ async function start(){
     if(play.result==='whiff'||play.result==='foul'||play.result==='miss'){
       const error=delta-Math.max(-1,Math.min(1,Math.round(delta/SIDE)))*SIDE
       advice=error<0?'Too early • Hold a little longer':'Too late • Release sooner'
+      if(play.result!=='whiff' && sim.frame.lean<1)advice='Short reach • Hold from the start for control'
     }
     if(play.result==='death')advice='Inside pitch • Swing early or bail'
     if(play.result==='taken')advice=input.bailTick?'Bailed • Strike':'Release in a colored zone'
