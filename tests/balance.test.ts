@@ -55,8 +55,9 @@ test('a policy can react to the inside warning and slip its timing repeatably',(
   assert.equal(swings[0].offset,0)
 })
 test('screen time follows the playback speeds in the game shell',()=>{
-  assert.equal(shownWait(0,198),1.055)
-  assert.equal(shownWait(0,198+132,198),+(1.055+1).toFixed(3))
+  // 13 ticks of follow-through, one second of flight, one of return
+  assert.equal(shownWait(0,211),1.21)
+  assert.equal(shownWait(0,211+132,211),2.21)
 })
 test('the return bench matches the engine once the rack has settled',()=>{
   let compared=0

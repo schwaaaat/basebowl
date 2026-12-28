@@ -159,6 +159,9 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
     frame.runner = advance(leg ? center(leg as Base) : home,center((leg+1) as Base),travel-leg*path)
     const range = distance(home,p)
     if(!base || !arrivalTick){
+      // Give the fielder a short read on the direction. The ball remains live
+      // until the first rack has been contacted, even on a slow roller.
+      if(tick-hit>=48) frame.fielder = advance(frame.fielder,p,10/HZ)
       if(Math.abs(p.x)>-p.z*1.24 && range>11){
         emit('bounds')
         return result('foul')

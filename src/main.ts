@@ -32,7 +32,14 @@ $('#resume').onclick=()=>dialog.close()
 async function start(){
   await initEngine()
   const view=createView($('#field'))
-  let state=fresh(), seed=1, sim=createSimulation(seed,decisions)
+  // A supplied seed gives a consecutive replay sequence like the headless lab.
+  // In normal play only pitch selection varies, never the physical outcome.
+  const requested=new URLSearchParams(location.search).get('seed')
+  const replay=requested!==null && /^\d{1,9}$/.test(requested)
+  const nextPitch=()=>1+Math.floor(Math.random()*999999999)
+  let state=fresh(), seed=replay?Number(requested):nextPitch()
+  if(!replay && seed%5===0)seed++
+  let sim=createSimulation(seed,decisions)
   let input:Swing={seed,holdTick:0,releaseTick:null}
   let mode:'ready'|'pitch'|'flight'|'result'='ready'
   let previous=performance.now(),remaining=0,freeze=0,returnTick=0,rackTick=0
@@ -46,6 +53,7 @@ async function start(){
   }
   let pointer:number|null=null,origin=0
   function board(){
+    game.dataset.seed=String(seed)
     if(state.runs>best){best=state.runs;save('best',best)}
     $('#runs').textContent=String(state.runs)
     $('.score span').textContent=state.runs===1?'Run':'Runs'
@@ -115,7 +123,9 @@ async function start(){
     if(mode==='result'){
       if(state.over){state=fresh();board()}
       sim.dispose()
-      sim=createSimulation(++seed,decisions)
+      seed=replay?seed+1:nextPitch()
+      game.dataset.seed=String(seed)
+      sim=createSimulation(seed,decisions)
     }
     input={seed,holdTick:0,releaseTick:null}
     change('pitch','Release to swing','Early to third · Center to second · Late to first')

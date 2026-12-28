@@ -68,7 +68,8 @@ const seconds=(from?:number,to?:number)=>from===undefined||to===undefined?undefi
 /** Seconds of screen time from contact to result, using the playback speeds in main.ts. */
 export function shownWait(contact:number,end:number,release=end){
   const chase=release-contact, back=Math.min(165,end-release), rest=end-release-back
-  return +(.055+(chase/1.65+back/1.1+rest/4)/HZ).toFixed(3)
+  const swing=Math.min(13,chase)
+  return +(.055+(swing/.7+(chase-swing)/1.65+back/1.1+rest/4)/HZ).toFixed(3)
 }
 
 export function attempt(seed:number,shape:Shape,run:Replay=replay):{row:Row,play?:Play}{

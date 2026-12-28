@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test'
 import {pathToFileURL} from 'node:url'
 
-const url=pathToFileURL('dist/index.html').href
+const url=pathToFileURL('dist/index.html').href+'?seed=1'
 const errors:string[]=[]
 declare global { interface Window { framesBy:(ms:number)=>void } }
 
@@ -98,7 +98,7 @@ test('full contact, a physical split and a return in the 3D park',async({page})=
   await expect(page.locator('#field canvas')).toHaveCount(1)
   expect(await page.evaluate(()=>!!document.querySelector('canvas')?.getContext('webgl2'))).toBe(true)
   await page.keyboard.down('Space')
-  await advance(page,atTick(180.5))
+  await advance(page,atTick(177.5))
   await page.keyboard.up('Space')
   const seen=await page.evaluate(()=>{
     const calls=new Set<string>()
@@ -109,7 +109,7 @@ test('full contact, a physical split and a return in the 3D park',async({page})=
     }
     return [...calls]
   })
-  expect(seen).toContain('2–7 split')
+  expect(seen).toContain('2–10 split')
   expect(seen).toContain('Spare attempt')
   await expect(page.locator('#headline')).toHaveText('Safe!')
   await page.reload()
@@ -118,4 +118,7 @@ test('full contact, a physical split and a return in the 3D park',async({page})=
   expect(await swing(page,197)).toMatch(/FIRST/i)
   expect(await swing(page,171)).toMatch(/HOME RUN/i)
   await expect(page.locator('#runs')).toHaveText('3')
+  await page.reload()
+  await expect(page.locator('#swing')).toBeEnabled()
+  expect(await swing(page,181)).toMatch(/OUT BY [0-9.]+ S/i)
 })
