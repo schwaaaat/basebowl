@@ -1,1 +1,60 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Basebowl • Dead Ball League</title></head><body><main id="game"></main><script type="module" src="/src/main.ts"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0e2135">
+  <link rel="icon" href="data:,">
+  <title>Basebowl • Dead Ball League</title>
+</head>
+<body>
+<main id="game" data-mode="loading">
+  <div id="field"></div>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 78 66" aria-hidden="true">
+        <path fill="#ff553b" d="M0 13h51v13H14l16-6zm9 20h42v12H21l13-6zm6 18h42l-9 9H26z"/>
+        <circle cx="50" cy="33" r="26" fill="#fff7d9" stroke="#122336" stroke-width="4"/>
+        <g fill="#122336"><circle cx="48" cy="22" r="4"/><circle cx="60" cy="24" r="4"/><circle cx="53" cy="33" r="4"/></g>
+        <path d="M29 30q18 4 15 25M31 36l4-8m-1 15 8-8m-3 14 9-4" stroke="#ff553b" stroke-width="3" fill="none"/>
+      </svg>
+      <h1>BASEBOWL<small>DEAD BALL LEAGUE</small></h1>
+    </div>
+    <section id="board" aria-label="Score">
+      <div class="score"><b id="runs">0</b><span>Runs</span></div>
+      <div class="counts"><div>Outs <i id="outs"></i></div><div>Strikes <i id="strikes"></i></div></div>
+      <div id="bases" aria-label="Bases"><i></i><i></i><i></i></div>
+      <div class="record">Best <b id="best">0</b></div>
+    </section>
+    <nav>
+      <button id="sound" aria-label="Mute sound"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor"/><path id="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14"/><path id="silent" d="m16 9 6 6m0-6-6 6"/></svg></button>
+      <button id="help" aria-label="How to play">?</button>
+    </nav>
+  </header>
+  <div id="status"><span id="batter"></span><span id="lost"></span></div>
+  <aside id="live" hidden><strong id="call"></strong><span id="detail"></span><div id="race"><i></i></div></aside>
+  <section id="panel">
+    <div id="verdict" aria-live="polite" hidden>
+      <div id="headline"></div><div id="ruling"></div><div id="coaching"></div>
+    </div>
+    <div id="console">
+      <div id="meter">
+        <div id="labels"><span>3rd <em>early</em></span><span>2nd <em>on time</em></span><span>1st <em>late</em></span></div>
+        <div id="rail"><i></i><i></i><i></i><b id="needle"></b></div>
+      </div>
+      <button id="swing" disabled><span>Loading park…</span><kbd>Space</kbd></button>
+      <div id="hint">Hold to pitch · Release to swing</div>
+    </div>
+  </section>
+  <button id="bail" hidden>Bail <kbd>Esc</kbd></button>
+</main>
+<dialog>
+  <h2>How to play</h2>
+  <p><b>Hold Space or press the field</b> to start the pitch. Release when the white marker crosses a colored zone. Early aims for third, center for second, late for first.</p>
+  <p><b>Watch for inside pitches.</b> Bail with Esc or slide your finger up to take a strike. Lean too long and your batter gets first posthumously.</p>
+  <p><b>Drop all ten</b> to secure the base. Leave pins up and the defense bowls them back. Beat the last pin to stay safe. A tie is yours.</p>
+  <p>Score runs by crossing home. A fair miss is an out. Three strikes make an out. Three outs or nine deaths end the inning.</p>
+  <button id="resume">Back to the park</button>
+</dialog>
+<script type="module" src="/src/main.ts"></script>
+</body></html>

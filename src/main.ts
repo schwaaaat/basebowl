@@ -1,10 +1,199 @@
-import {createSimulation,initEngine} from './engine'
-import {decide} from './defense'
-import {resolve} from './rules'
-async function start(){
- await initEngine()
- const s=createSimulation(42,{decide,resolve})
- document.querySelector('main')!.textContent='Dead Ball League • '+s.frame.pins.length+' pins'
- s.dispose()
+import './style.css'
+import { CONTACT,HZ,type Frame,type Play,type Swing,type Result } from './contracts'
+import { createSimulation,initEngine } from './engine'
+import { decide } from './defense'
+import { apply,fresh,resolve } from './rules'
+import { createView } from './view'
+import { createAudio } from './audio'
+import { ruling } from './copy'
+
+const $ = <T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!
+const game=$('#game'), dialog=$<HTMLDialogElement>('dialog'), swing=$<HTMLButtonElement>('#swing')
+const sound=$('#sound'),audio=createAudio(), verdict=$('#verdict'), live=$('#live')
+const decisions={decide,resolve}
+const names=['Home','First','Second','Third']
+const headlines:Record<Result,string>={
+  whiff:'Swing & miss',taken:'Called strike',foul:'Foul ball',miss:'Fair ball • Out',
+  death:'Posthumous first',homer:'Home run!',clear:'All ten!',safe:'Safe!',out:'Bowled out'
 }
-void start()
+const load=(k:string)=>{try{return Number(localStorage.getItem('dbl.'+k))||0}catch{return 0}}
+function save(k:string,v:number){try{localStorage.setItem('dbl.'+k,String(v))}catch{}}
+let best=load('best'), muted=!!load('mute')
+function volume(){
+  audio.mute(muted)
+  sound.setAttribute('aria-pressed',String(muted))
+  sound.setAttribute('aria-label',muted?'Enable sound':'Mute sound')
+}
+volume()
+sound.onclick=()=>{muted=!muted;audio.unlock();volume();save('mute',+muted)}
+$('#help').onclick=()=>dialog.showModal()
+$('#resume').onclick=()=>dialog.close()
+
+async function start(){
+  await initEngine()
+  const view=createView($('#field'))
+  let state=fresh(), seed=1, sim=createSimulation(seed,decisions)
+  let input:Swing={seed,holdTick:0,releaseTick:null}
+  let mode:'ready'|'pitch'|'flight'|'result'='ready'
+  let previous=performance.now(),remaining=0,freeze=0,returning=false,rackTick=0
+  let pointer:number|null=null,origin=0
+  function board(){
+    if(state.runs>best){best=state.runs;save('best',best)}
+    $('#runs').textContent=String(state.runs)
+    $('#best').textContent=String(best)
+    $('#batter').textContent='Batter #'+String(state.batter).padStart(2,'0')
+    $('#lost').textContent=state.deaths.length+' / 9 dead'
+    for(const key of ['strikes','outs'] as const){
+      $('#'+key).innerHTML=[0,1,2].map(i=>'<u class="'+(i<state[key]?'lit':'')+'"></u>').join('')
+      $('#'+key).setAttribute('aria-label',String(state[key]))
+    }
+    state.bases.forEach((b,i)=>{
+      const dot=$('#bases').children[i]
+      dot.className=b===null?'':state.deaths.includes(b)?'dead':'occupied'
+      dot.setAttribute('aria-label',names[i+1]+(b===null?' empty':' runner '+b))
+    })
+  }
+  function change(next:typeof mode,label:string,hint:string){
+    mode=next
+    game.dataset.mode=next
+    game.classList.remove('danger')
+    $('#swing span').textContent=label
+    $('#hint').textContent=hint
+    $('#bail').hidden=next!=='pitch'
+    verdict.hidden=next!=='result'
+    live.hidden=true
+  }
+  function finish(play:Play){
+    const before=state
+    state=apply(state,play)
+    board()
+    const delta=(input.releaseTick??CONTACT)-CONTACT
+    const tag=play.base?' • '+names[play.base]:''
+    const runs=state.runs-before.runs
+    const title=state.outs>before.outs && before.strikes===2 && ['whiff','taken','foul'].includes(play.result)
+      ? 'Strikeout' : headlines[play.result]
+    change('result',state.over?'New inning':'Next pitch',state.over?'Hold to start again':'Hold to pitch · Release to swing')
+    $('#headline').textContent=state.over?'Inning over • '+state.runs+' runs':title+(runs?' +'+runs:'')
+    $('#ruling').textContent=(state.over?title+' — ':'')+ruling(play,seed)
+    const timing=delta<-9?'Early':delta>9?'Late':'On time'
+    let advice=timing+tag+' • '+play.down+' pins down'
+    if(play.result==='whiff'||play.result==='foul'||play.result==='miss')
+      advice=delta<0?'Too early • Hold a little longer':'Too late • Release sooner'
+    if(play.result==='death')advice='Inside pitch • Swing early or bail'
+    if(play.result==='taken')advice=input.bailTick?'Bailed • Strike':'Release in a colored zone'
+    $('#coaching').textContent=advice
+  }
+  function begin(){
+    if(dialog.open || mode==='pitch'||mode==='flight')return false
+    audio.unlock()
+    if(mode==='result'){
+      if(state.over){state=fresh();board()}
+      sim.dispose()
+      sim=createSimulation(++seed,decisions)
+    }
+    input={seed,holdTick:0,releaseTick:null}
+    change('pitch','Release to swing','Early to third · Center to second · Late to first')
+    previous=performance.now();remaining=0;freeze=0;returning=false;rackTick=0
+    view.update(sim.frame)
+    meter(sim.frame)
+    return true
+  }
+  function release(){
+    if(mode==='pitch' && input.bailTick===undefined && input.releaseTick===null){
+      input.releaseTick=Math.max(1,sim.frame.tick)
+      $('#swing span').textContent='Swing!'
+      $('#bail').hidden=true
+    }
+  }
+  function bail(){
+    if(mode==='pitch' && input.releaseTick===null){
+      input.bailTick=Math.max(1,sim.frame.tick)
+      $('#swing span').textContent='Taking pitch'
+      $('#bail').hidden=true
+      game.classList.remove('danger')
+    }
+  }
+  game.onpointerdown=e=>{
+    const el=e.target as Element
+    if(el.closest('#bail')){bail();return}
+    if(e.button || !e.isPrimary || el.closest('nav') || pointer!==null)return
+    e.preventDefault()
+    if(begin()){pointer=e.pointerId;origin=e.clientY;game.setPointerCapture(pointer)}
+  }
+  game.onpointermove=e=>{if(e.pointerId===pointer && origin-e.clientY>72)bail()}
+  game.onpointerup=e=>{if(e.pointerId===pointer){pointer=null;release()}}
+  game.onpointercancel=()=>{pointer=null;bail()}
+  window.addEventListener('blur',()=>{pointer=null;bail()})
+  window.onkeydown=e=>{
+    if(dialog.open)return
+    if(e.code==='Escape'){bail();return}
+    if(e.code!=='Space'||e.repeat)return
+    e.preventDefault()
+    begin()
+  }
+  window.onkeyup=e=>{if(e.code==='Space' && pointer===null)release()}
+  function meter(f:Frame){
+    const t=f.tick-CONTACT
+    const x=t<-27?2+10*f.tick/(CONTACT-27):50+t*38/27
+    $('#needle').style.left=Math.min(99,x)+'%'
+    if(f.inside && !input.bailTick && input.releaseTick===null){
+      game.classList.add('danger')
+      $('#swing span').textContent='Inside pitch!'
+      $('#hint').textContent='Release early or bail • Swipe up / Esc'
+    }
+  }
+  function advance(){
+    const f=sim.step(input)
+    for(const e of f.events){
+      audio.event(e)
+      if(e.kind==='contact'){change('flight','','');freeze=.055}
+      if(e.kind==='rack')rackTick=e.tick
+      if(e.kind==='return')returning=true
+    }
+    view.update(f)
+    if(mode==='pitch' && input.releaseTick===null)meter(f)
+    if(mode==='flight' && f.base){
+      const down=f.pins.filter(p=>p.base===f.base && p.down).length
+      live.hidden=false
+      $('#call').textContent=names[f.base]+' • '+(10-down)+' left'
+      $('#detail').textContent=returning?'Spare attempt':'Runner advancing'
+      const fraction=(f.tick-rackTick)/Math.max(1,(f.arrivalTick??f.tick+1)-rackTick)
+      $('#race i').style.width=Math.min(100,100*fraction)+'%'
+    }
+    if(f.play)finish(f.play)
+  }
+  let rest=0
+  function render(now:number){
+    const dt=Math.max(0,Math.min(.1,(now-previous)/1000))
+    previous=now
+    if(!dialog.open && !document.hidden){
+      if(mode==='pitch'||mode==='flight'){
+        rest=0
+        remaining+=dt
+        while(!sim.frame.play){
+          const t=sim.frame.tick
+          const speed=mode==='pitch'?(t<130?1.45:.48):returning?1:1.65
+          const cost=1/(HZ*speed)+freeze
+          if(remaining<cost)break
+          remaining-=cost
+          freeze=0
+          advance()
+        }
+      }
+      if(rest<.65)view.draw(sim.frame,dt)
+      if(mode==='result'||mode==='ready')rest+=dt
+    }
+    requestAnimationFrame(render)
+  }
+  window.addEventListener('resize',()=>rest=0)
+  view.update(sim.frame)
+  board()
+  change('ready','Hold to pitch','Release in a colored zone to swing')
+  swing.disabled=false
+  requestAnimationFrame(render)
+}
+start().catch(error=>{
+  $('#swing span').textContent='Park unavailable'
+  $('#hint').textContent='Reload to try again'
+  console.error(error)
+})
