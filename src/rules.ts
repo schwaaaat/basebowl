@@ -1,4 +1,4 @@
-import type {Inning, Play, Race} from './contracts'
+import type {Base, Inning, Play, Race} from './contracts'
 
 const ROSTER = 9
 export function fresh():Inning{return {runs:0,outs:0,strikes:0,deaths:[],batter:1,bases:[null,null,null],over:false}}
@@ -64,6 +64,9 @@ export function resolve(r:Race):Play{
 }
 
 export type Obituary = { batter: number, forcedRuns: number }
+/** One line of the inning's play-by-play. `runs` is what this play scored. */
+export type PlayRecord = { batter: number, result: Play['result'], base?: Base, runs: number, down: number }
+export type PlayMeta = { bailed?: boolean, dived?: boolean, diveSaved?: boolean }
 export type BoxScore = {
   pitches: number, hits: number, clears: number, homers: number,
   /** Partial hits where the runner beat the spare, and where the spare was made. */
@@ -75,20 +78,33 @@ export type BoxScore = {
   pinsFelled: number,
   /** Batters reaching safely in a row. See recordPlay for what ends it. */
   currentStreak: number, bestStreak: number,
+  /** Clears and homers on consecutive pitches. Unlike the streak above, a strike or a death ends it. */
+  clearStreak: number, bestClearStreak: number,
+  /** One for every third clear or homer in a row: the 3rd, 6th, 9th. */
+  turkeys: number,
+  divesAttempted: number,
+  /** Dives that turned an out into a safe. The caller decides; see recordPlay. */
+  divesSaved: number,
   obituaries: Obituary[]
+  history: PlayRecord[]
 }
 export function freshBox(): BoxScore {
   return {pitches:0,hits:0,clears:0,homers:0,sparesSurvived:0,sparesLost:0,strikeouts:0,fairMisses:0,fouls:0,bails:0,
-    pinsFelled:0,currentStreak:0,bestStreak:0,obituaries:[]}
+    pinsFelled:0,currentStreak:0,bestStreak:0,clearStreak:0,bestClearStreak:0,turkeys:0,
+    divesAttempted:0,divesSaved:0,obituaries:[],history:[]}
 }
 /** Pure. Pass the inning on both sides of `apply` for the same play, once per play.
  *
  * Streak: safe, clear and homer add one. Any out resets it, including a third strike.
  * A strike that is not an out, and a death, leave it alone: neither is a hit and neither is an out.
  *
+ * `meta` is what a Play cannot say. A plain boolean still means `bailed`.
+ * Set `diveSaved` only when the runner would have been out without the dive. It counts only on a safe play with a dive.
+ *
  * `apply` ignores plays after the inning is over, so this does too. */
-export function recordPlay(box: BoxScore, before: Inning, play: Play, after: Inning, bailed = false): BoxScore {
-  const next={...box,obituaries:[...box.obituaries]}
+export function recordPlay(box: BoxScore, before: Inning, play: Play, after: Inning, meta: boolean | PlayMeta = {}): BoxScore {
+  const {bailed=false,dived=false,diveSaved=false}=typeof meta==='boolean'?{bailed:meta}:meta
+  const next={...box,obituaries:[...box.obituaries],history:[...box.history]}
   if(before.over) return next
   const out=after.outs>before.outs
   next.pitches++
@@ -107,5 +123,13 @@ export function recordPlay(box: BoxScore, before: Inning, play: Play, after: Inn
   if(out) next.currentStreak=0
   else if(next.hits>box.hits) next.currentStreak++
   next.bestStreak=Math.max(next.bestStreak,next.currentStreak)
+  if(play.result==='clear'||play.result==='homer'){
+    next.clearStreak++
+    if(next.clearStreak%3===0) next.turkeys++
+  }else next.clearStreak=0
+  next.bestClearStreak=Math.max(next.bestClearStreak,next.clearStreak)
+  if(dived) next.divesAttempted++
+  if(dived&&diveSaved&&play.result==='safe') next.divesSaved++
+  next.history.push({batter:before.batter,result:play.result,...(play.base&&{base:play.base}),runs:after.runs-before.runs,down:play.down})
   return next
 }

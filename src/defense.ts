@@ -5,14 +5,17 @@ export const THROW_SPEED=24
 export const WINDUPS=[30,20,12]
 // Measured from the engine: pin radius, ball/pin mass, bounce between ball and pin, shared speed loss per second.
 const PIN_RADIUS=.235, MASS_RATIO=4, DAMPING=.5
-/** Planning guesses with no engine equivalent, fitted to real throws in reports/balance-pass3.md. The solver alone decides what falls. */
+/** Planning guesses with no engine equivalent, fitted to real throws in reports/balance-pass4.md. The solver alone decides what falls. */
 export const MODEL={
-  bounce:.1,
-  sweep:.285,    // reach of a tumbling pin, metres
-  drag:20,       // how fast a struck pin gives up, m/s^2
-  carry:.55,     // how far a struck pin is dragged along with whatever hit it, from 0 (straight off the contact) to 1
-  drift:.25,     // how far a pin touching the ball slides before release, metres
+  bounce:0,
+  sweep:.29,     // reach of a tumbling pin, metres
+  drag:24,       // how fast a struck pin gives up, m/s^2
+  carry:.52,     // how far a struck pin is dragged along with whatever hit it, from 0 (straight off the contact) to 1
+  slide:2.4,     // how fast a moving pin loses speed, per second. Measured, with Pin.vel
+  drift:.25,     // without Pin.vel: how far a pin touching the ball slides before release, metres
   fade:.4,       // and how quickly that dies away with distance, metres
+  dead:.9,       // how solidly a fallen pin turns the ball, from 0 (ignored) to 1 (like an upright one)
+  log:.55,       // reach of a fallen pin once the ball sends it rolling, metres. It is lying lengthways.
   fall:45,       // ticks from contact to counted down
   wobble:.18,    // metres of error a line should survive: pins drift during the windup and the estimate is rough
   partial:.5,    // worth of a line that leaves pins up, against one that clears
@@ -25,27 +28,46 @@ type Hit={pin:Pin,time:number}
 
 // One estimate runs at a time, so the working arrays are shared instead of rebuilt for every line.
 // Mover 0 is the ball and every later one is a struck pin. `nextTime` and `nextPin` cache its next collision.
-const MOST=31
+const MOST=64
 const buffer=()=>new Float64Array(MOST)
-const pinX=buffer(), pinZ=buffer(), x=buffer(), z=buffer(), vx=buffer(), vz=buffer(), from=buffer(), until=buffer(), nextTime=buffer()
+const pinX=buffer(), pinZ=buffer(), x=buffer(), z=buffer(), vx=buffer(), vz=buffer(), from=buffer(), until=buffer(), nextTime=buffer(), wide=buffer()
 const nextPin=new Int32Array(MOST), standingUp=new Uint8Array(MOST)
 /** Results of the last trace: which pins were reached, in order, and when. */
 const hitPin=new Int32Array(MOST), hitTime=buffer()
 let pinCount=0
+/** Fallen pins follow the upright ones in the pin arrays, three circles along each. Only the ball can hit them. */
+let solidCount=0
+const owner=new Int32Array(MOST)
 
-/** Pins beside the ball were usually just hit and are still sliding, so expect them a little further out by release. */
-function load(ball:Flat,standing:Pin[]){
-  pinCount=Math.min(standing.length,MOST-1)
-  for(let i=0;i<pinCount;i++){
-    const {x:px,z:pz}=standing[i].pos, dx=px-ball.x, dz=pz-ball.z, d=Math.hypot(dx,dz)||1
-    const slide=MODEL.drift*Math.exp(-Math.max(0,d-BALL_RADIUS-PIN_RADIUS)/MODEL.fade)/d
-    pinX[i]=px+dx*slide; pinZ[i]=pz+dz*slide
+/** Put every pin where it should be when a throw released `wait` seconds from now gets to it. */
+function load(ball:Flat,standing:Pin[],fallen:Pin[]=[],wait=0){
+  const place=(pin:Pin,i:number,along=0,ax=0,az=0)=>{
+    const {pos,vel}=pin, dx=pos.x-ball.x, dz=pos.z-ball.z, d=Math.hypot(dx,dz)||1, gap=Math.max(0,d-BALL_RADIUS-PIN_RADIUS)
+    let sx=0, sz=0
+    if(vel){
+      const time=(1-Math.exp(-MODEL.slide*(wait+gap/THROW_SPEED)))/MODEL.slide
+      sx=vel.x*time; sz=vel.z*time
+    }else if(!pin.down){
+      // No velocity given. Pins beside the ball were usually just hit, so expect them a little further out.
+      const slide=MODEL.drift*Math.exp(-gap/MODEL.fade)/d
+      sx=dx*slide; sz=dz*slide
+    }
+    pinX[i]=pos.x+sx+along*ax; pinZ[i]=pos.z+sz+along*az
+  }
+  pinCount=solidCount=Math.min(standing.length,30)
+  for(let i=0;i<pinCount;i++) place(standing[i],i)
+  if(MODEL.dead) for(const pin of fallen){
+    if(solidCount+3>MOST) break
+    // The pin's own up axis, laid flat.
+    const {x:qx,y:qy,z:qz,w}=pin.rot, ax=2*(qx*qy-w*qz), az=2*(qy*qz+w*qx)
+    for(const along of [0,-.33,.33]){owner[solidCount]=pin.id;place(pin,solidCount++,along,ax,az)}
   }
 }
 function seek(m:number){
-  const mx=x[m], mz=z[m], ux=vx[m], uz=vz[m], a=ux*ux+uz*uz, reach=(m?MODEL.sweep:BALL_RADIUS)+PIN_RADIUS
+  const mx=x[m], mz=z[m], ux=vx[m], uz=vz[m], a=ux*ux+uz*uz, reach=wide[m]+PIN_RADIUS
   let time=Infinity, pin=-1
-  if(a>=1e-6) for(let i=0;i<pinCount;i++){
+  // Tumbling pins mostly clear the ones lying down.
+  if(a>=1e-6) for(let i=0;i<(m?pinCount:solidCount);i++){
     if(!standingUp[i]) continue
     const dx=pinX[i]-mx, dz=pinZ[i]-mz, b=dx*ux+dz*uz
     if(b<=0) continue
@@ -59,37 +81,39 @@ function seek(m:number){
 /** Rough top-down guess at which loaded pins a line would reach. Returns how many.
  * Ball and pins lose speed at nearly the same rate, so paths are solved undamped and the clock is stretched at the end. */
 function trace(ballX:number,ballZ:number,dirX:number,dirZ:number):number{
-  standingUp.fill(1,0,pinCount)
-  x[0]=ballX; z[0]=ballZ; vx[0]=dirX*THROW_SPEED; vz[0]=dirZ*THROW_SPEED; from[0]=0; until[0]=LOOKAHEAD
+  standingUp.fill(1,0,solidCount)
+  x[0]=ballX; z[0]=ballZ; vx[0]=dirX*THROW_SPEED; vz[0]=dirZ*THROW_SPEED; from[0]=0; until[0]=LOOKAHEAD; wide[0]=BALL_RADIUS
   let movers=1, hits=0
   seek(0)
   while(hits<pinCount){
     let m=-1, time=Infinity
     for(let i=0;i<movers;i++) if(nextTime[i]<time){time=nextTime[i];m=i}
     if(m<0) break
-    const pin=nextPin[m], dt=time-from[m]
+    const pin=nextPin[m], dt=time-from[m], lying=pin>=pinCount
     standingUp[pin]=0
+    if(lying) for(let i=pinCount;i<solidCount;i++) if(owner[i]===owner[pin]) standingUp[i]=0
     x[m]+=vx[m]*dt; z[m]+=vz[m]*dt; from[m]=time
     let nx=pinX[pin]-x[m], nz=pinZ[pin]-z[m]
     const gap=Math.sqrt(nx*nx+nz*nz)
     if(gap>1e-6){nx/=gap;nz/=gap}else{const speed=Math.sqrt(vx[m]*vx[m]+vz[m]*vz[m]);nx=vx[m]/speed;nz=vz[m]/speed}
-    const mass=m?1:MASS_RATIO, push=(1+MODEL.bounce)*Math.max(0,vx[m]*nx+vz[m]*nz)/(mass+1), speed=push*mass
+    const mass=m?1:MASS_RATIO, push=(lying?MODEL.dead:1)*(1+MODEL.bounce)*Math.max(0,vx[m]*nx+vz[m]*nz)/(mass+1), speed=push*mass
     const before=Math.sqrt(vx[m]*vx[m]+vz[m]*vz[m])||1, off=1-MODEL.carry
     let ux=off*nx+MODEL.carry*vx[m]/before, uz=off*nz+MODEL.carry*vz[m]/before
     const length=Math.sqrt(ux*ux+uz*uz)||1
     ux/=length; uz/=length
     vx[m]-=push*nx; vz[m]-=push*nz
     const struck=movers++
+    wide[struck]=lying?MODEL.log:MODEL.sweep
     x[struck]=pinX[pin]; z[struck]=pinZ[pin]; vx[struck]=speed*ux; vz[struck]=speed*uz
     from[struck]=time; until[struck]=time+speed/(2*MODEL.drag)
-    hitPin[hits]=pin; hitTime[hits++]=-Math.log(1-DAMPING*time)/DAMPING
+    if(!lying){hitPin[hits]=pin;hitTime[hits++]=-Math.log(1-DAMPING*time)/DAMPING}
     for(let i=0;i<movers;i++) if(i===m||i===struck||nextPin[i]===pin) seek(i)
   }
   return hits
 }
 /** The same guess for one line, as a list in time order. */
-export function estimate(ball:Flat,dir:Flat,standing:Pin[]):Hit[]{
-  load(ball,standing)
+export function estimate(ball:Flat,dir:Flat,standing:Pin[],fallen:Pin[]=[],wait=0):Hit[]{
+  load(ball,standing,fallen,wait)
   return Array.from({length:trace(ball.x,ball.z,dir.x,dir.z)},(_,i)=>({pin:standing[hitPin[i]],time:hitTime[i]}))
 }
 
@@ -97,6 +121,25 @@ export type Plan=Throw&{expected:number,targets:number,finishTick:number|null}
 
 const share=new Float64Array(FAN), clearTicks=new Float64Array(FAN)
 const kernel=new Float64Array(FAN)
+/** Which loaded pins belong to the rack being cleared. */
+const wanted=new Uint8Array(MOST)
+let reached=0, ticks=Infinity
+
+// The two busy loops stand alone and touch only the arrays above. Inside plan(), V8 recompiled them on the first real pickup.
+/** Trace one line. Leaves the wanted pins it reaches in `reached`, and the ticks until the last one counts in `ticks`. */
+function look(ball:Flat,angle:number,total:number){
+  const hits=trace(ball.x,ball.z,Math.sin(angle),Math.cos(angle))
+  let last=0
+  reached=0
+  for(let i=0;i<hits;i++) if(wanted[hitPin[i]]){reached++;last=hitTime[i]}
+  ticks=reached===total?Math.ceil(last*HZ)+MODEL.fall:Infinity
+}
+/** What entry `i` of a run of lines is worth: its neighbours' worth, weighted by how likely the throw is to become them. */
+function rate(part:Float64Array,clear:Float64Array,count:number,i:number,width:number,time:number):number{
+  let score=0
+  for(let j=Math.max(0,i-width);j<=Math.min(count-1,i+width);j++) score+=kernel[Math.abs(i-j)]*((clear[j]<time?1:0)+MODEL.partial*part[j])
+  return score
+}
 
 /** Lines a plain sweep can step over: ball into one pin so that it carries into another, and the gap between two pins. */
 export function bridges(ball:Flat,pins:Pin[]):number[]{
@@ -126,73 +169,67 @@ export function bridges(ball:Flat,pins:Pin[]):number[]{
 export function plan(p:Pickup):Plan{
   const ball=p.ball, start=Math.ceil(p.tick)
   // Upright pins from other racks stay in the estimate as obstacles but earn nothing.
-  const up=p.standing.filter(pin=>!pin.down), targets=up.filter(pin=>pin.base===p.base), total=targets.length
+  const up=p.standing.filter(pin=>!pin.down).slice(0,30), fallen=p.fallen??[], total=up.filter(pin=>pin.base===p.base).length
   const finish=(angle:number,windup:number,expected:number,ticks:number):Plan=>({
     releaseTick:start+windup,velocity:{x:Math.sin(angle)*THROW_SPEED,y:0,z:Math.cos(angle)*THROW_SPEED},
     expected,targets:total,finishTick:ticks<Infinity?start+windup+ticks:null})
 
-  // Every line starts at the ball, so a line is just an angle. Measure them from one pin to avoid the wrap at 180 degrees.
-  let middle=0, low=Infinity, high=-Infinity, near=Infinity, far=0
-  for(const {pos} of targets){
-    const dx=pos.x-ball.x, dz=pos.z-ball.z, d=Math.hypot(dx,dz)
-    if(d<1e-6) continue
-    let angle=Math.atan2(dx,dz)
-    if(low===Infinity) middle=angle
-    angle-=middle
-    if(angle>Math.PI) angle-=2*Math.PI
-    if(angle<-Math.PI) angle+=2*Math.PI
-    low=Math.min(low,angle); high=Math.max(high,angle); near=Math.min(near,d); far+=d/total
-  }
-  if(low===Infinity){
-    const c=center(p.base), dx=c.x-ball.x, dz=c.z-ball.z
-    return finish(Math.hypot(dx,dz)>1e-6?Math.atan2(dx,dz):Math.PI,WINDUPS[0],0,Infinity)
-  }
-  const pad=Math.min(.9,.65/Math.max(.65,near))
-  low+=middle-pad; high+=middle+pad
-  const count=Math.min(FAN,Math.ceil((high-low)*far/SPACING)), step=(high-low)/count
-
-  load(ball,up)
-  let reached=0, ticks=Infinity
-  const look=(dirX:number,dirZ:number)=>{
-    const hits=trace(ball.x,ball.z,dirX,dirZ)
-    let last=0
-    reached=0
-    for(let i=0;i<hits;i++) if(up[hitPin[i]].base===p.base){reached++;last=hitTime[i]}
-    ticks=reached===total?Math.ceil(last*HZ)+MODEL.fall:Infinity
-  }
-  for(let i=0;i<count;i++){
-    const angle=low+(i+.5)*step
-    look(Math.sin(angle),Math.cos(angle))
-    share[i]=reached/total; clearTicks[i]=ticks
-  }
-  // A line is worth what its neighbours are worth, weighted by how likely the throw is to become them.
-  const spread=Math.max(.5,MODEL.wobble/far/step), width=Math.min(count-1,Math.ceil(2.5*spread))
-  for(let k=0;k<=width;k++) kernel[k]=Math.exp(-k*k/(2*spread*spread))
-  const worth=(cleared:number,part:number,time:number)=>(cleared<time?1:0)+MODEL.partial*part
-
-  // Small leaves also get their exact bridge lines, each with its own neighbours.
-  const extra=total===2||total===3?bridges(ball,targets).map(angle=>{
-    const near:{share:number,ticks:number}[]=[]
-    for(let k=-width;k<=width;k++){
-      look(Math.sin(angle+k*step),Math.cos(angle+k*step))
-      near.push({share:reached/total,ticks})
+  const resting=(pin:Pin)=>!pin.vel||pin.vel.x**2+pin.vel.z**2<4e-4
+  const still=up.every(resting)&&fallen.every(resting)
+  up.forEach((pin,i)=>{wanted[i]=pin.base===p.base?1:0})
+  let low=0, step=0, count=0, width=0
+  let extra:{angle:number,share:Float64Array,ticks:Float64Array}[]=[]
+  /** Try every line against the rack as it should be `windup` ticks from now. False if there is nothing to aim at. */
+  const survey=(windup:number):boolean=>{
+    load(ball,up,fallen,windup/HZ)
+    // Every line starts at the ball, so a line is just an angle. Measure them from one pin to avoid the wrap at 180 degrees.
+    let middle=0, high=-Infinity, near=Infinity, far=0
+    low=Infinity
+    for(let i=0;i<pinCount;i++){
+      if(up[i].base!==p.base) continue
+      const dx=pinX[i]-ball.x, dz=pinZ[i]-ball.z, d=Math.hypot(dx,dz)
+      if(d<1e-6) continue
+      let angle=Math.atan2(dx,dz)
+      if(low===Infinity) middle=angle
+      angle-=middle
+      if(angle>Math.PI) angle-=2*Math.PI
+      if(angle<-Math.PI) angle+=2*Math.PI
+      low=Math.min(low,angle); high=Math.max(high,angle); near=Math.min(near,d); far+=d/total
     }
-    return {angle,near}
-  }):[]
+    if(low===Infinity) return false
+    const pad=Math.min(.9,.65/Math.max(.65,near))
+    low+=middle-pad; high+=middle+pad
+    count=Math.min(FAN,Math.ceil((high-low)*far/SPACING)); step=(high-low)/count
+    for(let i=0;i<count;i++){look(ball,low+(i+.5)*step,total);share[i]=reached/total;clearTicks[i]=ticks}
+    const spread=Math.max(.5,MODEL.wobble/far/step)
+    width=Math.min(count-1,Math.ceil(2.5*spread))
+    for(let k=0;k<=width;k++) kernel[k]=Math.exp(-k*k/(2*spread*spread))
+    // Small leaves also get their exact bridge lines, each with its own neighbours.
+    const moved=total===2||total===3?up.flatMap((pin,i)=>pin.base===p.base?[{...pin,pos:{x:pinX[i],y:pin.pos.y,z:pinZ[i]}}]:[]):[]
+    extra=bridges(ball,moved).map(angle=>{
+      const near={angle,share:new Float64Array(2*width+1),ticks:new Float64Array(2*width+1)}
+      for(let k=-width;k<=width;k++){look(ball,angle+k*step,total);near.share[k+width]=reached/total;near.ticks[k+width]=ticks}
+      return near
+    })
+    return true
+  }
 
   let result:Plan|undefined
   for(const windup of WINDUPS){
+    // A rack at rest looks the same whenever the throw goes.
+    if((!result||!still)&&!survey(windup)){
+      const c=center(p.base), dx=c.x-ball.x, dz=c.z-ball.z
+      return finish(Math.hypot(dx,dz)>1e-6?Math.atan2(dx,dz):Math.PI,WINDUPS[0],0,Infinity)
+    }
     const time=p.arrivalTick-start-windup
     let best=-1, angle=0, part=0, cleared=Infinity
     for(let i=0;i<count;i++){
-      let score=0
-      for(let j=Math.max(0,i-width);j<=Math.min(count-1,i+width);j++) score+=kernel[Math.abs(i-j)]*worth(clearTicks[j],share[j],time)
+      const score=rate(share,clearTicks,count,i,width,time)
       if(score>best+1e-9){best=score;angle=low+(i+.5)*step;part=share[i];cleared=clearTicks[i]}
     }
     for(const line of extra){
-      let score=0
-      for(let k=-width;k<=width;k++) score+=kernel[Math.abs(k)]*worth(line.near[k+width].ticks,line.near[k+width].share,time)
-      if(score>best+1e-9){best=score;angle=line.angle;part=line.near[width].share;cleared=line.near[width].ticks}
+      const score=rate(line.share,line.ticks,2*width+1,width,width,time)
+      if(score>best+1e-9){best=score;angle=line.angle;part=line.share[width];cleared=line.ticks[width]}
     }
     result=finish(angle,windup,Math.round(part*total),cleared)
     if(cleared<time) break
@@ -206,7 +243,13 @@ export const decide:Decide=p=>{
 }
 
 // Run the planner a few times while the page loads. The first calls are several times slower, and that would land on a pickup.
+// Fractions everywhere, as from the engine: code warmed up on whole numbers is thrown away when a fraction arrives.
 {
-  const ball={x:.4,y:BALL_RADIUS,z:-20}, standing=rack(2)
-  for(let i=0;i<4;i++) plan({tick:0,ball,standing:standing.slice(i),arrivalTick:4*HZ,base:2,seed:0})
+  const ball={x:.4,y:BALL_RADIUS,z:-20.1}, lying={x:.7,y:.01,z:.02,w:.7}
+  const pins=rack(2).map(pin=>({...pin,pos:{x:pin.pos.x+.01,y:.51,z:pin.pos.z+.01},rot:{x:.01,y:.01,z:.01,w:.99},vel:{x:.3,y:.01,z:-.3}}))
+  for(let i=0;i<12;i++){
+    const down=i%4*2+i%2, fallen=pins.slice(0,down).map(pin=>({...pin,down:true,rot:{...lying}}))
+    // A clock too short to win makes it look at the rack for every windup.
+    plan({tick:0,ball,standing:pins.slice(down),fallen,arrivalTick:i<8?20:4*HZ,base:2,seed:0})
+  }
 }
