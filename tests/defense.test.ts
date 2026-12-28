@@ -1,0 +1,64 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {BASES,center,rack,type Base,type Pickup,type Vec} from '../src/contracts'
+import {THROW_SPEED,WINDUPS,decide,plan} from '../src/defense'
+
+const leave=(base:Base,...ids:number[])=>rack(base).filter(p=>ids.includes(p.id))
+/** Ball `distance` from the rack centre, `degrees` round from the home side. */
+const around=(base:Base,degrees:number,distance:number):Vec=>{
+  const c=center(base), l=Math.hypot(c.x,c.z), a=degrees*Math.PI/180
+  const hx=-c.x/l, hz=-c.z/l
+  return {x:c.x+distance*(hx*Math.cos(a)-hz*Math.sin(a)),y:.39,z:c.z+distance*(hx*Math.sin(a)+hz*Math.cos(a))}
+}
+const at=(base:Base,ball:Vec,ids:number[],arrivalTick=1200):Pickup=>({tick:400,ball,standing:leave(base,...ids),arrivalTick,base,seed:1})
+/** Closest the thrown line passes to a pin. */
+const miss=(s:Pickup,id:number)=>{
+  const v=decide(s).velocity, p=s.standing.find(q=>q.id===id)!.pos
+  return Math.abs((p.x-s.ball.x)*v.z-(p.z-s.ball.z)*v.x)/THROW_SPEED
+}
+
+test('every throw is a legal, flat, repeatable command at the agreed speed',()=>{
+  for(const base of BASES) for(const degrees of [0,60,90,135,180,270]) for(const ids of [[10],[7,10],[3,10],[1,2,3,4,5,6,7,8,9,10]]){
+    const s=at(base,around(base,degrees,7),ids), copy=structuredClone(s), t=decide(s)
+    assert.ok(Number.isInteger(t.releaseTick)&&t.releaseTick>=s.tick+WINDUPS.at(-1)!)
+    assert.equal(t.velocity.y,0)
+    assert.ok(Math.abs(Math.hypot(t.velocity.x,t.velocity.z)-THROW_SPEED)<1e-9)
+    assert.deepEqual(decide(s),t)
+    assert.deepEqual(s,copy)
+  }
+})
+test('a single pin is aimed at from any side of any rack',()=>{
+  for(const base of BASES) for(let degrees=0;degrees<360;degrees+=45)
+    assert.ok(miss(at(base,around(base,degrees,9),[6]),6)<.3,`${base} ${degrees}`)
+})
+test('7-10 has a line through both pins from the side but not from behind',()=>{
+  for(const base of BASES){
+    const side=at(base,around(base,90,8),[7,10]), rear=at(base,around(base,180,8),[7,10])
+    assert.ok(miss(side,7)<.58&&miss(side,10)<.58)
+    assert.equal(plan(side).expected,2)
+    assert.equal(plan(rear).expected,1)
+  }
+})
+test('a hurried fielder releases sooner, and a hopeless one still throws',()=>{
+  const ball=around(1,90,8)
+  const calm=plan(at(1,ball,[7,10]))
+  assert.equal(calm.releaseTick,400+WINDUPS[0])
+  const tight=plan(at(1,ball,[7,10],calm.finishTick!))
+  assert.ok(tight.releaseTick<calm.releaseTick)
+  assert.ok(tight.finishTick!<calm.finishTick!)
+  const late=decide(at(1,ball,[7,10],401))
+  assert.equal(late.releaseTick,400+WINDUPS.at(-1)!)
+})
+test('fallen pins are ignored and pins in other racks are only obstacles',()=>{
+  const s=at(2,around(2,90,6),[4])
+  const extra=[...s.standing,{...leave(2,7)[0],down:true},...leave(1,1)]
+  assert.equal(plan({...s,standing:extra}).targets,1)
+  assert.ok(miss({...s,standing:extra},4)<.58)
+})
+test('awkward pickups still give a finite command',()=>{
+  const pin=leave(3,5)[0].pos
+  for(const s of [at(3,around(3,20,5),[]),at(3,center(3),[]),at(3,pin,[5]),at(3,{...pin,x:pin.x+.1},[5,9])]){
+    const {velocity:v}=decide(s)
+    assert.ok(Math.abs(Math.hypot(v.x,v.y,v.z)-THROW_SPEED)<1e-9)
+  }
+})
