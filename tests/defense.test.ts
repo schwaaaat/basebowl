@@ -2,6 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {BASES,center,rack,type Base,type Pickup,type Vec} from '../src/contracts'
 import {THROW_SPEED,WINDUPS,decide,plan} from '../src/defense'
+import {benchThrow} from '../src/balance'
+import {initEngine,replay} from '../src/engine'
+import {resolve} from '../src/rules'
+
+await initEngine()
 
 const leave=(base:Base,...ids:number[])=>rack(base).filter(p=>ids.includes(p.id))
 /** Ball `distance` from the rack centre, `degrees` round from the home side. */
@@ -67,4 +72,17 @@ test('awkward pickups still give a finite command',()=>{
     const {velocity:v}=decide(s)
     assert.ok(Math.abs(Math.hypot(v.x,v.y,v.z)-THROW_SPEED)<1e-9)
   }
+})
+test('in the solver, a 7-10 falls to a side pickup and survives one from behind',()=>{
+  for(const [degrees,falls] of [[90,true],[180,false]] as const) for(const distance of [4,8]){
+    const s=at(2,around(2,degrees,distance),[7,10])
+    assert.equal(benchThrow(s.ball,s.standing,decide(s).velocity,360).clearTick!==undefined,falls,`${degrees} ${distance}`)
+  }
+})
+// Seeds the planner was not fitted on. The pass-one fielder got 20 of these 48 and this one gets 28.
+test('the fielder makes a partial triple a gamble in the live engine',()=>{
+  let outs=0
+  for(const charge of [72,100]) for(const releaseTick of [161,162,163]) for(let seed=101;seed<=108;seed++)
+    if(replay({seed,holdTick:releaseTick-charge,releaseTick},{decide,resolve}).play.result==='out') outs++
+  assert.ok(outs>=24&&outs<=40,`${outs} of 48`)
 })
