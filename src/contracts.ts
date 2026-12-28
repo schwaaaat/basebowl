@@ -20,18 +20,20 @@ export type Swing = {seed:number,holdTick:number,releaseTick:number|null,bailTic
 export type Result = 'whiff'|'taken'|'foul'|'miss'|'death'|'homer'|'clear'|'safe'|'out'
 export type Play = {result:Result,base?:Base,down:number,tick:number}
 export type EventKind = 'pitch'|'swing'|'contact'|'pin'|'rack'|'pickup'|'return'|'arrival'|'bounds'|Result
-export type GameEvent = {kind:EventKind,tick:number,base?:Base,id?:number,power?:number}
+export type GameEvent = {kind:EventKind,tick:number,base?:Base,id?:number,power?:number,quality?:number,releaseTick?:number,target?:Vec}
 export type Pickup = {tick:number,ball:Vec,standing:Pin[],arrivalTick:number,base:Base,seed:number}
 export type Throw = {releaseTick:number,velocity:Vec}
 export type Decide = (state:Pickup)=>Throw
 export type Race = {base:Base,down:number,tick:number,arrivalTick:number,clearTick?:number}
 export type Decisions = {decide:Decide,resolve:(race:Race)=>Play}
-export type Frame = {tick:number,ball:Vec,pins:Pin[],fielder:Vec,runner:Vec,lean:number,inside:boolean,base?:Base,arrivalTick?:number,play?:Play,events:GameEvent[]}
-export type Simulation = {frame:Frame,step:(input:Swing)=>Frame,dispose:()=>void}
+export type Windup = {startTick:number,releaseTick:number,target:Vec}
+export type Frame = {tick:number,ball:Vec,ballVel?:Vec,pins:Pin[],fielder:Vec,runner:Vec,lean:number,inside:boolean,base?:Base,arrivalTick?:number,windup?:Windup,play?:Play,events:GameEvent[]}
+export type Simulation = {frame:Frame,step:(input:Swing)=>Frame,coast?:()=>Frame,dispose:()=>void}
 export type Inning = {runs:number,outs:number,strikes:number,deaths:number[],batter:number,bases:(number|null)[],over:boolean}
 export type Park = {
   scene:import('three').Scene
   update:(frame:Frame)=>void
   aftermath:(frame:Frame,seconds:number)=>void
+  setInning?:(inning:Inning)=>void
   dispose:()=>void
 }
