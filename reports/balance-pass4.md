@@ -7,10 +7,10 @@ Everything here is simulated, on a scratch copy of the `78d7cd3` engine with `Pi
 | Question | Answer |
 |---|---|
 | Dive numbers | **Keep `perfectGain` 20, `earlyPenalty` 14, window 6 to 54.** |
-| Does an always-perfect dive break the game? | No. Hard singles gain .5 to 1.2 runs an inning. Doubles and triples do not change. |
+| Does an always-perfect dive break the game? | Not clearly. Hard singles gain .5 to 1.2 runs an inning; doubles and triples do not change. At timing error 2 that puts singles on top, 3.7 against 2.8 and 2.7, a gap of about 1.4 standard errors. At error 0 doubles stay well ahead (3.5 against 1.9), and at error 4 the three are level. |
 | Is the dive useful? | Only at first base. At second and third it almost never decides anything. |
 | Light triples: leave alone? | **No.** They belong to a larger problem: early swings that clip the outer edge of the third-base rack. A full swing released 21 ticks early scores 16 to 18 runs an inning with exact timing. |
-| Fix for that | Two numbers in `src/engine/index.ts`: foul line **1.24 to 1.12**, and light-swing scatter **`.23*Math.sqrt(1-lean)` to `.41*(1-lean)**.75`**. |
+| Fix for that | In `src/engine/index.ts`, move the foul line from **1.24 to 1.12**. That ends the full-swing version. Light and medium swings also need more scatter: **`.23*Math.sqrt(1-lean)` to `.41*(1-lean)**.75`**. Together they shrink the light version from about 18 runs to at most 6, not to nothing, and both have costs (section 3). |
 
 I missed the edge timing in passes 2 to 3B because I tested third base only at 18 ticks early on a full swing. The earlier claim that hard triples sit in balance holds at that timing only.
 
@@ -68,7 +68,7 @@ Throws that cleared the rack, over real hits:
 
 163 throws were gained and 104 lost. On seeds 121 to 200, velocity alone gave 523, fallen pins alone 532, and neither 509. **The committed engine sends neither yet, so this gain needs the engine change.**
 
-Planning time in Node on this machine: median .27 ms, 99th percentile .57 ms, worst .82 ms over 2,400 calls. **The very first plan after a page load misses the 2.5 ms target:** 2.1 to 4.2 ms over five fresh processes. A longer warm-up did not help. It happens once and fits in a 16 ms frame. Browsers were not timed.
+Planning time in Node on this machine: median .27 ms, 99th percentile .57 ms, worst .82 ms over 2,400 calls. **The very first plan after a page load misses the 2.5 ms target:** 2.1 to 4.2 ms over five fresh processes. A longer warm-up did not help. The pass 3B planner was slow there too: 4.05 ms, measured once. It happens once and fits in a 16 ms frame. Browsers were not timed.
 
 ## 3. Early swings
 
@@ -86,13 +86,38 @@ Runs per inning on fresh seeds from 50001, 30 innings a cell, at timing error 0 
 | Full 150, centre | 3.3 / 1.9 | 3.3 / 1.9 | same as foul line |
 | Full 150, 17 late | 2.2 / 3.7 | 2.2 / 3.6 | same as foul line |
 
-- Scatter is zero at full lean, so it cannot touch full swings.
-- At a 130 hold the scatter change alone, at timing error 2, moved singles from 2.2 to 1.9, doubles from 1.9 to 1.5 and triples from 2.3 to 2.5. All are within the noise.
-- Light swings to first drop from .5 to .1 runs an inning. They were already the worst choice.
-- In the wider scan at timing error 2 the highest cells left were 4.6 (medium, 22 early) and 4.5 (light, 22 early). They came out lower on the fresh seeds, but they are the ones to watch.
+**What is left.** With both changes I scanned holds of 43, 57, 72, 100, 115 and 130 at every tick from 24 to 16 early and 17 to 22 late, with exact timing, 16 innings a cell on new seeds. The highest cells:
+
+| Hold | Ticks early | Runs per inning |
+|---|---|---|
+| 43 | 24 | 6.0 |
+| 57 | 24 | 5.4 |
+| 72 | 22 | 4.9 |
+| 43 | 23 | 4.7 |
+| 72 | 23 | 4.4 |
+
+Everything else was 3.8 or less. So the best light swing still beats an ordinary full swing if a player hits one exact tick at the very edge of the timing window.
+
+**What it costs.** Swings just short of a full lean get weaker. Runs per inning at timing error 0 / 2 / 4, 45 innings a cell:
+
+| Hold, aim | Now | Foul line 1.12 | Both changes |
+|---|---|---|---|
+| 130 to first | 2.0 / 2.6 / 1.5 | 1.2 / 2.1 / .9 | 1.1 / 1.6 / 1.4 |
+| 130 to second | 2.3 / 2.2 / 1.4 | same | 2.0 / 1.9 / 1.2 |
+| 130 to third | 3.0 / 1.9 / 2.1 | 1.7 / 1.2 / 1.6 | 1.5 / 1.7 / 1.5 |
+| 100 to first | .5 / .5 / .5 | .3 / .3 / .2 | .1 / .1 / .1 |
+| 100 to second | .5 / .7 / .8 | same | .2 / .3 / .4 |
+| 100 to third | 1.7 / 2.5 / 2.8 | 1.1 / 1.6 / 1.9 | .5 / .6 / 1.3 |
+
+- **Foul line:** 130-hold side swings lose about 30%. Aimed full swings (150) barely move.
+- **Scatter:** adds little at 130, but roughly halves a 100 hold again. Full swings have no scatter, so they cannot change.
+- **The corner pin:** the outermost pin on each side (10 at first, 7 at third) stands at a ratio of 1.17, so at 1.12 a ball aimed straight at it is foul. The next one in is at 1.117, right on the line. At 1.18 no pin is cut off, but the full-swing edge still scores 4.7 at timing error 2, against 9.5 now and .6 at 1.12.
+
+**My recommendation:** take the foul line now, because it stops the strongest swing in the game being a deliberate graze. Take the scatter as a second step if weaker medium swings are acceptable. The rest probably needs a rule about grazing hits, not another number; I have not tested one in this pass.
+
 - For light triples as pass 3B measured them, the new fielder alone gives 3.9 / 4.7 / 5.2 at timing error 0 / 2 / 4, down from 4.7 / 5.2 / 5.6 on the same 90 innings.
 
-If only one change is wanted, take the foul line. A person cannot hit one exact tick every time, but even at timing error 4 the full-swing edge scores about twice what the others do.
+A person cannot hit one exact tick every time. Even so, at timing error 4 the full-swing edge scores 4.5 today, more than any other full swing in the table.
 
 ## 4. Box score
 
@@ -106,4 +131,4 @@ Once the engine supports `diveTick`, `diving()` in `src/balance.ts` wraps the re
 
 - People: whether the dive is readable, and how accurate their timing is.
 - The dive, new pin data and early-swing fix together in the integrated engine or a browser.
-- Whether a foul line at 1.12 matches the lines drawn on the park.
+- Whether a foul line at 1.12 matches what the park shows. I found no foul ratio in `src/park.ts`, only the gutter glow.
