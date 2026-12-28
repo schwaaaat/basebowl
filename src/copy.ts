@@ -522,3 +522,117 @@ export function inningSummary(runs: number, outs: number, deaths: number, seed: 
     `${r} ${runWord} scored. The book accepts the total.`,
   ], seed)
 }
+
+export function diveCall(perfect: boolean, saved: boolean, seed: number): string {
+  if (perfect && saved) {
+    return pick([
+      'Voluntary horizontal entry. The slide beat the pin.',
+      'A timed dive. The runner is safe.',
+      'The slide arrived first. Safe, as intended.',
+      'Clutch dive. The last pin was late.',
+      'Horizontal and on time. The bag holds.',
+      'The runner dove true. Safe by a slide.',
+      'Perfect entry. The pin finished second.',
+      'A clean slide. The league records safe.',
+    ], seed)
+  }
+  if (perfect) {
+    return pick([
+      'Crisp form on the dive. The outcome stands.',
+      'The slide was well made. The ruling is unchanged.',
+      'Good form. Arrival had already decided it.',
+      'A tidy dive. The book does not revise the call.',
+      'The runner slid cleanly. Procedure proceeds.',
+      'Form was correct. The result stands.',
+      'An orderly dive. Nothing further is required.',
+      'The slide was professional. The call remains.',
+    ], seed)
+  }
+  return pick([
+    'Premature dive. Infield friction intervened.',
+    'Early horizontal entry. The clay took over.',
+    'The dive began too soon. Friction noted.',
+    'A belly-first arrival. The timing was early.',
+    'Premature slide. The runner skidded short.',
+    'The dive left early. Dirt completed the trip.',
+    'Early entry. Infield clay recorded the error.',
+    'The runner dove ahead of the bag. Friction followed.',
+  ], seed)
+}
+
+export function streakCall(hitStreak: number, clearStreak: number, seed: number): string {
+  const hits = Math.max(0, hitStreak | 0)
+  const clears = Math.max(0, clearStreak | 0)
+  if (clears >= 3) {
+    return pick([
+      'Three clean racks in succession. The league notes a turkey.',
+      `${clears} consecutive clears. A turkey is entered.`,
+      'Clean racks in a row. The book records a turkey.',
+      `Turkey. ${clears} racks retired without a spare.`,
+      'Successive clears. The league notes the turkey.',
+      `${clears} clean racks. Procedure acknowledges the streak.`,
+      'A turkey, filed without ceremony.',
+      `The offense cleared ${clears} racks running. Turkey.`,
+    ], seed)
+  }
+  if (hits >= 3) {
+    const n = hits === 3 ? 'Three' : hits === 4 ? 'Four' : String(hits)
+    return pick([
+      `${n} consecutive batters safely aboard. The book stays open.`,
+      `${hits} straight aboard. The inning continues.`,
+      'A hitting streak is noted. The book stays open.',
+      `${n} batters reached. Procedure proceeds.`,
+      `Safe aboard, ${hits} in succession. The league notices.`,
+      'Consecutive traffic. The defense is still employed.',
+      `${hits} straight on base. The book remains open.`,
+      'A quiet streak of arrivals. Play continues.',
+    ], seed)
+  }
+  return pick([
+    'The sequence continues. No streak is entered.',
+    'No streak of note. The book stays ordinary.',
+    'Play proceeds without a recorded streak.',
+    'The league notes no consecutive distinction.',
+  ], seed)
+}
+
+export function closeFinishCall(safe: boolean, marginSeconds: number, seed: number): string {
+  const margin = Number.isFinite(marginSeconds) ? Math.max(0, marginSeconds) : 0
+  const stamp = margin.toFixed(2)
+  if (margin <= 0.15) {
+    if (safe) {
+      return pick([
+        `Margin of ${stamp} seconds. Officially unhurried.`,
+        `Safe by ${stamp} seconds. The book is unmoved.`,
+        `A ${stamp}-second margin. Safe, narrowly.`,
+        `Photo finish. Safe by ${stamp} seconds.`,
+        `${stamp} seconds. The runner holds the bag.`,
+        `Close enough for the form. Safe by ${stamp}.`,
+        `The pin was ${stamp} seconds late. Safe.`,
+        `Margin ${stamp}. Officially a safe arrival.`,
+      ], seed)
+    }
+    return pick([
+      `Margin of ${stamp} seconds. Officially unhurried.`,
+      `Out by ${stamp} seconds. The book is unmoved.`,
+      `A ${stamp}-second margin. Out, narrowly.`,
+      `Photo finish. Out by ${stamp} seconds.`,
+      `${stamp} seconds. The last pin arrived first.`,
+      `Close enough for the form. Out by ${stamp}.`,
+      `The runner was ${stamp} seconds late. Out.`,
+      `Margin ${stamp}. Officially an out.`,
+    ], seed)
+  }
+  if (safe) {
+    return pick([
+      `Safe by ${stamp} seconds. No inquiry required.`,
+      `Margin ${stamp}. The runner is safe.`,
+      `Arrival first, by ${stamp} seconds.`,
+    ], seed)
+  }
+  return pick([
+    `Out by ${stamp} seconds. No inquiry required.`,
+    `Margin ${stamp}. The runner is out.`,
+    `The pin finished first, by ${stamp} seconds.`,
+  ], seed)
+}
