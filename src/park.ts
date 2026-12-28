@@ -1167,7 +1167,7 @@ export function createPark(low: boolean): Park {
     const fall = Math.min(t,.46)
     const bounce = Math.max(0,t-.46)
     fallenCap.position.set(-.76-1.25*fall,
-      4.9*(.46*.46-fall*fall)+Math.max(0,4.9*bounce*(.15-bounce))+.022,
+      4.9*(.46*.46-fall*fall)+Math.max(0,4.9*bounce*(.15-bounce))+.055,
       .35+.58*fall)
     fallenCap.rotation.y = 2.7 - 5.3*fall
   }

@@ -48,6 +48,7 @@ async function start(){
   function board(){
     if(state.runs>best){best=state.runs;save('best',best)}
     $('#runs').textContent=String(state.runs)
+    $('.score span').textContent=state.runs===1?'Run':'Runs'
     $('#best').textContent=String(best)
     $('#batter').textContent='Batter #'+String(state.batter).padStart(2,'0')
     $('#lost').textContent=state.deaths.length+' / 9 dead'
@@ -87,6 +88,11 @@ async function start(){
     const timing=delta<-9?'Early':delta>9?'Late':'On time'
     let advice=timing+tag+' • '+play.down+' pins down'
     if(returnTick)advice=timing+tag+' • '+leaveAtThrow+' left at throw'
+    if(play.result==='out' && sim.frame.arrivalTick){
+      const margin=((sim.frame.arrivalTick-play.tick)/HZ).toFixed(2)
+      advice=timing+tag+' • Out by '+margin+' s'
+    }
+    if(play.result==='safe' && play.down===10)advice='Dead heat • Tie goes to the runner'
     if(play.result==='homer')advice='Fence cleared • '+runs+' scored'
     if(play.result==='whiff'||play.result==='foul'||play.result==='miss'){
       const error=delta-Math.max(-1,Math.min(1,Math.round(delta/SIDE)))*SIDE
