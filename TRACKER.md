@@ -66,3 +66,41 @@ Claude's report describes the pre-release engine. The initial short-hold formula
 - npm test passed 36/36, including 7–10 angle tests, fixed-tick playback, time ordering, innings and forced awards. npm run build passed. npm run e2e passed 3/3, including restart, best score, mute, early and late swings, strikes, a death, a clearance, a spare, the Canvas fallback and a multi-run homer. No browser errors observed.
 - The live Chrome sample at 1280×800 on a GTX 980 Ti recorded 303 frames at 59.2 fps with median 16.7 ms and p95 17.1 ms. Separate screenshots checked 1200×750, 844×390 and 390×844. The development audio analyser measured a peak of 0.487 during a play and zero when muted. Audio was measured electronically. Physical phones, Safari, Firefox and human listening were not tested.
 - Local evidence is in .local/desktop.png, .local/finish390.png, .local/final-search.json, .local/final-policies.json, .local/release-tests.log and .local/release-e2e.log. These and dist are intentionally untracked.
+
+## Pass 3 & 3B polish release • 2026-12-28
+
+Lead handoff to Gemini Neon (`6442f951`) completed Pass 3 and Pass 3B across all four specialist branches with zero merge conflicts:
+- **Claude Opus 5.6** (`dbl/claude`, `71dd7d8`, `74ad90b`): 15-inning and 45-inning multi-error balance audits (`reports/balance-pass3.md`, `reports/balance-pass3b.md`), 17x faster defensive planner (`0.15 ms` median / `1.8–2.2 ms` max vs `2.6 ms` / `16 ms` before, plus improved unseen-seed conversion), and pure `BoxScore` / `Obituary` inning ledger (`src/rules.ts`).
+- **GPT-6.3 Astra on Codex 2** (`dbl/engine`, `2e41396`, `6e0bd5f`): non-blocking visual `coast()` physics continuation after play latch (homer arcs into stands, pins finish settling without mutating rulings), live `ballVel`/`windup`/`contact.quality` telemetry, post-rack side-wall containment, and Claude's two-line Pass 3B balance tuning (`runnerSpeed = 5` and centered 2nd-base speed compensation `12 * Math.max(0, 1 - Math.abs(offset) / 6)`).
+- **Gemini Neon** (`dbl/gemini`, `c7fc8a8`): physical 3D base runners and deadpan fallen memorial caps on 1st/2nd/3rd (`setInning`), fielder windup + amber ground bowling aim beam, glowing cyan basepath runner wake, reactive stadium crowd wave on homers/clears, elevated centerfield scoreboard clearing the top HUD, and coast-safe visual state.
+- **Grok 4.7 xhigh** (`dbl/grok`, `9a95b83`): `DynamicsCompressorNode`, speed-modulated maple-lane rolling rumble (`audio.sync`), power+quality contact crack timbre, dry vintage ballpark organ stings, reactive crowd swells, and expanded deadpan rulings plus `obituary`, `splitCall`, and `inningSummary` (`src/copy.ts`).
+- **Lead Director** (`main`): active-zone meter glow, lean/power bar, ghost previous-release tick, timed inside-pitch HUD cue (`tick >= 44`), `KeyM` mute toggle, light-dismiss help dialog (`closedby="any"` + fallback), windup/homer-coast camera framing, live streak pill, and end-of-inning Official Box Score & Memorial Ledger.
+
+### Updated showcase seeds (`?seed=1`, hold from tick 0)
+
+| Seed | Release | Observed outcome |
+|---|---|---|
+| 1 | 162 | All ten, third |
+| 1 | 171 | Home run (coasts over 37m fence into stands) |
+| 1 | 178 | Spare attempt, visible 2–10 split, safe at second |
+| 1 | 181 | Defensive out at second, margin shown |
+| 2 | 199 | Safe at first (4–7 leave) |
+| 5 | 200 | Fatal inside pitch before release, posthumous first + memorial cap on 1st |
+
+### Pass 3B verified balance (45 innings/cell, `--miss` 0 / 2 / 4)
+
+- Hard singles (never react): `8.4 / 11.5 / 8.2` → **`2.3 / 4.1 / 2.7`** runs/inning
+- Hard doubles: `1.0 / 1.9 / 2.2` → **`4.5 / 3.1 / 3.1`** runs/inning
+- Hard triples: **`2.9 / 3.0 / 3.3`** runs/inning
+- Hard homers: **`3.9 / 1.0 / 0.6`** runs/inning
+- Honest mix: **`3.9 / 3.0 / 3.2`** runs/inning
+- Risk-free soft-hold search: 0/90 swings reached 90% safe (max 50%).
+
+### Verification evidence
+
+- `npm test`: **51/51 passed**
+- `npm run build`: passed (`dist/index.html`, 5,136,570 bytes)
+- `npm run e2e`: **3/3 passed** in Chrome (desktop fallback, mobile touch, 3D WebGL2 park, box score, memorial ledger, `KeyM` mute, 2–10 split, homer, defensive out)
+- Live real-time Chrome sample (`1280×800`, NVIDIA GTX 980 Ti): **59.2 fps** over 316 frames (`median 16.7 ms`, `p95 17.1 ms`), **0 console/page errors**.
+- Visual screenshots inspected in `.local/pass3-01-ready-desktop.png` through `.local/pass3-06-mobile-390.png`.
+- Remaining unverified: physical phones, Safari, Firefox, and live human listening of the new Web Audio mix.

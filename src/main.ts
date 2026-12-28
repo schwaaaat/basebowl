@@ -130,7 +130,7 @@ async function start(){
       ? 'Strikeout' : headlines[play.result]
     change('result',state.over?'New inning':'Next pitch',state.over?'Hold to start again':'Hold to pitch · Release to swing')
     game.dataset.tone=state.outs>before.outs?'out':['safe','clear','homer'].includes(play.result)?'win':'neutral'
-    $('#headline').textContent=state.over?'Inning over • '+state.runs+' runs':title+(runs?' +'+runs:'')
+    $('#headline').textContent=state.over?'Inning over • '+state.runs+(state.runs===1?' run':' runs'):title+(runs?' +'+runs:'')
     const line=play.result==='death'?obituary(before.batter,state.deaths.length,seed):ruling(play,seed)
     $('#ruling').textContent=state.over?title+' — '+inningSummary(state.runs,state.outs,state.deaths.length,seed):line
     const timing=delta<-9?'Early':delta>9?'Late':'On time'
