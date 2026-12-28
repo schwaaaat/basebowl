@@ -102,9 +102,11 @@ export function attempt(seed:number,shape:Shape,run:Replay=replay):{row:Row,play
   return {row,play}
 }
 
+/** Seeds the fielder was never fitted on. */
+export const SWEEP_FROM=301
 export function sweep(seeds:number,run:Replay=replay):Row[]{
   const rows:Row[]=[]
-  for(const charge of Object.values(CHARGES)) for(const offset of OFFSETS) for(let seed=1;seed<=seeds;seed++)
+  for(const charge of Object.values(CHARGES)) for(const offset of OFFSETS) for(let seed=SWEEP_FROM;seed<SWEEP_FROM+seeds;seed++)
     rows.push(attempt(seed,{charge,offset},run).row)
   return rows
 }
@@ -128,6 +130,9 @@ export const POLICIES:Record<string,Policy>={
   'hard triples':{swings:[cut('hard',-SIDE)]},
   'hard homers':{swings:[cut('hard',-SIDE/2)]},
   'honest mix, early if inside':{swings:[-SIDE,0,SIDE-1].map(o=>cut('hard',o)),inside:cut('hard',-SIDE)},
+  'honest mix, bail inside':{swings:[-SIDE,0,SIDE-1].map(o=>cut('hard',o)),inside:BAIL},
+  'honest mix, never react':{swings:[-SIDE,0,SIDE-1].map(o=>cut('hard',o))},
+  'hard singles, early if inside':{swings:[cut('hard',SIDE-1)],inside:cut('hard',-SIDE)},
   'weak singles, die inside':{swings:[cut('weak',SIDE-1)],inside:DIE},
   'hard doubles, die inside':{swings:[cut('hard',0)],inside:DIE},
   'only deaths, bail otherwise':{swings:[BAIL],inside:DIE},
@@ -256,6 +261,8 @@ export function policyRun(policy:string,innings:number,options:Options={},run:Re
   const rows=games.flatMap(g=>g.rows), runs=games.reduce((a,g)=>a+g.runs,0), outs=games.reduce((a,g)=>a+g.outs,0)
   return {games,summary:{policy,innings,neverEnded:games.filter(g=>g.capped).length,attempts:rows.length,runs,outs,
     deaths:games.reduce((a,g)=>a+g.deaths,0),runsPerAttempt:+(runs/rows.length).toFixed(2),runsPerInning:+(runs/innings).toFixed(1),
+    /** Standard error of runs per inning. Two policies closer than about twice this are not told apart. */
+    error:+Math.sqrt(games.reduce((a,g)=>a+(g.runs-runs/innings)**2,0)/Math.max(1,innings-1)/innings).toFixed(1),
     results:tally(rows),wait:mean(rows.map(r=>r.contactToResult)),shown:mean(rows.map(r=>r.shown)),idle:mean(rows.map(r=>r.idle)),
     longest:Math.max(0,...rows.map(r=>r.contactToResult??0))}}
 }
@@ -282,7 +289,7 @@ async function main(){
     const rows=sweep(seeds)
     log.sweep=rows
     if(!rows.some(r=>r.contact)) console.log('NO BAT CONTACT: engine is a mock or broken. Not balance evidence.')
-    show(`SWEEP (real game, ${rows.length} attempts, seeds 1-${seeds}, every release tick)`,sweepSummary(rows))
+    show(`SWEEP (real game, ${rows.length} attempts, seeds ${SWEEP_FROM}-${SWEEP_FROM+seeds-1}, every release tick)`,sweepSummary(rows))
     show('NATURAL LEAVES of one or two pins at pickup (outs/seen by angle)',leaveSummary(rows))
   }
   if(wants('search')){

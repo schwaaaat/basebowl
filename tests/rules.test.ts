@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type {Base,Inning,Play,Result} from '../src/contracts'
-import {apply,fresh,resolve} from '../src/rules'
+import {apply,fresh,freshBox,recordPlay,resolve,type BoxScore} from '../src/rules'
 
 const play=(result:Result,base?:Base):Play=>({result,base,down:0,tick:1})
 const run=(s:Inning,...plays:Play[])=>plays.reduce(apply,s)
@@ -76,4 +76,68 @@ test('only a last pin strictly before the runner is an out',()=>{
   assert.equal(resolve({...race,clearTick:500}).result,'safe')
   assert.equal(resolve({...race,clearTick:501}).result,'safe')
   assert.deepEqual(resolve(race),{result:'safe',base:2,down:10,tick:500})
+})
+
+/** Play a list through apply and the ledger together, the way the game shell should. */
+const ledger=(plays:(Play&{bailed?:boolean})[],from=fresh())=>plays.reduce(({box,inning},{bailed,...p})=>{
+  const after=apply(inning,p)
+  return {box:recordPlay(box,inning,p,after,bailed),inning:after}
+},{box:freshBox(),inning:from})
+const only=(box:BoxScore)=>Object.fromEntries(Object.entries(box).filter(([,v])=>Array.isArray(v)?v.length:v))
+
+test('a fresh box is empty and shares nothing',()=>{
+  assert.deepEqual(only(freshBox()),{})
+  freshBox().obituaries.push({batter:1,forcedRuns:0})
+  assert.deepEqual(freshBox().obituaries,[])
+})
+test('each result lands in its own columns',()=>{
+  const cases:[Play&{bailed?:boolean},Partial<BoxScore>][]=[
+    [{...play('safe',1),down:7},{hits:1,sparesSurvived:1,pinsFelled:7,currentStreak:1,bestStreak:1}],
+    [{...play('clear',3),down:10},{hits:1,clears:1,pinsFelled:10,currentStreak:1,bestStreak:1}],
+    [play('homer'),{hits:1,homers:1,currentStreak:1,bestStreak:1}],
+    [{...play('out',2),down:10},{sparesLost:1,pinsFelled:10}],
+    [play('miss'),{fairMisses:1}],
+    [play('foul'),{fouls:1}],
+    [play('whiff'),{}],
+    [play('taken'),{}],
+    [{...play('taken'),bailed:true},{bails:1}],
+    [play('death'),{obituaries:[{batter:1,forcedRuns:0}]}],
+  ]
+  for(const [p,expected] of cases) assert.deepEqual(only(ledger([p]).box),{pitches:1,...expected},p.result)
+})
+test('only a taken pitch can be a bail',()=>{
+  for(const result of ['whiff','foul','miss','death'] as const) assert.equal(ledger([{...play(result),bailed:true}]).box.bails,0)
+})
+test('the third strike is one strikeout whichever way it comes',()=>{
+  for(const result of ['whiff','taken','foul'] as const){
+    const {box,inning}=ledger([play('whiff'),play('taken'),play(result)])
+    assert.deepEqual([box.strikeouts,box.pitches,box.fouls,inning.outs],[1,3,result==='foul'?1:0,1],result)
+  }
+  assert.equal(ledger([play('miss'),play('out',1)]).box.strikeouts,0)
+})
+test('hits build a streak, strikes and deaths leave it, and any out ends it',()=>{
+  const hits=[play('safe',1),play('clear',2),play('homer')]
+  const held=ledger([...hits,play('whiff'),play('foul'),play('death')]).box
+  assert.deepEqual([held.currentStreak,held.bestStreak],[3,3])
+  assert.equal(ledger([...hits,play('death'),play('safe',1)]).box.currentStreak,4)
+  for(const end of [[play('out',1)],[play('miss')],[play('whiff'),play('foul'),play('taken')]]){
+    const after=ledger([...hits,...end]).box
+    assert.deepEqual([after.currentStreak,after.bestStreak],[0,3])
+    assert.deepEqual([ledger([...hits,...end,play('safe',1)]).box.currentStreak,ledger([...hits,...end,play('safe',1)]).box.bestStreak],[1,3])
+  }
+})
+test('obituaries name the dead in order with the runs they forced in',()=>{
+  const {box,inning}=ledger(Array.from({length:9},()=>play('death')))
+  assert.deepEqual(box.obituaries.map(o=>o.batter),[1,2,3,4,5,6,7,8,9])
+  assert.deepEqual(box.obituaries.map(o=>o.forcedRuns),[0,0,0,1,1,1,1,1,1])
+  assert.equal(inning.runs,6)
+})
+test('recording changes neither the box nor the innings, and stops when the inning does',()=>{
+  const {box,inning}=ledger([play('safe',1),play('death'),play('miss')])
+  const after=apply(inning,play('death')), copy=structuredClone({box,inning,after})
+  const next=recordPlay(box,inning,play('death'),after)
+  assert.deepEqual({box,inning,after},copy)
+  assert.notEqual(next.obituaries,box.obituaries)
+  const done=ledger([play('miss'),play('miss'),play('miss')])
+  assert.deepEqual(recordPlay(done.box,done.inning,play('homer'),apply(done.inning,play('homer'))),done.box)
 })
