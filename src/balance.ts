@@ -1,6 +1,6 @@
-// Headless balance lab: npm run balance -- [--only rules|defense|bench|sweep|policies] [--policy text]
+// Headless balance lab: npm run balance -- [--only rules|defense|bench|sweep|search|policies] [--policy text]
 //   [--seeds 3] [--innings 5] [--miss 3] [--min-felled 4] [--out file.json]
-// Sections are separate kinds of evidence. Only "sweep" and "policies" play the real game.
+// Sections are separate kinds of evidence. "sweep", "search" and "policies" play the real game.
 // Each section and policy can run in its own process, which is the quick way to do a large sample.
 import {writeFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
@@ -117,6 +117,10 @@ export const POLICIES:Record<string,Policy>={
   'weak singles':{swings:[cut('weak',SIDE-1)]},
   'weak doubles':{swings:[cut('weak',0)]},
   'weak clipped doubles':{swings:[cut('weak',2)]},
+  'medium singles':{swings:[cut('medium',SIDE)]},
+  'light triples':{swings:[cut('weak',-SIDE-2)]},
+  'safe-lean triples':{swings:[cut('safe',-SIDE+2)]},
+  'safe-lean late singles':{swings:[cut('safe',SIDE+1)]},
   'safe-lean singles':{swings:[cut('safe',SIDE-1)]},
   'hard singles, bail inside':{swings:[cut('hard',SIDE-1)],inside:BAIL},
   'hard singles, never react':{swings:[cut('hard',SIDE-1)]},
@@ -231,6 +235,22 @@ export function leaveSummary(rows:Row[]){
       return [from,`${here.filter(r=>r.result==='out').length}/${here.length}`]
     })),seeds:some.slice(0,3).map(r=>`${r.seed}:${r.charge}/${r.offset}`).join(' ')}))
 }
+/** Look for a swing with no risk: every lane at leans an inside pitch cannot punish, scored under each what-if pin threshold. */
+export function search(seeds:number,run:Replay=replay){
+  const tried=[-SIDE,0,SIDE].flatMap(lane=>[30,43,58,72,86,100].flatMap(charge=>[-2,-1,0,1,2].map(d=>{
+    const shape={charge,offset:lane+d}
+    return {lane,...shape,rows:Array.from({length:seeds},(_,i)=>attempt(201+i,shape,run).row)}
+  })))
+  const summary=[0,1,2,3,4,5].map(minFelled=>{
+    const good=(t:typeof tried[number])=>t.rows.filter(r=>r.result==='clear'||r.result==='homer'||(r.result==='safe'&&r.felled>=minFelled)).length/seeds
+    const best=(lane:number)=>{
+      const top=tried.filter(t=>t.lane===lane).reduce((a,b)=>good(b)>good(a)?b:a)
+      return `${top.charge}/${top.offset} ${Math.round(good(top)*100)}%`
+    }
+    return {minFelled,first:best(SIDE),second:best(0),third:best(-SIDE),'swings 90%+ safe':`${tried.filter(t=>good(t)>=.9).length}/${tried.length}`}
+  })
+  return {tried,summary}
+}
 export function policyRun(policy:string,innings:number,options:Options={},run:Replay=replay){
   const games=Array.from({length:innings},(_,i)=>playInning(1001+i*PITCH_CAP,POLICIES[policy],run,options))
   const rows=games.flatMap(g=>g.rows), runs=games.reduce((a,g)=>a+g.runs,0), outs=games.reduce((a,g)=>a+g.outs,0)
@@ -247,7 +267,7 @@ async function main(){
     if(!Number.isInteger(n)||n<least) throw new Error(`--${name} needs a whole number of at least ${least}`)
     return n
   }
-  const sections=['rules','defense','bench','sweep','policies'], only=option('only')
+  const sections=['rules','defense','bench','sweep','search','policies'], only=option('only')
   if(only&&!sections.includes(only)) throw new Error(`--only takes one of ${sections.join(', ')}`)
   const wants=(name:string)=>!only||only===name
   const seeds=count('seeds',3), innings=count('innings',5)
@@ -264,6 +284,11 @@ async function main(){
     if(!rows.some(r=>r.contact)) console.log('NO BAT CONTACT: engine is a mock or broken. Not balance evidence.')
     show(`SWEEP (real game, ${rows.length} attempts, seeds 1-${seeds}, every release tick)`,sweepSummary(rows))
     show('NATURAL LEAVES of one or two pins at pickup (outs/seen by angle)',leaveSummary(rows))
+  }
+  if(wants('search')){
+    const found=search(seeds)
+    log.search=found
+    show(`SEARCH for risk-free swings (real game, seeds 201-${200+seeds}, hold/offset and share reaching base)`,found.summary)
   }
   if(wants('policies')){
     const names=Object.keys(POLICIES).filter(name=>name.includes(option('policy')??''))
