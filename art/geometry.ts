@@ -344,6 +344,7 @@ export type StadiumHandles = {
   scoreboardLampMesh: T.InstancedMesh
   gutterGlowLeft: T.MeshBasicMaterial
   gutterGlowRight: T.MeshBasicMaterial
+  updateCrowd: (energy: number, tick: number) => void
 }
 
 /**
@@ -745,51 +746,123 @@ export function buildStadium(
   scene.add(sideStandInst, sideRoofInst)
 
   // Two rows per tier, alternating seats. Two draws even on a full house.
+  // Store base coordinates in flat typed arrays for zero-allocation celebration waves.
+  const crowdCount = tierCount * 240
+  const crowd = new T.InstancedMesh(
+    reg.geo(new T.BoxGeometry(0.49, 0.7, 0.45)),
+    reg.mat(new T.MeshBasicMaterial()),
+    crowdCount,
+  )
+  const heads = new T.InstancedMesh(
+    reg.geo(new T.SphereGeometry(0.22, 6, 4)),
+    reg.mat(new T.MeshLambertMaterial()),
+    crowdCount,
+  )
+  crowd.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  heads.instanceMatrix.setUsage(T.DynamicDrawUsage)
+
+  const crowdBaseX = new Float32Array(crowdCount)
+  const crowdBaseY = new Float32Array(crowdCount)
+  const crowdBaseZ = new Float32Array(crowdCount)
+  const crowdBaseTheta = new Float32Array(crowdCount)
   {
-    const crowdCount = tierCount * 240
-    const crowd = new T.InstancedMesh(
-      reg.geo(new T.BoxGeometry(0.49, 0.7, 0.45)),
-      reg.mat(new T.MeshBasicMaterial()),
-      crowdCount,
-    )
-    const heads = new T.InstancedMesh(reg.geo(new T.SphereGeometry(.22,6,4)),
-      reg.mat(new T.MeshLambertMaterial()),crowdCount)
     const col = new T.Color()
     const palette = [0xd64545, 0xf2c84b, 0x3b82c4, 0xe8edf2, 0x2c6e49, 0xe07a3d, 0x263547]
+    const skinPalette = [0xffc588, 0x9d573e, 0xdb865b, 0xffd7b8]
     let s = 9001
     const nextR = () => {
       s = (s * 16807) % 2147483647
       return (s - 1) / 2147483646
     }
     for (let i = 0; i < crowdCount; i++) {
-      const tier = Math.floor(i/240), row = i%2
+      const tier = Math.floor(i / 240)
+      const row = i % 2
       const radius = 39.8 + tier * 2.5 + row
-      const theta = Math.PI + ((i%240)/240 - .5) * Math.PI * 0.56
-      dummy.position.set(Math.sin(theta)*radius,2.16+tier*1.25+row*.36+nextR()*.18,Math.cos(theta)*radius)
+      const theta = Math.PI + ((i % 240) / 240 - 0.5) * Math.PI * 0.56
+      const bx = Math.sin(theta) * radius
+      const by = 2.16 + tier * 1.25 + row * 0.36 + nextR() * 0.18
+      const bz = Math.cos(theta) * radius
+      crowdBaseX[i] = bx
+      crowdBaseY[i] = by
+      crowdBaseZ[i] = bz
+      crowdBaseTheta[i] = theta
+
+      dummy.position.set(bx, by, bz)
       dummy.rotation.set(0, theta + Math.PI, 0)
       dummy.scale.set(1, 1, 1)
       dummy.updateMatrix()
       crowd.setMatrixAt(i, dummy.matrix)
       col.setHex(palette[Math.floor(nextR() * palette.length)])
       crowd.setColorAt(i, col)
-      dummy.position.y+=.49
+
+      dummy.position.y = by + 0.49
       dummy.updateMatrix()
-      heads.setMatrixAt(i,dummy.matrix)
-      heads.setColorAt(i,col.setHex([0xffc588,0x9d573e,0xdb865b,0xffd7b8][i%4]))
+      heads.setMatrixAt(i, dummy.matrix)
+      heads.setColorAt(i, col.setHex(skinPalette[i % 4]))
     }
     crowd.instanceMatrix.needsUpdate = true
     if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true
-    scene.add(crowd,heads)
+    heads.instanceMatrix.needsUpdate = true
+    if (heads.instanceColor) heads.instanceColor.needsUpdate = true
+    scene.add(crowd, heads)
   }
 
-  // 12. Iconic Centerfield Broadcast Scoreboard (z = -42.4, framed cleanly inside pitch & follow cameras)
+  let crowdDirty = false
+  const crowdDummy = new T.Object3D()
+  const updateCrowd = (energy: number, tick: number): void => {
+    if (energy <= 0.005) {
+      if (!crowdDirty) return
+      for (let i = 0; i < crowdCount; i++) {
+        const bx = crowdBaseX[i]
+        const by = crowdBaseY[i]
+        const bz = crowdBaseZ[i]
+        crowdDummy.position.set(bx, by, bz)
+        crowdDummy.rotation.set(0, crowdBaseTheta[i] + Math.PI, 0)
+        crowdDummy.scale.set(1, 1, 1)
+        crowdDummy.updateMatrix()
+        crowd.setMatrixAt(i, crowdDummy.matrix)
+        crowdDummy.position.y = by + 0.49
+        crowdDummy.updateMatrix()
+        heads.setMatrixAt(i, crowdDummy.matrix)
+      }
+      crowd.instanceMatrix.needsUpdate = true
+      heads.instanceMatrix.needsUpdate = true
+      crowdDirty = false
+      return
+    }
+
+    crowdDirty = true
+    const phase = tick * 0.24
+    for (let i = 0; i < crowdCount; i++) {
+      const theta = crowdBaseTheta[i]
+      const wave = Math.sin(phase - theta * 6.0 + (i % 7) * 0.28)
+      const hop = wave > 0 ? wave * wave * 0.78 * energy : 0
+      const bx = crowdBaseX[i]
+      const by = crowdBaseY[i] + hop
+      const bz = crowdBaseZ[i]
+      crowdDummy.position.set(bx, by, bz)
+      crowdDummy.rotation.set(0, theta + Math.PI, 0)
+      crowdDummy.scale.set(1, 1 + hop * 0.14, 1)
+      crowdDummy.updateMatrix()
+      crowd.setMatrixAt(i, crowdDummy.matrix)
+
+      crowdDummy.position.y = by + 0.49 + hop * 0.08
+      crowdDummy.scale.set(1, 1, 1)
+      crowdDummy.updateMatrix()
+      heads.setMatrixAt(i, crowdDummy.matrix)
+    }
+    crowd.instanceMatrix.needsUpdate = true
+    heads.instanceMatrix.needsUpdate = true
+  }
+
+  // 12. Iconic Centerfield Broadcast Scoreboard (elevated cleanly clear of the desktop #board HUD)
   const trussMat = matStandard({ color: 0x202b36, roughness: 0.6, metalness: 0.5 })
   const sbGroup = new T.Group()
   sbGroup.position.set(0, 0, -42.4)
 
-  const sbLegs = new T.InstancedMesh(reg.geo(new T.BoxGeometry(0.65, 4.4, 0.65)), trussMat, 3)
+  const sbLegs = new T.InstancedMesh(reg.geo(new T.BoxGeometry(0.65, 6.6, 0.65)), trussMat, 3)
   for (let i = 0; i < 3; i++) {
-    dummy.position.set((i - 1) * 6.4, 2.2, -0.4)
+    dummy.position.set((i - 1) * 6.4, 3.3, -0.4)
     dummy.rotation.set(0, 0, 0)
     dummy.scale.set(1, 1, 1)
     dummy.updateMatrix()
@@ -798,19 +871,19 @@ export function buildStadium(
   sbLegs.instanceMatrix.needsUpdate = true
   sbGroup.add(sbLegs)
 
-  const sbCabinet = new T.Mesh(reg.geo(new T.BoxGeometry(16.2, 7.2, 1.0)), trussMat)
-  sbCabinet.position.set(0, 6.8, -0.5)
+  const sbCabinet = new T.Mesh(reg.geo(new T.BoxGeometry(16.0, 6.4, 1.0)), trussMat)
+  sbCabinet.position.set(0, 9.7, -0.5)
   sbGroup.add(sbCabinet)
 
   const sbFace = new T.Mesh(
-    reg.geo(new T.PlaneGeometry(15.4, 6.7)),
+    reg.geo(new T.PlaneGeometry(15.2, 5.95)),
     reg.mat(
       textures.scoreboard
         ? new T.MeshBasicMaterial({ map: textures.scoreboard })
         : new T.MeshLambertMaterial({ color: 0x163132 }),
     ),
   )
-  sbFace.position.set(0, 6.8, 0.05)
+  sbFace.position.set(0, 9.7, 0.05)
   sbGroup.add(sbFace)
 
   // 10 live reactive scoreboard marquee lamps in ONE InstancedMesh (1 draw call!)
@@ -821,7 +894,7 @@ export function buildStadium(
   )
   const initLampCol = new T.Color(0xffe184)
   for (let i = 0; i < 10; i++) {
-    dummy.position.set(-6.75 + i * 1.5, 10.65, 0.15)
+    dummy.position.set(-6.75 + i * 1.5, 13.15, 0.15)
     dummy.rotation.set(0, 0, 0)
     dummy.scale.set(1, 1, 1)
     dummy.updateMatrix()
@@ -937,5 +1010,5 @@ export function buildStadium(
     scene.add(mastInst)
   }
 
-  return { pennants, scoreboardLampMesh, gutterGlowLeft, gutterGlowRight }
+  return { pennants, scoreboardLampMesh, gutterGlowLeft, gutterGlowRight, updateCrowd }
 }
