@@ -1,0 +1,94 @@
+import {test,expect,type Page} from '@playwright/test'
+import {pathToFileURL} from 'node:url'
+
+const url=pathToFileURL('dist/index.html').href
+const errors:string[]=[]
+declare global { interface Window { framesBy:(ms:number)=>void } }
+
+async function open(page:Page, fallback=false){
+  errors.length=0
+  page.on('pageerror',e=>errors.push(e.message))
+  page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
+  await page.addInitScript((flat)=>{
+    if(flat){
+      const get=HTMLCanvasElement.prototype.getContext
+      HTMLCanvasElement.prototype.getContext=function(this:HTMLCanvasElement,type:string,...args:unknown[]){
+        return type==='webgl2'?null:Reflect.apply(get,this,[type,...args])
+      } as typeof get
+    }
+    let now=0, callbacks:FrameRequestCallback[]=[]
+    performance.now=()=>now
+    window.requestAnimationFrame=cb=>callbacks.push(cb)
+    window.framesBy=ms=>{
+      while(ms>0){
+        const step=Math.min(ms,80)
+        ms-=step;now+=step
+        const pending=callbacks;callbacks=[]
+        for(const cb of pending)cb(now)
+      }
+    }
+  },fallback)
+  await page.goto(url)
+  await expect(page.locator('#swing')).toBeEnabled()
+  await advance(page,32)
+}
+const advance=(page:Page,ms:number)=>page.evaluate(v=>window.framesBy(v),ms)
+const atTick=(t:number)=>1000*(Math.min(t,130)/174+Math.max(0,t-130)/50.4)
+async function swing(page:Page,tick:number,mouse=false){
+  if(mouse)await page.mouse.down()
+  else await page.keyboard.down('Space')
+  await advance(page,atTick(tick-.5))
+  if(mouse)await page.mouse.up()
+  else await page.keyboard.up('Space')
+  await advance(page,8500)
+  await expect(page.locator('#game')).toHaveAttribute('data-mode','result')
+  return page.locator('#verdict').innerText()
+}
+test.afterEach(()=>expect(errors).toEqual([]))
+
+test('offline scoreboard, real key and pointer swings, last out and restart',async({page})=>{
+  await open(page,true)
+  await page.getByLabel('Mute sound').click()
+  await expect(page.locator('#sound')).toHaveAttribute('aria-pressed','true')
+  await page.mouse.move(490,420)
+  expect(await swing(page,162,true)).toMatch(/THIRD/i)
+  expect(await swing(page,197)).toMatch(/FIRST/i)
+  await expect(page.locator('#runs')).toHaveText('1')
+  expect(await swing(page,80)).toMatch(/TOO EARLY/i)
+  expect(await swing(page,205)).toMatch(/TOO LATE/i)
+  expect(await swing(page,200)).toMatch(/POSTHUMOUS/i)
+  await expect(page.locator('#bases i.dead')).toHaveCount(1)
+  for(let n=0;n<12;n++){
+    if((await swing(page,80)).includes('INNING OVER'))break
+  }
+  await expect(page.locator('#swing')).toContainText('New inning')
+  await page.keyboard.down('Space')
+  await expect(page.locator('#runs')).toHaveText('0')
+  await expect(page.locator('#best')).toHaveText('1')
+  await expect(page.locator('#lost')).toHaveText('0 / 9 dead')
+  await page.keyboard.press('Escape')
+  await page.keyboard.up('Space')
+  await advance(page,3200)
+  await expect(page.locator('#coaching')).toContainText('Bailed')
+  await page.reload()
+  await expect(page.locator('#best')).toHaveText('1')
+  await expect(page.locator('#sound')).toHaveAttribute('aria-pressed','true')
+})
+
+test('phone touch release and help',async({browser})=>{
+  const page=await browser.newPage({hasTouch:true,isMobile:true,viewport:{width:390,height:844}})
+  await open(page)
+  await page.getByLabel('How to play').tap()
+  await expect(page.locator('dialog')).toBeVisible()
+  await page.locator('#resume').tap()
+  const cdp=await page.context().newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:180,y:745}]})
+  await advance(page,atTick(179.5))
+  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]})
+  await advance(page,750)
+  await expect(page.locator('#game')).toHaveAttribute('data-mode','flight')
+  await expect(page.locator('#live')).toBeVisible()
+  await advance(page,5700)
+  await expect(page.locator('#coaching')).toContainText('Second')
+  await page.close()
+})
