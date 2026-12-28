@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {CHARGES,OFFSETS,PITCH_CAP,attempt,benchThrow,defenseFixtures,pickupAt,playInning,ruleFixtures,shownWait,sweep,toSwing,type Replay} from '../src/balance'
+import {CHARGES,OFFSETS,PITCH_CAP,attempt,benchThrow,defenseFixtures,diving,pickupAt,playInning,ruleFixtures,shownWait,sweep,toSwing,type Replay} from '../src/balance'
 import {rack,type Pickup,type Pin,type Throw} from '../src/contracts'
 import {createSimulation,initEngine} from '../src/engine'
+import {decide} from '../src/defense'
 import {resolve} from '../src/rules'
 
 await initEngine()
@@ -83,4 +84,16 @@ test('the return bench tracks the engine once the rack has settled',()=>{
   const average=gaps.reduce((a,b)=>a+Math.abs(b),0)/gaps.length
   assert.ok(gaps.length>=10,`${gaps.length} throws`)
   assert.ok(average<=1,`off by ${average} pins on average: ${gaps}`)
+})
+test('a diving run aims its dive from the arrival, never in the past, and leaves the input alone',()=>{
+  const seen:(number|undefined)[]=[]
+  const run:Replay=(input,d)=>{
+    for(const [tick,arrivalTick] of [[200,500],[490,500]]) d.decide({tick,arrivalTick,ball:{x:0,y:.39,z:-9},standing:[],base:2,seed:input.seed}),seen.push(input.diveTick)
+    return {play:undefined,events:[]}
+  }
+  const input={seed:3,holdTick:30,releaseTick:180}
+  diving(run)(input,{decide,resolve})
+  diving(run,30,seed=>seed*4)(input,{decide,resolve})
+  assert.deepEqual(seen,[470,491,482,491])
+  assert.deepEqual(input,{seed:3,holdTick:30,releaseTick:180})
 })

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import type {Base,Inning,Play,Result} from '../src/contracts'
-import {apply,fresh,freshBox,recordPlay,resolve,type BoxScore} from '../src/rules'
+import {apply,fresh,freshBox,recordPlay,resolve,type BoxScore,type PlayMeta} from '../src/rules'
 
 const play=(result:Result,base?:Base):Play=>({result,base,down:0,tick:1})
 const run=(s:Inning,...plays:Play[])=>plays.reduce(apply,s)
@@ -83,7 +83,8 @@ const ledger=(plays:(Play&{bailed?:boolean})[],from=fresh())=>plays.reduce(({box
   const after=apply(inning,p)
   return {box:recordPlay(box,inning,p,after,bailed),inning:after}
 },{box:freshBox(),inning:from})
-const only=(box:BoxScore)=>Object.fromEntries(Object.entries(box).filter(([,v])=>Array.isArray(v)?v.length:v))
+/** Everything that is not zero, leaving out the play-by-play, which has its own test. */
+const only=(box:BoxScore)=>Object.fromEntries(Object.entries(box).filter(([k,v])=>k!=='history'&&(Array.isArray(v)?v.length:v)))
 
 test('a fresh box is empty and shares nothing',()=>{
   assert.deepEqual(only(freshBox()),{})
@@ -93,8 +94,8 @@ test('a fresh box is empty and shares nothing',()=>{
 test('each result lands in its own columns',()=>{
   const cases:[Play&{bailed?:boolean},Partial<BoxScore>][]=[
     [{...play('safe',1),down:7},{hits:1,sparesSurvived:1,pinsFelled:7,currentStreak:1,bestStreak:1}],
-    [{...play('clear',3),down:10},{hits:1,clears:1,pinsFelled:10,currentStreak:1,bestStreak:1}],
-    [play('homer'),{hits:1,homers:1,currentStreak:1,bestStreak:1}],
+    [{...play('clear',3),down:10},{hits:1,clears:1,pinsFelled:10,currentStreak:1,bestStreak:1,clearStreak:1,bestClearStreak:1}],
+    [play('homer'),{hits:1,homers:1,currentStreak:1,bestStreak:1,clearStreak:1,bestClearStreak:1}],
     [{...play('out',2),down:10},{sparesLost:1,pinsFelled:10}],
     [play('miss'),{fairMisses:1}],
     [play('foul'),{fouls:1}],
@@ -140,4 +141,57 @@ test('recording changes neither the box nor the innings, and stops when the inni
   assert.notEqual(next.obituaries,box.obituaries)
   const done=ledger([play('miss'),play('miss'),play('miss')])
   assert.deepEqual(recordPlay(done.box,done.inning,play('homer'),apply(done.inning,play('homer'))),done.box)
+})
+test('clears and homers in a row build the clear streak, and anything else ends it',()=>{
+  const two=[play('clear',1),play('homer')]
+  assert.deepEqual([ledger(two).box.clearStreak,ledger(two).box.bestClearStreak],[2,2])
+  for(const p of [play('safe',1),play('out',1),play('miss'),play('foul'),play('whiff'),play('taken'),play('death')]){
+    const {box}=ledger([...two,p,play('clear',2)])
+    assert.deepEqual([box.clearStreak,box.bestClearStreak],[1,2],p.result)
+  }
+})
+test('a turkey is every third clear or homer in a row',()=>{
+  const turkeys=(n:number)=>ledger(Array.from({length:n},(_,i)=>i%2?play('homer'):play('clear',1))).box.turkeys
+  assert.deepEqual([0,2,3,5,6,8,9].map(turkeys),[0,0,1,1,2,2,3])
+  const three=[play('clear',1),play('clear',1),play('clear',1)]
+  assert.equal(ledger([...three,play('whiff'),...three]).box.turkeys,2)
+  assert.equal(ledger([play('clear',1),play('clear',1),play('whiff'),play('clear',1)]).box.turkeys,0)
+})
+test('dives are counted when made, and saved only on a safe play',()=>{
+  const dive=(p:Play,meta:PlayMeta)=>{const s=fresh(),b=recordPlay(freshBox(),s,p,apply(s,p),meta);return [b.divesAttempted,b.divesSaved]}
+  assert.deepEqual(dive(play('safe',1),{dived:true,diveSaved:true}),[1,1])
+  assert.deepEqual(dive(play('safe',1),{dived:true}),[1,0])
+  assert.deepEqual(dive(play('out',1),{dived:true}),[1,0])
+  assert.deepEqual(dive(play('out',1),{dived:true,diveSaved:true}),[1,0])
+  assert.deepEqual(dive(play('safe',1),{diveSaved:true}),[0,0])
+  assert.deepEqual(dive(play('safe',1),{}),[0,0])
+})
+test('history keeps one line a pitch with the runs that pitch scored',()=>{
+  const {box}=ledger([{...play('safe',1),down:7},play('whiff'),{...play('clear',3),down:10},play('homer'),play('death')])
+  assert.deepEqual(box.history,[
+    {batter:1,result:'safe',base:1,runs:0,down:7},
+    {batter:2,result:'whiff',runs:0,down:0},
+    {batter:2,result:'clear',base:3,runs:1,down:10},
+    {batter:3,result:'homer',runs:2,down:0},
+    {batter:4,result:'death',runs:0,down:0},
+  ])
+  const {box:full,inning}=ledger(Array.from({length:12},()=>play('death')))
+  assert.equal(full.history.length,9)
+  assert.equal(full.history.reduce((n,p)=>n+p.runs,0),inning.runs)
+})
+test('the old boolean still means bailed, and matches the new form',()=>{
+  const s=fresh(), p=play('taken'), after=apply(s,p)
+  assert.deepEqual(recordPlay(freshBox(),s,p,after,true),recordPlay(freshBox(),s,p,after,{bailed:true}))
+  assert.equal(recordPlay(freshBox(),s,p,after,true).bails,1)
+  const none=recordPlay(freshBox(),s,p,after)
+  assert.deepEqual([recordPlay(freshBox(),s,p,after,false),recordPlay(freshBox(),s,p,after,{})],[none,none])
+  assert.deepEqual([none.bails,none.divesAttempted],[0,0])
+})
+test('a new ledger never shares its history with the old one',()=>{
+  const {box,inning}=ledger([play('safe',1)]), copy=structuredClone(box), p=play('homer')
+  const next=recordPlay(box,inning,p,apply(inning,p))
+  assert.deepEqual(box,copy)
+  assert.equal(next.history.length,2)
+  freshBox().history.push(next.history[0])
+  assert.equal(freshBox().history.length,0)
 })

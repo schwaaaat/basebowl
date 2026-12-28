@@ -169,6 +169,16 @@ export function playInning(firstSeed:number,{swings,inside}:Policy,run:Replay=re
 }
 
 // ---------- 4. Return bench: one rack, a chosen leave, the engine's own body settings ----------
+/** The same game with a dive in every race the fielder reaches, `lead` ticks before the runner is due plus `slip(seed)`.
+ * Aimed when the fielder picks the ball up, because that is when the arrival is known. Does nothing on an engine without dives. */
+export const diving=(run:Replay=replay,lead=30,error:(seed:number)=>number=()=>0):Replay=>(input,d)=>{
+  const swing={...input}
+  return run(swing,{...d,decide:p=>{
+    swing.diveTick=Math.max(p.tick+1,p.arrivalTick-lead+Math.round(error(input.seed)))
+    return d.decide(p)
+  }})
+}
+
 /** Keep these bodies in step with src/engine. tests/balance.test.ts compares the two. */
 export function benchThrow(ball:Vec,standing:Pin[],velocity:Vec,ticks=5*HZ){
   const world=new R.World({x:0,y:-9.81,z:0})
