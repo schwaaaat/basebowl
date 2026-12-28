@@ -129,7 +129,7 @@ test('instant replay by key and button never counts a play twice, mid-inning or 
   await expect(page.locator('#best')).toHaveText('1')
   await replayWith(page,()=>page.keyboard.press('KeyR'))
   await replayWith(page,()=>page.locator('#replay').click())
-  // Three early swings an out. An inside pitch on the way adds a death, never an out.
+  // Three early swings make an out. This early, an inside pitch is only another whiff.
   for(let n=0;n<14 && !await page.locator('#box').isVisible();n++)await play(page,80)
   await expect(page.locator('#headline')).toContainText(/Inning over/i)
   await expect(page.locator('#outs')).toHaveAttribute('aria-label','3')

@@ -2,7 +2,7 @@
 
 Audited at `9d3c334` on `dbl/claude-qa`: all of `src/` that ships, `index.html`, `src/style.css`, `art/geometry.ts` and `art/textures.ts`. No existing file was changed.
 
-**Totals: 1 P0, 10 P1, 12 P2.** Fix P0-1 first, then P1-1 to P1-4, which affect outcomes or input.
+**Totals: 1 P0, 10 P1, 13 P2.** Fix P0-1 first, then P1-1 to P1-4, which affect outcomes or input.
 
 - **Ran**: reproduced in the engine or in Chrome against `dist/index.html`.
 - **Read**: traced through the code, not executed.
@@ -35,10 +35,11 @@ Audited at `9d3c334` on `dbl/claude-qa`: all of `src/` that ships, `index.html`,
 **Reproduce:** `?seed=8`, release 198, tap Space as "Bowled out" appears. The mode becomes `pitch` and the seed becomes 9.
 **Fix:** store `resultAt=performance.now()` in `finish()`, and in `begin()` return false while `mode==='result'` and less than about 400 ms has passed.
 
-### P1-2. The yellow dive zone lies on doubles and triples (Ran)
-`src/main.ts:334`, `src/style.css:99`
+### P1-2. The dive cue and zone ask for taps that are penalized (Ran)
+`src/main.ts:334`, `src/main.ts:341-344`, `src/style.css:99`
 
-- The zone is never narrower than 8% of the bar, but the real window is always 54 ticks. Diving as the marker enters the zone is penalized.
+- On every base the cue says "Tap to dive Space" from 105 ticks left, but a dive with more than 54 left is always an early dive. Obeying it in that first 0.4 s costs the runner 14 ticks. On seed 13, release 197, that turns a safe single into an out.
+- On doubles and triples the yellow zone is wrong too. It is never narrower than 8% of the bar, but the real window is always 54 ticks. Diving as the marker enters the zone is penalized.
 
 | Base | Race | Zone opens with | Perfect needs |
 |---|---|---|---|
@@ -46,15 +47,15 @@ Audited at `9d3c334` on `dbl/claude-qa`: all of `src/` that ships, `index.html`,
 | Second | 815 ticks | **73 left** | 54 or fewer |
 | Third | 1222 ticks | **110 left** | 54 or fewer |
 
-**Fix:** set the width to `100*48/total` and `right` to `100*6/total`, both in percent. If that is too thin to read, keep a minimum size for a marker, not for the zone.
+**Fix:** make the 55–105 message a "Get ready" with no tap or key prompt, and keep "Dive now!" for the real window. Set the zone width to `100*48/total` and `right` to `100*6/total`, both in percent. If that is too thin to read, keep a minimum size for a marker, not for the zone.
 
 ### P1-3. An impatient tap in flight ruins the race and cuts across the diamond (Ran)
 `src/main.ts:203`, `src/engine/index.ts:199-204`
 
-- `dive()` accepts input 36 ticks after contact, though the cue first appears with 105 left. One stray tap is an irreversible early dive.
+- `dive()` accepts input 36 ticks after contact, though nothing about diving appears until 105 are left. One stray tap is an irreversible early dive.
 - The runner then belly-slides in a straight line to the target. On seed 1, release 178, dive at 279, they slide for six seconds from near home, through the infield, to second and never pass first.
 
-**Fix:** in `dive()` also require `f.arrivalTick-f.tick<=105`, matching the cue.
+**Fix:** in `dive()` also require `f.arrivalTick-f.tick<=105`. Apply the P1-2 wording as well, or the cue will still invite an early dive.
 
 ### P1-4. After a death, sound effects can stay silent for a whole play (Ran)
 `src/audio.ts:494-517`
@@ -72,11 +73,11 @@ Audited at `9d3c334` on `dbl/claude-qa`: all of `src/` that ships, `index.html`,
 
 **Fix:** in `park.ts`, draw the final leg so it ends at the bag on `arrivalTick`. For first, scale the drawn position by `1-1.98/16.97`. The ruling does not need to change.
 
-### P1-6. Instant Replay can show a different play after a held Esc (Ran)
-`src/main.ts:254-261`
+### P1-6. Instant Replay can show a different play after a bail (Ran)
+`src/main.ts:254-261`, `src/main.ts:271`
 
-- `bail()` overwrites `bailTick` on each call, and key repeat keeps calling it. The live engine keeps the first bail, but the replay input stores the last.
-- Seed 5: bail at 100 is `taken`. The stored value of 203 replays as `death`. In Chrome, a single Esc replayed correctly and a held Esc replayed the death.
+- `bail()` overwrites `bailTick` on each call. Esc key repeat keeps calling it, and so does every pointer move once a swipe has passed 72 px. The live engine keeps the first bail, but the replay input stores the last.
+- Seed 5: bail at 100 is `taken`. The stored value of 203 replays as `death`. In Chrome, a single Esc replayed correctly while a held Esc and a continuing swipe both replayed the death. The replay needs the R key here, because a taken pitch shows no button.
 
 **Fix:** add `input.bailTick===undefined` to the condition.
 
@@ -106,7 +107,7 @@ Audited at `9d3c334` on `dbl/claude-qa`: all of `src/` that ships, `index.html`,
 ### P1-10. Each automatic quality drop flashes one black frame (Ran)
 `src/view.ts:110-112`
 
-- After 23 slow frames, `resize()` runs after `renderer.render()` and clears the finished frame. The centre pixel went from `216,187,138` to `0,0,0` as the canvas went from 1280 to 998 wide. It can happen up to three times, on the slowest devices.
+- After 23 slow frames, `resize()` runs after `renderer.render()` and clears the finished frame. The centre pixel went from `216,187,138` to `0,0,0` as the canvas went from 1280 to 998 wide. It can happen up to four times, on the slowest devices.
 
 **Fix:** move the slow-frame check above the render call.
 
@@ -124,6 +125,7 @@ Audited at `9d3c334` on `dbl/claude-qa`: all of `src/` that ships, `index.html`,
 10. **Aftermath speed follows the refresh rate (Read).** `src/park.ts:936` assumes 1/60 s per update, so effects run about 2.4 times too fast at 144 Hz. Pass real elapsed time.
 11. **The record chime repeats on every scoring play past the old best (Read).** `src/main.ts:147`. Play it only when `prevBest<=bestBeforeInning`.
 12. **`park.dispose()` leaves instance buffers behind (Read).** `art/textures.ts:29-36` never calls `InstancedMesh.dispose()`, which three.js uses to free them. The app builds one park and never disposes it, so nothing leaks today.
+13. **Finished content is not connected (Read).** `diveCall`, `streakCall` and `closeFinishCall` (`src/copy.ts:526`, `:563`, `:599`) are never called, and `main.ts` never requests the `turkey` fanfare.
 
 ## Checked and sound
 
@@ -132,7 +134,7 @@ Audited at `9d3c334` on `dbl/claude-qa`: all of `src/` that ships, `index.html`,
 - Replays by key and button leave runs, outs, best, streak, bases and the box score alone, mid-inning and after it. Space during a replay starts one pitch.
 - Nine deaths give six runs and no outs. With three survivors aboard, the next one bats while their ghost holds the base, and the ghost scores.
 - One-shot audio nodes disconnect when they end, and the simulation is freed before each new pitch (Read).
-- No overlaps or clipping at 1280×800, 390×844 or 844×390, from ready to inning over.
+- No overlaps or clipping at 1280×800, 390×844 or 844×390, from ready to inning over. Both phone sizes also held with a record badge and a nine-name memorial (memorial text injected).
 
 ## Tests
 
