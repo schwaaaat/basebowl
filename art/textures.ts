@@ -1,4 +1,10 @@
 import * as T from 'three'
+import type { BoardState } from '../src/contracts'
+
+export type ScoreboardSurface = {
+  texture?: T.CanvasTexture
+  draw: (board: BoardState, standingMask?: number) => void
+}
 
 export class ArtRegistry {
   private readonly geometries = new Set<T.BufferGeometry>()
@@ -39,6 +45,7 @@ export type ParkTextures = {
   ball?: T.Texture
   wall?: T.Texture
   scoreboard?: T.Texture
+  scoreboardSurface?: ScoreboardSurface
   sky?: T.Texture
 }
 
@@ -361,67 +368,191 @@ function createWallTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
   return finishCanvasTexture(reg, canvas, 1, 1)
 }
 
-function createScoreboardTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
+const DEFAULT_BOARD: BoardState = {
+  runs: 0,
+  outs: 0,
+  strikes: 0,
+  deaths: 0,
+  batter: 1,
+}
+
+function createScoreboardSurface(reg: ArtRegistry): ScoreboardSurface {
   const pair = makeCanvas(512, 256)
-  if (!pair) return undefined
+  if (!pair) {
+    return { draw: () => {} }
+  }
   const [canvas, ctx] = pair
+  const texture = finishCanvasTexture(reg, canvas, 1, 1)
 
-  // Deep ballpark forest-navy steel housing
-  ctx.fillStyle = '#13242b'
-  ctx.fillRect(0, 0, 512, 256)
+  const draw = (board: BoardState, standingMask = 0x3ff): void => {
+    // Deep ballpark forest-navy steel housing
+    ctx.fillStyle = '#102027'
+    ctx.fillRect(0, 0, 512, 256)
 
-  // Cream/gold architectural bezel
-  ctx.strokeStyle = '#e5c167'
-  ctx.lineWidth = 8
-  ctx.strokeRect(10, 10, 492, 236)
+    // Vintage brass-gold double architectural bezel
+    ctx.strokeStyle = '#e5c167'
+    ctx.lineWidth = 6
+    ctx.strokeRect(8, 8, 496, 240)
+    ctx.strokeStyle = '#3b5957'
+    ctx.lineWidth = 1.5
+    ctx.strokeRect(15, 15, 482, 226)
 
-  // Top marquee header
-  ctx.fillStyle = '#1c3b36'
-  ctx.fillRect(22, 22, 468, 66)
-  ctx.fillStyle = '#f8efd4'
-  ctx.textAlign = 'center'
-  ctx.font = 'bold 38px Georgia, serif'
-  ctx.fillText('BASEBOWL PARK', 256, 67)
+    // Top marquee header bar
+    ctx.fillStyle = '#1a3833'
+    ctx.fillRect(20, 20, 472, 42)
+    ctx.fillStyle = '#f8efd4'
+    ctx.textAlign = 'left'
+    ctx.font = 'bold 26px Georgia, serif'
+    ctx.fillText('BASEBOWL PARK', 32, 50)
 
-  // Sub-banner
-  ctx.fillStyle = '#992228'
-  ctx.fillRect(68, 96, 376, 30)
-  ctx.fillStyle = '#ffe9aa'
-  ctx.font = 'bold 16px system-ui, sans-serif'
-  ctx.fillText('DEAD BALL LEAGUE  •  OFFICIAL BROADCAST', 256, 117)
+    // Top-right live batter & dead counters
+    const batterLabel = 'BATTER #' + String(Math.max(1, board.batter)).padStart(2, '0')
+    ctx.textAlign = 'right'
+    ctx.font = 'bold 17px "Courier New", monospace'
+    ctx.fillStyle = '#ffe184'
+    ctx.fillText(batterLabel, 478, 47)
 
-  // Decorative pin-triangle graphic on left & right wings
-  const drawRackBadge = (cx: number, cy: number) => {
-    ctx.fillStyle = '#f6eedb'
+    // Left wing: live 10-pin rack status graphic (row 0 headpin at bottom, row 3 back row at top)
+    ctx.fillStyle = '#0b161c'
+    ctx.fillRect(22, 68, 92, 118)
+    ctx.strokeStyle = '#3c5b58'
+    ctx.lineWidth = 2
+    ctx.strokeRect(22, 68, 92, 118)
+
+    let pinIdx = 0
     for (let row = 0; row < 4; row++) {
       for (let j = 0; j <= row; j++) {
-        const px = cx + (j - row / 2) * 14
-        const py = cy + row * 12
+        const up = (standingMask & (1 << pinIdx)) !== 0
+        const px = 68 + (j - row / 2) * 19
+        const py = 160 - row * 21
         ctx.beginPath()
-        ctx.arc(px, py, 4.2, 0, Math.PI * 2)
+        ctx.arc(px, py, up ? 6.2 : 4.4, 0, Math.PI * 2)
+        ctx.fillStyle = up ? '#fcf7e3' : '#2a3a45'
+        ctx.fill()
+        if (up) {
+          ctx.strokeStyle = '#cf2430'
+          ctx.lineWidth = 1.8
+          ctx.stroke()
+        }
+        pinIdx++
+      }
+    }
+    ctx.fillStyle = '#9bb5b0'
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 11px system-ui, sans-serif'
+    ctx.fillText('PIN DECK', 68, 180)
+
+    // Center broadcast marquee screen
+    ctx.fillStyle = '#0b161c'
+    ctx.fillRect(122, 68, 276, 118)
+    ctx.strokeStyle = '#476b66'
+    ctx.lineWidth = 2
+    ctx.strokeRect(122, 68, 276, 118)
+
+    const headline = board.headline?.trim()
+    if (headline) {
+      const upper = headline.toUpperCase()
+      const isNegative =
+        upper.includes('OUT') ||
+        upper.includes('POSTHUMOUS') ||
+        upper.includes('DEAD') ||
+        upper.includes('STRIKEOUT') ||
+        upper.includes('WHIFF') ||
+        upper.includes('FOUL')
+      const isWin =
+        upper.includes('HOME RUN') ||
+        upper.includes('ALL TEN') ||
+        upper.includes('SAFE') ||
+        upper.includes('TURKEY') ||
+        upper.includes('DIVE') ||
+        upper.includes('CLEAN')
+
+      // Vintage colored marquee header stripe
+      ctx.fillStyle = isNegative ? '#962028' : isWin ? '#1b6d47' : '#204554'
+      ctx.fillRect(126, 72, 268, 26)
+      ctx.fillStyle = '#ffe9aa'
+      ctx.textAlign = 'center'
+      ctx.font = 'bold 13px system-ui, sans-serif'
+      ctx.fillText('DEAD BALL LEAGUE  •  OFFICIAL CALL', 260, 90)
+
+      // Auto-sized bold headline
+      const fontSize = upper.length > 14 ? 25 : upper.length > 10 ? 31 : 36
+      ctx.font = `bold ${fontSize}px Impact, "Arial Narrow", sans-serif`
+      ctx.fillStyle = isWin ? '#89f5b5' : isNegative ? '#ff9b87' : '#ffe373'
+      ctx.fillText(upper, 260, board.detail ? 142 : 150, 258)
+
+      if (board.detail) {
+        ctx.font = 'bold 15px "Courier New", monospace'
+        ctx.fillStyle = '#dceef2'
+        ctx.fillText(board.detail.toUpperCase(), 260, 173, 258)
+      }
+    } else {
+      // Idle / pitching classic broadcast legend
+      ctx.fillStyle = '#992228'
+      ctx.fillRect(126, 72, 268, 26)
+      ctx.fillStyle = '#ffe9aa'
+      ctx.textAlign = 'center'
+      ctx.font = 'bold 13px system-ui, sans-serif'
+      ctx.fillText('DEAD BALL LEAGUE  •  LIVE BROADCAST', 260, 90)
+
+      ctx.font = 'bold 20px "Courier New", monospace'
+      ctx.fillStyle = '#ffd562'
+      ctx.fillText('EARLY • 3B', 260, 124)
+      ctx.fillStyle = '#e8f5ee'
+      ctx.fillText('CENTER • 2B', 260, 150)
+      ctx.fillStyle = '#ff9c6e'
+      ctx.fillText('LATE • 1B', 260, 175)
+    }
+
+    // Right wing: Jumbo RUNS panel
+    ctx.fillStyle = '#0b161c'
+    ctx.fillRect(406, 68, 84, 118)
+    ctx.strokeStyle = '#e5c167'
+    ctx.lineWidth = 2
+    ctx.strokeRect(406, 68, 84, 118)
+    ctx.fillStyle = '#f5cb42'
+    ctx.fillRect(406, 68, 84, 28)
+    ctx.fillStyle = '#102027'
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 16px system-ui, sans-serif'
+    ctx.fillText('RUNS', 448, 88)
+    ctx.fillStyle = '#fff9e2'
+    ctx.font = 'bold 58px Impact, "Arial Narrow", sans-serif'
+    ctx.fillText(String(board.runs), 448, 163, 76)
+
+    // Bottom live status strip: OUTS | STRIKES | DEAD
+    ctx.fillStyle = '#152b33'
+    ctx.fillRect(22, 194, 468, 42)
+    ctx.strokeStyle = '#335254'
+    ctx.lineWidth = 1.5
+    ctx.strokeRect(22, 194, 468, 42)
+
+    const drawDots = (label: string, count: number, startX: number, litColor: string) => {
+      ctx.textAlign = 'left'
+      ctx.fillStyle = '#c8dede'
+      ctx.font = 'bold 16px system-ui, sans-serif'
+      ctx.fillText(label, startX, 221)
+      const dotBase = startX + (label.length > 4 ? 76 : 54)
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath()
+        ctx.arc(dotBase + i * 24, 215, 7.5, 0, Math.PI * 2)
+        ctx.fillStyle = i < count ? litColor : '#2c424d'
         ctx.fill()
       }
     }
+    drawDots('OUTS', board.outs, 34, '#ff5242')
+    drawDots('STRIKES', board.strikes, 184, '#ffda45')
+
+    ctx.textAlign = 'right'
+    ctx.font = 'bold 17px "Courier New", monospace'
+    ctx.fillStyle = board.deaths > 0 ? '#ff8b78' : '#b8cfcf'
+    ctx.fillText(`DEAD ${board.deaths}/9`, 476, 221)
+
+    texture.needsUpdate = true
   }
-  drawRackBadge(88, 152)
-  drawRackBadge(424, 152)
 
-  // Center stadium legend panel
-  ctx.fillStyle = '#0c161b'
-  ctx.fillRect(148, 142, 216, 86)
-  ctx.strokeStyle = '#476b66'
-  ctx.lineWidth = 2
-  ctx.strokeRect(148, 142, 216, 86)
-
-  ctx.fillStyle = '#ffd562'
-  ctx.font = 'bold 20px "Courier New", monospace'
-  ctx.fillText('EARLY • 3B', 256, 168)
-  ctx.fillStyle = '#e8f5ee'
-  ctx.fillText('CENTER • 2B', 256, 193)
-  ctx.fillStyle = '#ff9c6e'
-  ctx.fillText('LATE • 1B', 256, 218)
-
-  return finishCanvasTexture(reg, canvas, 1, 1)
+  draw(DEFAULT_BOARD, 0x3ff)
+  return { texture, draw }
 }
 
 function createSkyDomeTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
@@ -444,9 +575,16 @@ function createSkyDomeTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
 
 export function createParkTextures(reg: ArtRegistry, low: boolean): ParkTextures {
   const shadow = createContactShadowTexture(reg, low ? 32 : 64)
+  const scoreboardSurface = createScoreboardSurface(reg)
   if (low) {
-    return { shadow, maple:createMapleLaneTexture(reg), wall:createWallTexture(reg),
-      scoreboard:createScoreboardTexture(reg), turf:createTurfTexture(reg) }
+    return {
+      shadow,
+      maple: createMapleLaneTexture(reg),
+      wall: createWallTexture(reg),
+      scoreboard: scoreboardSurface.texture,
+      scoreboardSurface,
+      turf: createTurfTexture(reg),
+    }
   }
   return {
     shadow,
@@ -456,7 +594,8 @@ export function createParkTextures(reg: ArtRegistry, low: boolean): ParkTextures
     pin: createPinTexture(reg),
     ball: createBallTexture(reg),
     wall: createWallTexture(reg),
-    scoreboard: createScoreboardTexture(reg),
+    scoreboard: scoreboardSurface.texture,
+    scoreboardSurface,
     sky: createSkyDomeTexture(reg),
   }
 }
