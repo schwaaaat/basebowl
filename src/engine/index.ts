@@ -47,8 +47,10 @@ function launch(frame:Frame, variation:number){
 export function createSimulation(seed:number, decisions:Decisions):Simulation{
   const random = Math.imul(seed ^ 0x51ac,0x9e3779b1) >>> 0
   const variation = random/2**31-1
+  const pitchX = seed%5===0 ? -.61 : variation*.12
   const frame:Frame = {
     tick:0,ball:{x:0,y:radius,z:-14},pins:BASES.flatMap(rack),
+    ballVel:{x:0,y:0,z:14*HZ/CONTACT},
     fielder:{x:0,y:0,z:-18},runner:{...home},lean:0,inside:seed%5===0,events:[],
   }
   const world = new R.World({x:0,y:-9.81,z:0})
@@ -72,12 +74,14 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
   let hit = 0, down = 0
   let swung = false, bailed = false, returned = false
   let command:Throw|undefined
+  let coastTicks = 0
 
   function emit(kind:GameEvent['kind'],data:Partial<GameEvent>={}){
     frame.events.push({kind,tick:frame.tick,...data})
   }
   function finish(play:Play){
     frame.play = play
+    frame.windup = undefined
     emit(play.result,play.base ? {base:play.base} : {})
     return frame
   }
@@ -90,7 +94,8 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
     if(input.bailTick!=null && input.bailTick<=t) bailed = true
     if(!swung) frame.lean = Math.max(0,Math.min(1,(t-input.holdTick)/144))
     if(bailed) frame.lean = 0
-    frame.ball = {x:(frame.inside ? -.61 : variation*.12)*(t/CONTACT)**2,y:radius,z:14*(t/CONTACT-1)}
+    frame.ball = {x:pitchX*(t/CONTACT)**2,y:radius,z:14*(t/CONTACT-1)}
+    frame.ballVel = {x:2*pitchX*t*HZ/CONTACT**2,y:0,z:14*HZ/CONTACT}
     if(!swung && !bailed && input.releaseTick!=null && input.releaseTick<=t){
       swung = true
       emit('swing',{power:frame.lean})
@@ -99,7 +104,10 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
         const velocity = launch(frame,variation)
         ball.setTranslation(frame.ball,true)
         ball.applyImpulse({x:velocity.x*ball.mass(),y:velocity.y*ball.mass(),z:velocity.z*ball.mass()},true)
-        emit('contact',{power:frame.lean})
+        frame.ballVel = {...ball.linvel()}
+        const offset = t-CONTACT
+        const error = offset-Math.round(offset/SIDE)*SIDE
+        emit('contact',{power:frame.lean,quality:Math.max(0,1-Math.abs(error)/(SIDE/2))})
         return frame
       }
     }
@@ -111,10 +119,13 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
   function integrate(){
     world.step(queue)
     // Initial floor contacts wake the rack. Settle once before the ball can reach it.
-    if(frame.tick===hit+1) bodies.forEach(body=>body.sleep())
-    frame.ball = {...ball.translation()}
+    if(!frame.play && frame.tick===hit+1) bodies.forEach(body=>body.sleep())
+    if(ball.isEnabled()){
+      frame.ball = {...ball.translation()}
+      frame.ballVel = {...ball.linvel()}
+    }
     queue.drainCollisionEvents((a,b,started)=>{
-      if(!started || frame.base || (a!==sphere.handle && b!==sphere.handle)) return
+      if(frame.play || !started || frame.base || (a!==sphere.handle && b!==sphere.handle)) return
       const pin = pins.get(a===sphere.handle ? b : a)
       if(!pin) return
       frame.base = pin.base
@@ -126,6 +137,7 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
       const pin = frame.pins[i]
       pin.pos = {...body.translation()}
       pin.rot = {...body.rotation()}
+      if(frame.play) return
       // Local up dotted with world up. A fall is latched at 60 degrees.
       const {x,z} = pin.rot
       if(!pin.down && 1-2*(x*x+z*z)<=.5){
@@ -140,11 +152,27 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
     const p = frame.ball
     frame.fielder = advance(frame.fielder,p,10/HZ)
     if(distance(frame.fielder,p)>.72 || p.y>1.1) return
-    emit('pickup',{base})
     ball.setEnabled(false)
+    frame.ballVel = {...zero}
     command = decisions.decide({base,arrivalTick,seed,tick:frame.tick,ball:{...p},
       standing:frame.pins.filter(pin=>pin.base===base && !pin.down)
         .map(pin=>({...pin,pos:{...pin.pos},rot:{...pin.rot}}))})
+    const {velocity:v,releaseTick} = command
+    const rackCenter = center(base)
+    const speed = Math.hypot(v.x,v.z)
+    const scale = speed ? distance(p,rackCenter)/speed : 0
+    const target = speed ? {x:p.x+scale*v.x,y:0,z:p.z+scale*v.z} : rackCenter
+    frame.windup = {startTick:frame.tick,releaseTick,target}
+    emit('pickup',{base,releaseTick,target:{...target}})
+  }
+
+  function reflect(base:Base,nx:number,nz:number){
+    const v = ball.linvel()
+    const outward = v.x*nx+v.z*nz
+    if(outward<=0) return
+    ball.setLinvel({x:v.x-1.5*outward*nx,y:v.y,z:v.z-1.5*outward*nz},true)
+    frame.ballVel = {...ball.linvel()}
+    emit('bounds',{base})
   }
 
   function step(input:Swing){
@@ -177,26 +205,44 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
     if(down===10 || tick>=arrivalTick){
       return finish(decisions.resolve({base,arrivalTick,tick,down,clearTick:down===10?tick:undefined}))
     }
-    // A ball already in play caroms off the outfield wall.
-    if(range>=FENCE && !command){
-      const v = ball.linvel()
-      const outward = (v.x*p.x+v.z*p.z)/range
-      if(outward>0){
-        emit('bounds',{base})
-        ball.setLinvel({x:v.x-1.5*outward*p.x/range,y:v.y,z:v.z-1.5*outward*p.z/range},true)
-      }
+    if(!command){
+      if(range>=FENCE) reflect(base,p.x/range,p.z/range)
+      if(Math.abs(p.x)+p.z>10.5) reflect(base,Math.sign(p.x)*Math.SQRT1_2,Math.SQRT1_2)
+      if(p.z>2.5) reflect(base,0,1)
+      chase(base,arrivalTick)
     }
-    if(!command) chase(base,arrivalTick)
     if(command && !returned && tick>=command.releaseTick){
       returned = true
       ball.setEnabled(true)
       ball.setAngvel(zero,true)
       ball.setLinvel(command.velocity,true)
+      frame.ballVel = {...ball.linvel()}
+      frame.windup = undefined
       emit('return',{base})
     }
     return frame
   }
-  return {frame,step,dispose(){queue.free();world.free()}}
+  function coast(){
+    if(!frame.play) return frame
+    if(frame.events.length) frame.events = []
+    if(coastTicks>=3*HZ) return frame
+    coastTicks++
+    // Keep the ruling clock frozen. Only body poses and visual motion advance.
+    if(hit) integrate()
+    else if(frame.play.result==='death' && frame.ballVel){
+      const v = frame.ballVel
+      frame.ball.x += v.x/HZ
+      frame.ball.z += v.z/HZ
+      frame.ballVel = {x:v.x*.995,y:0,z:v.z*.995}
+    }
+    if(frame.base && (frame.play.result==='safe' || frame.play.result==='clear')){
+      const goal = center(frame.base)
+      const remaining = 3*HZ-coastTicks+1
+      frame.runner = advance(frame.runner,goal,Math.max(runnerSpeed/HZ,distance(frame.runner,goal)/remaining))
+    }
+    return frame
+  }
+  return {frame,step,coast,dispose(){queue.free();world.free()}}
 }
 
 // After await initEngine(), replay({seed:1,holdTick:0,releaseTick:180}, decisions).

@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { HZ, type Decisions, type GameEvent, type Swing } from '../src/contracts'
+import { center, FENCE, HZ, type Decisions, type GameEvent, type Swing } from '../src/contracts'
+import { decide } from '../src/defense'
+import { resolve } from '../src/rules'
 import { createSimulation, initEngine, replay } from '../src/engine'
 
 await initEngine()
@@ -16,6 +18,109 @@ const decisions:Decisions = {
   }
 }
 const swing = (releaseTick:number|null,seed=1,holdTick=0):Swing=>({seed,holdTick,releaseTick})
+
+function live(input:Swing){
+  const sim = createSimulation(input.seed,{decide,resolve})
+  function until(kind:GameEvent['kind']){
+    while(!sim.frame.play && sim.frame.tick<2400){
+      const frame = sim.step(input)
+      if(frame.events.some(e=>e.kind===kind)) return frame
+    }
+    assert.fail(`Missing ${kind}`)
+  }
+  return {...sim,until}
+}
+
+test('homer coasts beyond the fence while the ruling and gameplay clock stay frozen',()=>{
+  const input = swing(171)
+  const sim = live(input)
+  try {
+    const frame = sim.until('homer')
+    const play = structuredClone(frame.play)
+    const range = ()=>Math.hypot(frame.ball.x,frame.ball.z)
+    const crossing = range()
+    assert.ok(crossing>=FENCE)
+    for(let i=0;i<30;i++) assert.deepEqual(sim.coast!().events,[])
+    assert.ok(range()>crossing+1)
+    assert.deepEqual(frame.play,play)
+    assert.equal(frame.tick,play!.tick)
+    const frozen = structuredClone(frame)
+    assert.deepEqual(sim.step(input),frozen)
+  } finally { sim.dispose() }
+})
+
+test('clear lets pins settle and runner finish without scoring again',()=>{
+  const sim = live(swing(162))
+  try {
+    const frame = sim.until('clear')
+    const before = structuredClone(frame)
+    assert.equal(frame.windup,undefined)
+    for(let i=0;i<3*HZ;i++) assert.deepEqual(sim.coast!().events,[])
+    assert.notDeepEqual(frame.pins,before.pins)
+    assert.deepEqual(frame.pins.map(p=>p.down),before.pins.map(p=>p.down))
+    assert.deepEqual(frame.play,before.play)
+    assert.deepEqual(frame.runner,center(3))
+    const settled = structuredClone(frame)
+    assert.deepEqual(sim.coast!(),settled)
+  } finally { sim.dispose() }
+})
+
+test('inside pitch rolls through the box after death',()=>{
+  const sim = live(swing(200,5))
+  try {
+    const frame = sim.until('death')
+    const {x,z} = frame.ball
+    const speed = frame.ballVel!.z
+    sim.coast!()
+    assert.ok(frame.ball.x<x && frame.ball.z>z && frame.ballVel!.z<speed)
+    assert.deepEqual(frame.events,[])
+  } finally { sim.dispose() }
+})
+
+test('pitch, contact, pickup and release expose the live motion and commanded line',()=>{
+  const sim = live(swing(178))
+  try {
+    const frame = sim.until('pitch')
+    const pitch = structuredClone(frame)
+    assert.deepEqual(sim.coast!(),pitch)
+    assert.equal(frame.ballVel!.z,14*HZ/180)
+    sim.until('contact')
+    assert.equal(frame.events.find(e=>e.kind==='contact')!.quality,1-2/9)
+    assert.ok(frame.ballVel!.z<0)
+    sim.until('pickup')
+    const pickup = frame.events.find(e=>e.kind==='pickup')!
+    const {startTick,releaseTick,target} = frame.windup!
+    assert.equal(startTick,pickup.tick)
+    assert.equal(releaseTick,pickup.releaseTick)
+    assert.deepEqual(target,pickup.target)
+    assert.equal(target.y,0)
+    assert.deepEqual(frame.ballVel,{x:0,y:0,z:0})
+    const dx = target.x-frame.ball.x, dz = target.z-frame.ball.z
+    assert.ok(Math.abs(Math.hypot(dx,dz)-Math.hypot(frame.ball.x,frame.ball.z+24))<1e-6)
+    sim.until('return')
+    assert.equal(frame.tick,releaseTick)
+    assert.equal(frame.windup,undefined)
+    const v = frame.ballVel!
+    assert.ok(dx*v.x+dz*v.z>0 && Math.abs(dx*v.z-dz*v.x)<1e-4)
+    sim.until('safe')
+    assert.deepEqual(frame.pins.filter(p=>p.base===2&&!p.down).map(p=>p.id),[2,10])
+  } finally { sim.dispose() }
+})
+
+test('third-base deflection reflects inward at the side stands before pickup',()=>{
+  const input = swing(159)
+  const sim = live(input)
+  try {
+    sim.until('rack')
+    const frame = sim.until('bounds')
+    assert.equal(frame.base,3)
+    assert.ok(Math.hypot(frame.ball.x,frame.ball.z)<FENCE)
+    assert.ok(-frame.ball.x+frame.ball.z>10.5)
+    assert.ok(-frame.ballVel!.x+frame.ballVel!.z<0)
+    for(let i=0;i<4;i++) sim.step(input)
+    assert.ok(-frame.ball.x+frame.ball.z<10.5)
+  } finally { sim.dispose() }
+})
 
 test('full-speed releases select third, second and first through actual contacts',()=>{
   for(const [tick,base] of [[162,3],[180,2],[198,1]]){
