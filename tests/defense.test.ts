@@ -109,3 +109,12 @@ test('bridge lines reach both pins of a split, and the planner takes one or bett
   }
   assert.deepEqual(bridges({x:0,z:0},leave(2,5)),[])
 })
+test('only pins beside the ball are expected to have slid by release',()=>{
+  const pin=leave(2,5)[0], reaches=(ahead:number)=>{
+    // The line passes .58 m to one side of the pin: a touch if it stays put.
+    const ball={x:pin.pos.x+.58,z:pin.pos.z+ahead}
+    return estimate(ball,{x:0,z:-1},[pin]).length===1
+  }
+  assert.equal(reaches(6),true)
+  assert.equal(reaches(.3),false)
+})

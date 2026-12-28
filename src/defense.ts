@@ -11,6 +11,8 @@ export const MODEL={
   sweep:.285,    // reach of a tumbling pin, metres
   drag:20,       // how fast a struck pin gives up, m/s^2
   carry:.55,     // how far a struck pin is dragged along with whatever hit it, from 0 (straight off the contact) to 1
+  drift:.25,     // how far a pin touching the ball slides before release, metres
+  fade:.4,       // and how quickly that dies away with distance, metres
   fall:45,       // ticks from contact to counted down
   wobble:.18,    // metres of error a line should survive: pins drift during the windup and the estimate is rough
   partial:.5,    // worth of a line that leaves pins up, against one that clears
@@ -31,9 +33,14 @@ const nextPin=new Int32Array(MOST), standingUp=new Uint8Array(MOST)
 const hitPin=new Int32Array(MOST), hitTime=buffer()
 let pinCount=0
 
-function load(standing:Pin[]){
+/** Pins beside the ball were usually just hit and are still sliding, so expect them a little further out by release. */
+function load(ball:Flat,standing:Pin[]){
   pinCount=Math.min(standing.length,MOST-1)
-  for(let i=0;i<pinCount;i++){pinX[i]=standing[i].pos.x;pinZ[i]=standing[i].pos.z}
+  for(let i=0;i<pinCount;i++){
+    const {x:px,z:pz}=standing[i].pos, dx=px-ball.x, dz=pz-ball.z, d=Math.hypot(dx,dz)||1
+    const slide=MODEL.drift*Math.exp(-Math.max(0,d-BALL_RADIUS-PIN_RADIUS)/MODEL.fade)/d
+    pinX[i]=px+dx*slide; pinZ[i]=pz+dz*slide
+  }
 }
 function seek(m:number){
   const mx=x[m], mz=z[m], ux=vx[m], uz=vz[m], a=ux*ux+uz*uz, reach=(m?MODEL.sweep:BALL_RADIUS)+PIN_RADIUS
@@ -82,7 +89,7 @@ function trace(ballX:number,ballZ:number,dirX:number,dirZ:number):number{
 }
 /** The same guess for one line, as a list in time order. */
 export function estimate(ball:Flat,dir:Flat,standing:Pin[]):Hit[]{
-  load(standing)
+  load(ball,standing)
   return Array.from({length:trace(ball.x,ball.z,dir.x,dir.z)},(_,i)=>({pin:standing[hitPin[i]],time:hitTime[i]}))
 }
 
@@ -144,7 +151,7 @@ export function plan(p:Pickup):Plan{
   low+=middle-pad; high+=middle+pad
   const count=Math.min(FAN,Math.ceil((high-low)*far/SPACING)), step=(high-low)/count
 
-  load(up)
+  load(ball,up)
   let reached=0, ticks=Infinity
   const look=(dirX:number,dirZ:number)=>{
     const hits=trace(ball.x,ball.z,dirX,dirZ)
