@@ -2,15 +2,16 @@ import './style.css'
 import { CONTACT,HZ,type Frame,type Play,type Swing,type Result } from './contracts'
 import { createSimulation,initEngine,SIDE } from './engine'
 import { decide } from './defense'
-import { apply,fresh,resolve } from './rules'
+import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
 import { createAudio } from './audio'
-import { ruling } from './copy'
+import { inningSummary,obituary,ruling,splitCall } from './copy'
 
 const $ = <T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!
 const game=$('#game'), dialog=$<HTMLDialogElement>('dialog'), swing=$<HTMLButtonElement>('#swing')
 const sound=$('#sound'),audio=createAudio() as ReturnType<typeof createAudio>&{sync?:(frame:Frame)=>void}
 const verdict=$('#verdict'), live=$('#live'), meterEl=$('#meter'), powerBar=$('#power i'), lastMark=$('#last')
+const boxEl=$('#box'), streakEl=$('#streak')
 const decisions={decide,resolve}
 const names=['Home','First','Second','Third']
 const headlines:Record<Result,string>={
@@ -48,7 +49,7 @@ async function start(){
   const requested=new URLSearchParams(location.search).get('seed')
   const replay=requested!==null && /^\d{1,9}$/.test(requested)
   const nextPitch=()=>1+Math.floor(Math.random()*999999999)
-  let state=fresh(), seed=replay?Number(requested):nextPitch()
+  let state=fresh(), box=freshBox(), bestBeforeInning=best, seed=replay?Number(requested):nextPitch()
   if(!replay && seed%5===0)seed++
   let sim=createSimulation(seed,decisions)
   let input:Swing={seed,holdTick:0,releaseTick:null}
@@ -71,6 +72,8 @@ async function start(){
     $('#best').textContent=String(best)
     $('#batter').textContent='Batter #'+String(state.batter).padStart(2,'0')
     $('#lost').textContent=state.deaths.length+' / 9 dead'
+    streakEl.hidden=box.currentStreak<2
+    if(box.currentStreak>=2)streakEl.textContent='Streak '+box.currentStreak
     for(const key of ['strikes','outs'] as const){
       $('#'+key).innerHTML=[0,1,2].map(i=>'<u class="'+(i<state[key]?'lit':'')+'"></u>').join('')
       $('#'+key).setAttribute('aria-label',String(state[key]))
@@ -82,6 +85,22 @@ async function start(){
     })
     view.setInning?.(state)
   }
+  function renderBox(){
+    boxEl.hidden=!state.over
+    if(!state.over)return
+    const parts=[
+      `<span>Hits <b>${box.hits}</b></span>`,
+      `<span>Clears <b>${box.clears}</b></span>`,
+      ...(box.homers?[`<span>Homers <b>${box.homers}</b></span>`]:[]),
+      ...(box.sparesSurvived+box.sparesLost?[`<span>Spares <b>${box.sparesSurvived}–${box.sparesLost}</b></span>`]:[]),
+      ...(box.bestStreak>=2?[`<span>Best streak <b>${box.bestStreak}</b></span>`]:[]),
+    ]
+    const recordBadge=state.runs>0 && state.runs>bestBeforeInning?'<div class="record-badge">New best</div>':''
+    const dead=box.obituaries.length
+      ? `<div class="memorial">Memorial: ${box.obituaries.map(o=>'#'+String(o.batter).padStart(2,'0')+(o.forcedRuns?' (+'+o.forcedRuns+')':'')).join(', ')}</div>`
+      : ''
+    boxEl.innerHTML=`${recordBadge}<div class="stats">${parts.join('')}</div>${dead}`
+  }
   function change(next:typeof mode,label:string,hint:string){
     mode=next
     game.dataset.mode=next
@@ -91,6 +110,7 @@ async function start(){
     $('#bail').hidden=next!=='pitch'
     verdict.hidden=next!=='result'
     live.hidden=true
+    if(next!=='result')boxEl.hidden=true
     if(next!=='pitch')meterEl.removeAttribute('data-zone')
   }
   function needleX(tick:number){
@@ -100,6 +120,7 @@ async function start(){
   function finish(play:Play){
     const before=state
     state=apply(state,play)
+    box=recordPlay(box,before,play,state,Boolean(input.bailTick))
     board()
     if(input.releaseTick!==null)lastReleaseX=needleX(input.releaseTick-1)
     const delta=(input.releaseTick??CONTACT)-CONTACT
@@ -110,7 +131,8 @@ async function start(){
     change('result',state.over?'New inning':'Next pitch',state.over?'Hold to start again':'Hold to pitch · Release to swing')
     game.dataset.tone=state.outs>before.outs?'out':['safe','clear','homer'].includes(play.result)?'win':'neutral'
     $('#headline').textContent=state.over?'Inning over • '+state.runs+' runs':title+(runs?' +'+runs:'')
-    $('#ruling').textContent=(state.over?title+' — ':'')+ruling(play,seed)
+    const line=play.result==='death'?obituary(before.batter,state.deaths.length,seed):ruling(play,seed)
+    $('#ruling').textContent=state.over?title+' — '+inningSummary(state.runs,state.outs,state.deaths.length,seed):line
     const timing=delta<-9?'Early':delta>9?'Late':'On time'
     let advice=timing+tag+' • '+play.down+' pins down'
     if(returnTick)advice=timing+tag+' • '+leaveAtThrow+' left at throw'
@@ -128,6 +150,7 @@ async function start(){
     if(play.result==='death')advice='Inside pitch • Swing early or bail'
     if(play.result==='taken')advice=input.bailTick?'Bailed • Strike':'Release in a colored zone'
     $('#coaching').textContent=advice
+    renderBox()
     coastRemaining=0
   }
   function begin(){
@@ -140,7 +163,7 @@ async function start(){
     }
     audio.unlock()
     if(mode==='result'){
-      if(state.over){state=fresh();lastReleaseX=null;board()}
+      if(state.over){state=fresh();box=freshBox();bestBeforeInning=best;lastReleaseX=null;board()}
       sim.dispose()
       seed=replay?seed+1:nextPitch()
       game.dataset.seed=String(seed)
@@ -233,7 +256,7 @@ async function start(){
       const split=up.length===2 && Math.hypot(up[0].pos.x-up[1].pos.x,up[0].pos.z-up[1].pos.z)>1.5
       live.hidden=false
       $('#call').textContent=split?up.map(p=>p.id).join('–')+' split':names[f.base]+' • '+up.length+' left'
-      $('#detail').textContent=returnTick?'Spare attempt':f.windup?'Fielder lining up':'Runner advancing'
+      $('#detail').textContent=returnTick?'Spare attempt':f.windup?(up.length<=3?splitCall(up.map(p=>p.id),seed):'Fielder lining up'):'Runner advancing'
       const fraction=(f.tick-contactTick)/Math.max(1,(f.arrivalTick??f.tick+1)-contactTick)
       $('#race i').style.width=Math.min(100,100*fraction)+'%'
     }
