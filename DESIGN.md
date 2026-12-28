@@ -1,0 +1,21 @@
+# BASEBOWL / Dead Ball League
+
+## The promise
+
+One swing sets a bowling puzzle for the defense. The runner is the clock. A 7–10 can save you and nine can get you killed on the bases. Keep the broadcast relentlessly professional.
+
+## The inning
+
+- Three outs or nine deaths end the inning. Score the runners crossing home. Keep a local best. Nonfatal batters rotate through the living roster.
+- The pitcher rolls down the center lane. Hold to lean over the plate. Release early for third, on time for second, late for first. More lean gives power and makes a late swing dangerous. Provide a readable contact cue and a way to bail.
+- Whiffs and taken strikes count toward three. A fair ball missing every rack is an out unless it clears the fence. Foul gutters are strikes. A clean hit on the first rack contacted selects the destination. Travel is one, two or three base paths.
+- All ten from the offensive shot secures that base. For the initial tuning pass there is no extra base. A fair over-the-fence home run scores everyone.
+- After a partial hit, follow the physical ball. The fielder retrieves it and bowls from the pickup point toward standing pins. The last pin must fall before the runner arrives. A tie favors the runner. Never sample a success percentage. Preserve deflections and the possibility of a bad angle. Only the batter risks an out. Other runners advance by the hit's value on success.
+- A hit by pitch kills the batter and awards first posthumously. Advance only forced runners on this award. Use a cap, silence and deadpan commentary. A deceased runner can score on a later hit but cannot steal. No gore.
+- Reset the racks between plays. Keep the last result visible until the player is ready. A runner dive is optional. No mandatory input after contact.
+
+## What to prove
+
+Test a weak clip and a hard clip separately. Check side versus head-on returns to the same split. Compare singles, doubles and triples by actual runs per attempt, including retrieval time. Watch for reliable one-pin farming, intentional death farming and long waits. Treat earlier disc simulations as hypotheses. Do not assign conversion probabilities from them.
+
+A first-time player should understand the contact window, cheer a split and know what to adjust for the next pitch. If waiting for the fielder feels slow, shorten empty travel before adding more buttons. The funny part of death is the league calmly following procedure.

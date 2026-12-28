@@ -1,0 +1,35 @@
+{
+  "worktree": {
+    "setup": "pwsh -NoProfile -File scripts/setup-worktree.ps1",
+    "teardown": "pwsh -NoProfile -File scripts/teardown-worktree.ps1",
+    "teardownTimeoutMs": 120000
+  },
+  "scripts": {
+    "dev": {
+      "command": "pwsh -NoProfile -Command \"npm run dev; exit $LASTEXITCODE\""
+    },
+    "build": {
+      "command": "pwsh -NoProfile -Command \"npm run build; exit $LASTEXITCODE\""
+    },
+    "test": {
+      "command": "pwsh -NoProfile -Command \"npm run test; exit $LASTEXITCODE\""
+    },
+    "balance": {
+      "command": "pwsh -NoProfile -Command \"npm run balance; exit $LASTEXITCODE\""
+    },
+    "e2e": {
+      "command": "pwsh -NoProfile -Command \"npm run e2e; exit $LASTEXITCODE\""
+    }
+  },
+  "metadataGeneration": {
+    "branchName": {
+      "instructions": "Use dbl/<role> for specialists."
+    },
+    "commitMessage": {
+      "instructions": "Describe gameplay impact and tests."
+    },
+    "pullRequest": {
+      "instructions": "List reproduction steps, seeds and verification gaps."
+    }
+  }
+}
