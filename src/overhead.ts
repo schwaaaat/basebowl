@@ -1,12 +1,16 @@
-import {BASES,center,type Frame} from './contracts'
+import {BASES,center,type Frame,type Inning} from './contracts'
 
 // Canvas mode for browsers where WebGL2 cannot start.
 export function overhead(canvas:HTMLCanvasElement){
   const g=canvas.getContext('2d')!
+  let inning:Inning|null=null
   function resize(){canvas.width=innerWidth;canvas.height=innerHeight}
   resize()
   window.addEventListener('resize',resize)
-  return {update(_f:Frame){},draw(f:Frame,_dt:number){
+  return {
+    setInning(next:Inning){inning=next},
+    update(_f:Frame){},
+    draw(f:Frame,_dt:number){
     const w=canvas.width,h=canvas.height
     const scale=Math.min(w/33,h/54)
     g.fillStyle='#0d6958';g.fillRect(0,0,w,h)
@@ -22,6 +26,11 @@ export function overhead(canvas:HTMLCanvasElement){
     for(const base of BASES){
       const c=center(base)
       disk(c.x,c.z,3,'#e7b47a')
+      const occ=inning?.bases[base-1]
+      if(occ!==undefined && occ!==null){
+        const dead=inning!.deaths.includes(occ)
+        disk(c.x*(1-2/Math.hypot(c.x,c.z)),c.z*(1-2/Math.hypot(c.x,c.z)),.65,dead?'#ff563b':'#89edb0')
+      }
     }
     for(const p of f.pins){
       const {x,z}=p.pos

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { BASES,center,CONTACT,type Frame } from './contracts'
+import { BASES,center,CONTACT,type Frame,type Inning } from './contracts'
 import { createPark } from './park'
 import { overhead } from './overhead'
 
@@ -31,6 +31,9 @@ export function createView(host:HTMLElement){
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   const offset=new T.Vector3()
   return {
+    setInning(inning:Inning){
+      park.setInning?.(inning)
+    },
     update(f:Frame){
       if(f.tick===0){travel=false;impact=-100;lastTick=-1;aftermath=0;returnTick=Infinity}
       if(f.events.some(e=>e.kind==='contact')){travel=true;impact=f.tick}
@@ -53,16 +56,31 @@ export function createView(host:HTMLElement){
           const da=center(a),db=center(n)
           return Math.hypot(b.x-da.x,b.z-da.z)<Math.hypot(b.x-db.x,b.z-db.z)?a:n
         }))
-        // Keep the rack in frame if a missed return rolls out into the field.
-        const distance=Math.hypot(b.x-rack.x,b.z-rack.z)
-        const finish=f.play || f.tick-returnTick>115
-        const weight=!f.base ? .26 : finish ? 1 : 1-Math.min(.26,(narrow?1.3:3.5)/Math.max(.1,distance))
-        target.set(T.MathUtils.lerp(b.x,rack.x,weight),.55,T.MathUtils.lerp(b.z,rack.z,weight))
-        if(!f.base && Math.hypot(b.x,b.z)>23)target.set(b.x,Math.max(1,b.y),b.z)
-        const gap=finish?1:Math.min(10,distance)
-        const zoom=f.base?(narrow?9:5.8)+gap*.52:10
-        offset.set(rack.x/24,-.83,-1).normalize().multiplyScalar(-zoom*1.32)
-        position.copy(target).add(offset)
+        if(f.play?.result==='homer'){
+          // Track the homer ball soaring over the fence into the bleachers.
+          target.set(b.x,Math.max(2.2,Math.min(11,b.y)),b.z)
+          offset.set(b.x/38,-.48,-1).normalize().multiplyScalar(-15.5)
+          position.copy(target).add(offset)
+        } else {
+          // Keep the rack in frame if a missed return rolls out into the field.
+          const distance=Math.hypot(b.x-rack.x,b.z-rack.z)
+          const finish=Boolean(f.play) || f.tick-returnTick>115
+          const windup=Boolean(f.windup) && !f.play
+          const nearFinish=!f.play && f.arrivalTick!==undefined && f.arrivalTick-f.tick<95
+          const weight=!f.base ? .26 : finish ? 1 : windup ? .72 : 1-Math.min(.26,(narrow?1.3:3.5)/Math.max(.1,distance))
+          target.set(T.MathUtils.lerp(b.x,rack.x,weight),.55,T.MathUtils.lerp(b.z,rack.z,weight))
+          // Subtle lead toward the base bag during the final moments of a spare race.
+          if(f.base && nearFinish){
+            const len=Math.hypot(rack.x,rack.z)||1
+            target.x-=rack.x/len*.55
+            target.z-=rack.z/len*.55
+          }
+          if(!f.base && Math.hypot(b.x,b.z)>23)target.set(b.x,Math.max(1,b.y),b.z)
+          const gap=finish?1:Math.min(10,distance)
+          const zoom=f.base?(narrow?9.2:6.1)+(windup?Math.min(7,distance)*.55:gap*.52):10
+          offset.set(rack.x/24,-.83,-1).normalize().multiplyScalar(-zoom*1.32)
+          position.copy(target).add(offset)
+        }
       }
       const k=lastTick<0 || (!travel && !f.play) ? 1 : 1-Math.exp(-Math.min(dt,.08)*8)
       focus.lerp(target,k)

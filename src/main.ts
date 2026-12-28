@@ -9,7 +9,8 @@ import { ruling } from './copy'
 
 const $ = <T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!
 const game=$('#game'), dialog=$<HTMLDialogElement>('dialog'), swing=$<HTMLButtonElement>('#swing')
-const sound=$('#sound'),audio=createAudio(), verdict=$('#verdict'), live=$('#live')
+const sound=$('#sound'),audio=createAudio() as ReturnType<typeof createAudio>&{sync?:(frame:Frame)=>void}
+const verdict=$('#verdict'), live=$('#live'), meterEl=$('#meter'), powerBar=$('#power i'), lastMark=$('#last')
 const decisions={decide,resolve}
 const names=['Home','First','Second','Third']
 const headlines:Record<Result,string>={
@@ -24,10 +25,20 @@ function volume(){
   sound.setAttribute('aria-pressed',String(muted))
   sound.setAttribute('aria-label',muted?'Enable sound':'Mute sound')
 }
+function toggleMute(){muted=!muted;audio.unlock();volume();save('mute',+muted)}
 volume()
-sound.onclick=()=>{muted=!muted;audio.unlock();volume();save('mute',+muted)}
+sound.onclick=toggleMute
 $('#help').onclick=()=>dialog.showModal()
 $('#resume').onclick=()=>dialog.close()
+if(!('closedBy' in HTMLDialogElement.prototype)){
+  let pressedOutside=false
+  const outside=(e:PointerEvent)=>{
+    const r=dialog.getBoundingClientRect()
+    return e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom
+  }
+  dialog.addEventListener('pointerdown',e=>{pressedOutside=outside(e)})
+  dialog.addEventListener('pointerup',e=>{if(pressedOutside&&outside(e))dialog.close()})
+}
 
 async function start(){
   await initEngine()
@@ -43,7 +54,7 @@ async function start(){
   let input:Swing={seed,holdTick:0,releaseTick:null}
   let mode:'ready'|'pitch'|'flight'|'result'='ready'
   let previous=performance.now(),remaining=0,freeze=0,returnTick=0
-  let contactTick=0,leaveAtThrow=0
+  let contactTick=0,leaveAtThrow=0,lastReleaseX:number|null=null,coastRemaining=0
   const leave=$('#leave')
   for(let row=0;row<4;row++)for(let col=0;col<=row;col++){
     const pin=document.createElement('i')
@@ -69,6 +80,7 @@ async function start(){
       dot.className=b===null?'':state.deaths.includes(b)?'dead':'occupied'
       dot.setAttribute('aria-label',names[i+1]+(b===null?' empty':' runner '+b))
     })
+    view.setInning?.(state)
   }
   function change(next:typeof mode,label:string,hint:string){
     mode=next
@@ -79,11 +91,17 @@ async function start(){
     $('#bail').hidden=next!=='pitch'
     verdict.hidden=next!=='result'
     live.hidden=true
+    if(next!=='pitch')meterEl.removeAttribute('data-zone')
+  }
+  function needleX(tick:number){
+    const t=tick+1-CONTACT
+    return Math.min(99,t<-27?2+10*tick/(CONTACT-27):50+t*38/27)
   }
   function finish(play:Play){
     const before=state
     state=apply(state,play)
     board()
+    if(input.releaseTick!==null)lastReleaseX=needleX(input.releaseTick-1)
     const delta=(input.releaseTick??CONTACT)-CONTACT
     const tag=play.base?' • '+names[play.base]:''
     const runs=state.runs-before.runs
@@ -110,6 +128,7 @@ async function start(){
     if(play.result==='death')advice='Inside pitch • Swing early or bail'
     if(play.result==='taken')advice=input.bailTick?'Bailed • Strike':'Release in a colored zone'
     $('#coaching').textContent=advice
+    coastRemaining=0
   }
   function begin(){
     if(dialog.open || mode==='flight')return false
@@ -121,7 +140,7 @@ async function start(){
     }
     audio.unlock()
     if(mode==='result'){
-      if(state.over){state=fresh();board()}
+      if(state.over){state=fresh();lastReleaseX=null;board()}
       sim.dispose()
       seed=replay?seed+1:nextPitch()
       game.dataset.seed=String(seed)
@@ -130,7 +149,9 @@ async function start(){
     input={seed,holdTick:0,releaseTick:null}
     change('pitch','Release to swing','Early to third · Center to second · Late to first')
     previous=performance.now();remaining=0;freeze=0;returnTick=0
-    contactTick=0;leaveAtThrow=0
+    contactTick=0;leaveAtThrow=0;coastRemaining=0
+    if(lastReleaseX!==null){lastMark.hidden=false;lastMark.style.left=lastReleaseX+'%'}
+    else lastMark.hidden=true
     view.update(sim.frame)
     meter(sim.frame)
     return true
@@ -169,6 +190,7 @@ async function start(){
   window.addEventListener('blur',()=>{pointer=null;bail()})
   window.onkeydown=e=>{
     if(dialog.open)return
+    if(e.code==='KeyM' && !e.repeat){toggleMute();return}
     if(e.code==='Escape'){bail();return}
     if(e.code!=='Space'||e.repeat)return
     e.preventDefault()
@@ -177,9 +199,12 @@ async function start(){
   window.onkeyup=e=>{if(e.code==='Space' && pointer===null)release()}
   function meter(f:Frame){
     const t=f.tick+1-CONTACT
-    const x=t<-27?2+10*f.tick/(CONTACT-27):50+t*38/27
-    $('#needle').style.left=Math.min(99,x)+'%'
-    if(f.inside && !input.bailTick && input.releaseTick===null){
+    $('#needle').style.left=needleX(f.tick)+'%'
+    powerBar.style.width=Math.round(Math.max(0,Math.min(1,f.lean))*100)+'%'
+    const zone=t>=-24&&t<=-12?'3':t>=-6&&t<=6?'2':t>=12&&t<=24?'1':''
+    if(zone)meterEl.dataset.zone=zone
+    else meterEl.removeAttribute('data-zone')
+    if(f.inside && f.tick>=44 && !input.bailTick && input.releaseTick===null){
       game.classList.add('danger')
       $('#swing span').textContent='Inside pitch!'
       $('#hint').textContent='Release early or bail • Swipe up / Esc'
@@ -195,6 +220,7 @@ async function start(){
         leaveAtThrow=f.pins.filter(p=>p.base===f.base && !p.down).length
       }
     }
+    audio.sync?.(f)
     view.update(f)
     if(f.play)finish(f.play)
   }
@@ -207,7 +233,7 @@ async function start(){
       const split=up.length===2 && Math.hypot(up[0].pos.x-up[1].pos.x,up[0].pos.z-up[1].pos.z)>1.5
       live.hidden=false
       $('#call').textContent=split?up.map(p=>p.id).join('–')+' split':names[f.base]+' • '+up.length+' left'
-      $('#detail').textContent=returnTick?'Spare attempt':'Runner advancing'
+      $('#detail').textContent=returnTick?'Spare attempt':f.windup?'Fielder lining up':'Runner advancing'
       const fraction=(f.tick-contactTick)/Math.max(1,(f.arrivalTick??f.tick+1)-contactTick)
       $('#race i').style.width=Math.min(100,100*fraction)+'%'
     }
@@ -236,8 +262,22 @@ async function start(){
           advance()
         }
         feedback(sim.frame)
+      }else if(mode==='result' && rest<2.4 && sim.coast){
+        coastRemaining+=dt
+        const stepCost=1/HZ
+        let steps=0
+        while(coastRemaining>=stepCost && steps<6){
+          coastRemaining-=stepCost
+          sim.coast()
+          steps++
+        }
+        if(steps){
+          view.update(sim.frame)
+          audio.sync?.(sim.frame)
+        }
       }
-      if(rest<.65)view.draw(sim.frame,dt)
+      const restLimit=mode==='result'?2.4:.65
+      if(rest<restLimit)view.draw(sim.frame,dt)
       if(mode==='result'||mode==='ready')rest+=dt
     }
     requestAnimationFrame(render)
