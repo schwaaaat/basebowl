@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {BASES,center,rack,type Base,type Pickup,type Vec} from '../src/contracts'
-import {THROW_SPEED,WINDUPS,decide,plan} from '../src/defense'
+import {THROW_SPEED,WINDUPS,bridges,decide,estimate,plan} from '../src/defense'
 import {benchThrow} from '../src/balance'
 import {initEngine,replay} from '../src/engine'
 import {resolve} from '../src/rules'
@@ -88,4 +88,24 @@ test('the fielder makes a partial triple a gamble in the live engine',()=>{
     if(play.result==='out'||play.result==='safe') races++
   }
   assert.ok(races>=40 && outs/races>=.3 && outs/races<=.75,`${outs} of ${races} returns`)
+})
+test('planning a nine-pin leave is far inside one frame',()=>{
+  let worst=0
+  for(let out=1;out<=10;out++) for(const [degrees,distance] of [[0,1.6],[70,3],[180,9]]){
+    const s=at(2,around(2,degrees,distance),[1,2,3,4,5,6,7,8,9,10].filter(id=>id!==out))
+    // Best of three, so a busy test machine is not mistaken for a slow planner.
+    worst=Math.max(worst,Math.min(...[0,1,2].map(()=>{const t=performance.now();plan(s);return performance.now()-t})))
+  }
+  assert.ok(worst<5,`${worst.toFixed(2)} ms`)
+})
+test('bridge lines reach both pins of a split, and the planner takes one or better',()=>{
+  // The first four need one pin carried into the other. The 7-10 from the side is the straight case.
+  for(const [ids,degrees] of [[[6,10],0],[[2,7],150],[[5,7],120],[[4,10],60],[[7,10],90]] as const) for(const distance of [5,9]){
+    const s=at(2,around(2,degrees,distance),[...ids]), up=s.standing
+    const covers=(angle:number)=>estimate(s.ball,{x:Math.sin(angle),z:Math.cos(angle)},up).length===2
+    const lines=bridges(s.ball,up)
+    assert.ok(lines.some(covers),`${ids} at ${degrees}, ${distance} m`)
+    assert.equal(plan(s).expected,2,`${ids} at ${degrees}, ${distance} m`)
+  }
+  assert.deepEqual(bridges({x:0,z:0},leave(2,5)),[])
 })

@@ -62,3 +62,50 @@ export function resolve(r:Race):Play{
   const beaten=r.clearTick!==undefined&&r.clearTick<r.arrivalTick
   return {result:beaten?'out':'safe',base:r.base,down:r.down,tick:r.tick}
 }
+
+export type Obituary = { batter: number, forcedRuns: number }
+export type BoxScore = {
+  pitches: number, hits: number, clears: number, homers: number,
+  /** Partial hits where the runner beat the spare, and where the spare was made. */
+  sparesSurvived: number, sparesLost: number,
+  strikeouts: number, fairMisses: number,
+  /** Every foul, including one that completes a strikeout. */
+  fouls: number, bails: number,
+  /** Sum of Play.down, so it includes pins the fielder's return knocked over. */
+  pinsFelled: number,
+  /** Batters reaching safely in a row. See recordPlay for what ends it. */
+  currentStreak: number, bestStreak: number,
+  obituaries: Obituary[]
+}
+export function freshBox(): BoxScore {
+  return {pitches:0,hits:0,clears:0,homers:0,sparesSurvived:0,sparesLost:0,strikeouts:0,fairMisses:0,fouls:0,bails:0,
+    pinsFelled:0,currentStreak:0,bestStreak:0,obituaries:[]}
+}
+/** Pure. Pass the inning on both sides of `apply` for the same play, once per play.
+ *
+ * Streak: safe, clear and homer add one. Any out resets it, including a third strike.
+ * A strike that is not an out, and a death, leave it alone: neither is a hit and neither is an out.
+ *
+ * `apply` ignores plays after the inning is over, so this does too. */
+export function recordPlay(box: BoxScore, before: Inning, play: Play, after: Inning, bailed = false): BoxScore {
+  const next={...box,obituaries:[...box.obituaries]}
+  if(before.over) return next
+  const out=after.outs>before.outs
+  next.pitches++
+  next.pinsFelled+=play.down
+  switch(play.result){
+    case 'safe': next.hits++; next.sparesSurvived++; break
+    case 'clear': next.hits++; next.clears++; break
+    case 'homer': next.hits++; next.homers++; break
+    case 'out': next.sparesLost++; break
+    case 'miss': next.fairMisses++; break
+    case 'death': next.obituaries.push({batter:before.batter,forcedRuns:after.runs-before.runs}); break
+    case 'foul': next.fouls++; if(out) next.strikeouts++; break
+    case 'taken': if(bailed) next.bails++; if(out) next.strikeouts++; break
+    case 'whiff': if(out) next.strikeouts++; break
+  }
+  if(out) next.currentStreak=0
+  else if(next.hits>box.hits) next.currentStreak++
+  next.bestStreak=Math.max(next.bestStreak,next.currentStreak)
+  return next
+}
