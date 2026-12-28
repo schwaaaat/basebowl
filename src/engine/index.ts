@@ -12,6 +12,10 @@ export async function initEngine(){
 
 export const WINDOW = 24
 export const SIDE = 18
+export const DIVE_MIN = 6
+export const DIVE_MAX = 54
+export const DIVE_GAIN = 20
+export const DIVE_PENALTY = 14
 export function batAngle(tick:number){
   return (tick-CONTACT)*Math.PI/(4*SIDE)
 }
@@ -75,6 +79,7 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
   let swung = false, bailed = false, returned = false
   let command:Throw|undefined
   let coastTicks = 0
+  let diveOrigin:Vec|undefined
 
   function emit(kind:GameEvent['kind'],data:Partial<GameEvent>={}){
     frame.events.push({kind,tick:frame.tick,...data})
@@ -154,9 +159,13 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
     if(distance(frame.fielder,p)>.72 || p.y>1.1) return
     ball.setEnabled(false)
     frame.ballVel = {...zero}
-    command = decisions.decide({base,arrivalTick,seed,tick:frame.tick,ball:{...p},
-      standing:frame.pins.filter(pin=>pin.base===base && !pin.down)
-        .map(pin=>({...pin,pos:{...pin.pos},rot:{...pin.rot}}))})
+    const standing:Pin[] = [], fallen:Pin[] = []
+    frame.pins.forEach((pin,i)=>{
+      if(pin.base!==base) return
+      const group = pin.down ? fallen : standing
+      group.push({...pin,pos:{...pin.pos},rot:{...pin.rot},vel:{...bodies[i].linvel()}})
+    })
+    command = decisions.decide({base,arrivalTick,seed,tick:frame.tick,ball:{...p},standing,fallen})
     const {velocity:v,releaseTick} = command
     const rackCenter = center(base)
     const speed = Math.hypot(v.x,v.z)
@@ -175,18 +184,39 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
     emit('bounds',{base})
   }
 
+  function updateDive(base:Base,arrival:number,diveTick?:number){
+    const {tick} = frame
+    if(!diveOrigin && diveTick!=null && diveTick<=tick){
+      const remaining = arrival-tick
+      const early = remaining>DIVE_MAX
+      const deltaTicks = early ? DIVE_PENALTY : remaining<DIVE_MIN ? tick-arrival : -DIVE_GAIN
+      diveOrigin = {...frame.runner}
+      frame.dive = {tick,quality:early?'early':'perfect',deltaTicks}
+      arrival = Math.max(tick,arrival+deltaTicks)
+      frame.arrivalTick = arrival
+      emit('dive',{base,quality:early?0:1})
+    }
+    if(diveOrigin && frame.dive){
+      const goal = center(base)
+      const start = frame.dive.tick
+      frame.runner = tick>=arrival ? goal :
+        advance(diveOrigin,goal,distance(diveOrigin,goal)*(tick-start)/(arrival-start))
+    }
+    return arrival
+  }
+
   function step(input:Swing){
     frame.events = []
     if(frame.play) return frame
     frame.tick++
     if(!hit) return pitch(input)
     integrate()
-    const {tick,base,arrivalTick,ball:p} = frame
+    const {tick,base,ball:p} = frame
     const travel = (tick-hit)*runnerSpeed/HZ
     const leg = Math.min((base??3)-1,Math.floor(travel/path))
     frame.runner = advance(leg ? center(leg as Base) : home,center((leg+1) as Base),travel-leg*path)
     const range = distance(home,p)
-    if(!base || !arrivalTick){
+    if(!base || !frame.arrivalTick){
       // Give the fielder a short read on the direction. The ball remains live
       // until the first rack has been contacted, even on a slow roller.
       if(tick-hit>=48) frame.fielder = advance(frame.fielder,p,10/HZ)
@@ -200,6 +230,7 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
       }
       return frame
     }
+    const arrivalTick = updateDive(base,frame.arrivalTick,input.diveTick)
     if(tick===arrivalTick) emit('arrival',{base})
     if(down===10 && !returned) return result('clear')
     if(down===10 || tick>=arrivalTick){

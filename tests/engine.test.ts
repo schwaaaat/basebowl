@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { center, FENCE, HZ, type Decisions, type GameEvent, type Swing } from '../src/contracts'
 import { decide } from '../src/defense'
 import { resolve } from '../src/rules'
-import { createSimulation, initEngine, replay } from '../src/engine'
+import { createSimulation, DIVE_GAIN, DIVE_MAX, DIVE_MIN, DIVE_PENALTY, initEngine, replay } from '../src/engine'
 
 await initEngine()
 const decisions:Decisions = {
@@ -176,18 +176,125 @@ test('live inputs grouped by render rate match advance replay including the retu
   assert.equal(expected.events.find(e=>e.kind==='return')?.tick,pickup.tick+24)
   assert.equal(expected.play.result,'out')
   assert.equal(expected.events.filter(e=>e.kind==='out').length,1)
+  checkRenderRates(input,decisions,expected)
+})
+
+function checkRenderRates(input:Swing,d:Decisions,expected:ReturnType<typeof replay>){
   for(const fps of [30,60,144]){
-    const sim = createSimulation(1,decisions)
+    const sim = createSimulation(input.seed,d)
     const events:GameEvent[] = []
     try {
       for(let render=1; !sim.frame.play && render<=fps*12; render++){
         while(!sim.frame.play && sim.frame.tick<Math.floor(render*HZ/fps)){
-          events.push(...sim.step(sim.frame.tick+1<181?swing(null):input).events)
+          const next = sim.frame.tick+1
+          events.push(...sim.step({...input,
+            releaseTick:next<(input.releaseTick??Infinity)?null:input.releaseTick,
+            diveTick:next===input.diveTick?next:undefined,
+          }).events)
         }
       }
       assert.deepEqual({play:sim.frame.play,events},expected)
     } finally { sim.dispose() }
   }
+}
+
+test('no dive preserves the close first-base race from 78d7cd3',()=>{
+  const input = swing(198,8)
+  const baseline = replay(input,{decide,resolve})
+  assert.deepEqual(baseline.play,{result:'out',base:1,down:10,tick:594})
+  assert.deepEqual(baseline.events.map(e=>[e.kind,e.tick]),[
+    ['pitch',1],['swing',198],['contact',198],['rack',277],
+    ['pin',329],['pin',333],['pin',335],['pin',338],['pin',352],['pin',360],
+    ['pin',405],['pin',407],['pickup',483],['return',503],['pin',568],['pin',594],['out',594],
+  ])
+  assert.deepEqual(replay({...input,diveTick:606},{decide,resolve}),baseline)
+})
+
+test('perfect dive beats the last pin and replays at 30, 60 and 144 fps',()=>{
+  const input = {...swing(198,8),diveTick:606-DIVE_MAX}
+  const sim = live(input)
+  try {
+    const f = sim.until('dive')
+    assert.deepEqual(f.dive,{tick:552,quality:'perfect',deltaTicks:-DIVE_GAIN})
+    assert.deepEqual(f.events,[{kind:'dive',tick:552,base:1,quality:1}])
+    assert.equal(f.arrivalTick,606-DIVE_GAIN)
+    const start = f.runner
+    const goal = center(1)
+    for(let tick=553;tick<=586;tick++){
+      sim.step(input)
+      const fraction = (tick-552)/34
+      assert.ok(Math.abs(f.runner.x-start.x-(goal.x-start.x)*fraction)<1e-9)
+      assert.ok(Math.abs(f.runner.z-start.z-(goal.z-start.z)*fraction)<1e-9)
+    }
+    assert.deepEqual(f.runner,goal)
+    assert.deepEqual(f.play,{result:'safe',base:1,down:9,tick:586})
+  } finally { sim.dispose() }
+  const expected = replay(input,{decide,resolve})
+  assert.equal(expected.events.filter(e=>e.kind==='dive').length,1)
+  checkRenderRates(input,{decide,resolve},expected)
+})
+
+test('one tick early slows the runner without reversing and costs a close single',()=>{
+  const input = swing(197,13)
+  assert.deepEqual(replay(input,{decide,resolve}).play,{result:'safe',base:1,down:8,tick:605})
+  const early = {...input,diveTick:605-DIVE_MAX-1}
+  const sim = live(early)
+  try {
+    const f = sim.until('return')
+    for(let tick=f.tick+1;tick<=612;tick++){
+      const prev = f.runner
+      sim.step(early)
+      assert.ok(f.runner.x>prev.x && f.runner.z<prev.z)
+      if(tick===550){
+        assert.deepEqual(f.events,[{kind:'dive',tick,base:1,quality:0}])
+        assert.deepEqual(f.dive,{tick,quality:'early',deltaTicks:DIVE_PENALTY})
+        assert.equal(f.arrivalTick,605+DIVE_PENALTY)
+      }
+    }
+    assert.deepEqual(f.play,{result:'out',base:1,down:10,tick:612})
+  } finally { sim.dispose() }
+})
+
+test('last-moment dive lands on the same tick, including the minimum lead',()=>{
+  for(const lead of [DIVE_MIN,DIVE_MIN-1,0]){
+    const tick = 605-lead
+    const sim = live({...swing(197,13),diveTick:tick})
+    try {
+      const f = sim.until('dive')
+      assert.equal(f.arrivalTick,tick)
+      assert.deepEqual(f.runner,center(1))
+      assert.equal(f.dive?.deltaTicks,lead===DIVE_MIN?-DIVE_GAIN:tick-605)
+      assert.deepEqual(f.events.map(e=>e.kind),['dive','arrival','safe'])
+    } finally { sim.dispose() }
+  }
+})
+
+test('pickup snapshots include moving standing and fallen pins isolated from the live rack',()=>{
+  let checked = false
+  const sim = createSimulation(13,{resolve,decide(p){
+    const command = decide(p)
+    assert.ok(p.fallen?.length)
+    const pins = [...p.standing,...p.fallen]
+    assert.equal(new Set(pins.map(pin=>pin.id)).size,10)
+    for(const group of [p.standing,p.fallen]){
+      assert.ok(group.some(pin=>Math.hypot(pin.vel!.x,pin.vel!.y,pin.vel!.z)>.01))
+      for(const pin of group){
+        assert.equal(pin.base,p.base)
+        assert.equal(pin.down,group===p.fallen)
+        assert.ok(pin.vel && [pin.vel.x,pin.vel.y,pin.vel.z].every(Number.isFinite))
+        const livePin = sim.frame.pins.find(q=>q.base===p.base && q.id===pin.id)!
+        assert.notEqual(pin.pos,livePin.pos)
+        assert.notEqual(pin.rot,livePin.rot)
+        assert.equal(livePin.vel,undefined)
+      }
+    }
+    checked = true
+    return command
+  }})
+  try {
+    while(!checked && sim.frame.tick<605) sim.step(swing(197,13))
+    assert.ok(checked)
+  } finally { sim.dispose() }
 })
 
 test('fence ruling depends on height at crossing',()=>{
