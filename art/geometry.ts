@@ -228,6 +228,12 @@ export function createHumanoidRig(
   const rightLeg = new T.Mesh(legGeo, pantsMat)
   rightLeg.position.set(0.16, 0.84, 0)
   body.add(leftLeg, rightLeg)
+  const shoeGeo = reg.geo(new T.BoxGeometry(.245,.14,.36))
+  for(const leg of [leftLeg,rightLeg]){
+    const shoe = new T.Mesh(shoeGeo,capMat)
+    shoe.position.set(0,-.76,.045)
+    leg.add(shoe)
+  }
 
   // Torso with bold chest band
   const torso = new T.Mesh(reg.geo(new T.BoxGeometry(0.64, 0.76, 0.36)), jerseyMat)
@@ -249,12 +255,21 @@ export function createHumanoidRig(
   rightArm.position.set(0.41, 1.5, 0)
   rightArm.add(new T.Mesh(armGeo, jerseyMat))
   body.add(leftArm, rightArm)
+  const mittGeo=reg.geo(new T.SphereGeometry(.118,8,6))
+  for(const arm of [leftArm,rightArm]){
+    const mitt=new T.Mesh(mittGeo,accentMat)
+    mitt.position.y=-.58
+    arm.add(mitt)
+  }
 
   // Head + peaked stadium cap/helmet
   const head = new T.Group()
   head.position.set(0, 1.78, 0)
   const skull = new T.Mesh(reg.geo(new T.SphereGeometry(0.22, low ? 8 : 12, low ? 6 : 10)), skinMat)
   head.add(skull)
+  const shades=new T.Mesh(reg.geo(new T.BoxGeometry(.31,.067,.08)),capMat)
+  shades.position.set(0,-.045,.18)
+  head.add(shades)
   const cap = new T.Mesh(
     reg.geo(new T.SphereGeometry(0.24, low ? 8 : 12, low ? 6 : 8, 0, Math.PI * 2, 0, Math.PI * 0.56)),
     capMat,

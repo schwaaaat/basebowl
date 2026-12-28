@@ -1,6 +1,6 @@
 import './style.css'
 import { CONTACT,HZ,type Frame,type Play,type Swing,type Result } from './contracts'
-import { createSimulation,initEngine } from './engine'
+import { createSimulation,initEngine,SIDE } from './engine'
 import { decide } from './defense'
 import { apply,fresh,resolve } from './rules'
 import { createView } from './view'
@@ -36,6 +36,7 @@ async function start(){
   let input:Swing={seed,holdTick:0,releaseTick:null}
   let mode:'ready'|'pitch'|'flight'|'result'='ready'
   let previous=performance.now(),remaining=0,freeze=0,returnTick=0,rackTick=0
+  let contactTick=0,leaveAtThrow=0
   const leave=$('#leave')
   for(let row=0;row<4;row++)for(let col=0;col<=row;col++){
     const pin=document.createElement('i')
@@ -80,12 +81,15 @@ async function start(){
     const title=state.outs>before.outs && before.strikes===2 && ['whiff','taken','foul'].includes(play.result)
       ? 'Strikeout' : headlines[play.result]
     change('result',state.over?'New inning':'Next pitch',state.over?'Hold to start again':'Hold to pitch · Release to swing')
+    game.dataset.tone=state.outs>before.outs?'out':['safe','clear','homer'].includes(play.result)?'win':'neutral'
     $('#headline').textContent=state.over?'Inning over • '+state.runs+' runs':title+(runs?' +'+runs:'')
     $('#ruling').textContent=(state.over?title+' — ':'')+ruling(play,seed)
     const timing=delta<-9?'Early':delta>9?'Late':'On time'
     let advice=timing+tag+' • '+play.down+' pins down'
+    if(returnTick)advice=timing+tag+' • '+leaveAtThrow+' left at throw'
+    if(play.result==='homer')advice='Fence cleared • '+runs+' scored'
     if(play.result==='whiff'||play.result==='foul'||play.result==='miss'){
-      const error=delta-Math.max(-1,Math.min(1,Math.round(delta/18)))*18
+      const error=delta-Math.max(-1,Math.min(1,Math.round(delta/SIDE)))*SIDE
       advice=error<0?'Too early • Hold a little longer':'Too late • Release sooner'
     }
     if(play.result==='death')advice='Inside pitch • Swing early or bail'
@@ -95,7 +99,7 @@ async function start(){
   function begin(){
     if(dialog.open || mode==='flight')return false
     if(mode==='pitch'){
-      if(input.holdTick!==Infinity)return false
+      if(input.holdTick!==Infinity||input.bailTick!==undefined)return false
       input.holdTick=sim.frame.tick
       $('#swing span').textContent='Release to swing'
       return true
@@ -109,6 +113,7 @@ async function start(){
     input={seed,holdTick:0,releaseTick:null}
     change('pitch','Release to swing','Early to third · Center to second · Late to first')
     previous=performance.now();remaining=0;freeze=0;returnTick=0;rackTick=0
+    contactTick=0;leaveAtThrow=0
     view.update(sim.frame)
     meter(sim.frame)
     return true
@@ -167,11 +172,17 @@ async function start(){
     const f=sim.step(input)
     for(const e of f.events){
       audio.event(e)
-      if(e.kind==='contact'){change('flight','','');freeze=.055}
+      if(e.kind==='contact'){change('flight','','');freeze=.055;contactTick=e.tick}
       if(e.kind==='rack')rackTick=e.tick
-      if(e.kind==='return')returnTick=e.tick
+      if(e.kind==='return'){
+        returnTick=e.tick
+        leaveAtThrow=f.pins.filter(p=>p.base===f.base && !p.down).length
+      }
     }
     view.update(f)
+    if(f.play)finish(f.play)
+  }
+  function feedback(f:Frame){
     if(mode==='pitch' && input.releaseTick===null)meter(f)
     if(mode==='flight' && f.base){
       const up=f.pins.filter(p=>p.base===f.base && !p.down)
@@ -184,7 +195,12 @@ async function start(){
       const fraction=(f.tick-rackTick)/Math.max(1,(f.arrivalTick??f.tick+1)-rackTick)
       $('#race i').style.width=Math.min(100,100*fraction)+'%'
     }
-    if(f.play)finish(f.play)
+  }
+  function playbackRate(t:number){
+    if(mode==='pitch')return t<130?1.45:.42
+    if(t-contactTick<13)return .7
+    if(returnTick)return t-returnTick>165?4:1.1
+    return 1.65
   }
   let rest=0
   function render(now:number){
@@ -196,13 +212,14 @@ async function start(){
         remaining+=dt
         while(!sim.frame.play){
           const t=sim.frame.tick
-          const speed=mode==='pitch'?(t<130?1.45:.42):returnTick?(t-returnTick>165?4:1.1):1.65
+          const speed=playbackRate(t)
           const cost=1/(HZ*speed)+freeze
           if(remaining<cost)break
           remaining-=cost
           freeze=0
           advance()
         }
+        feedback(sim.frame)
       }
       if(rest<.65)view.draw(sim.frame,dt)
       if(mode==='result'||mode==='ready')rest+=dt

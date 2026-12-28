@@ -128,3 +128,17 @@ dialog b,h2{color:var(--sun)}
 @media(max-width:1060px){#swing kbd{display:none}}
 #call{white-space:nowrap;font-size:25px}
 #live{min-width:258px}
+#game[data-mode=pitch] #swing kbd{display:none}
+#bail{display:flex;align-items:center}
+#game[data-mode=result] #hint{display:none}
+#game[data-mode=result] #console{padding-block:10px}
+#game[data-mode=result] #headline{color:var(--paper)}
+#game[data-tone=win] #headline{color:var(--green)}
+#game[data-tone=out] #headline{color:#ff947f}
+@media (min-width:900px){
+ #live{left:var(--edge);top:150px;transform:none}
+}
+@media (prefers-reduced-motion:no-preference){
+ #verdict:not([hidden]){animation:announce .18s ease-out}
+ @keyframes announce{from{transform:translateY(9px) scale(.94);opacity:.4}}
+}

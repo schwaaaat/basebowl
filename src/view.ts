@@ -39,8 +39,12 @@ export function createView(host:HTMLElement){
     draw(f:Frame,dt:number){
       const narrow=camera.aspect<.85
       // Frame the runner and the return until the rack fills the screen.
-      target.set(0,.5,narrow?-8:-5.6)
+      target.set(0,.5,narrow?-8:-5.15)
       position.set(0,narrow?11:8.4,narrow?12:9)
+      if(f.play?.result==='death'){
+        position.set(-1,3,3.6)
+        target.set(-.72,0,1.34)
+      }
       if(travel && f.tick>=CONTACT-30){
         const b=f.ball
         const rack=f.base?center(f.base):center(BASES.reduce((a,n)=>{
@@ -55,7 +59,7 @@ export function createView(host:HTMLElement){
         offset.set(rack.x/24,-.83,-1).normalize().multiplyScalar(-zoom*1.32)
         position.copy(target).add(offset)
       }
-      const k=lastTick<0 || !travel ? 1 : 1-Math.exp(-Math.min(dt,.08)*8)
+      const k=lastTick<0 || (!travel && !f.play) ? 1 : 1-Math.exp(-Math.min(dt,.08)*8)
       focus.lerp(target,k)
       camera.position.lerp(position,k)
       camera.lookAt(focus)

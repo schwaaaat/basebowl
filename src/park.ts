@@ -948,12 +948,16 @@ export function createPark(low: boolean): Park {
     }
 
     // --- 5. Batter, Bat Swing & Deadpan Fallen Cap ---
-    const showRunner = runnerDistFromHome > 0.35 || (hasContact && runnerDistFromHome > 0.12)
+    const showRunner = runnerDistFromHome > 0.35 && swingAge >= 0.105
 
     batter.root.visible = !showRunner && !isDead
     if (batter.root.visible) {
       // Lean physically shifts the batter out over home plate & cocks the bat back
-      batter.root.position.set(-1.28 + lean * 0.54, 0, 0.24 - lean * 0.08)
+      const stride = lean * clamp((frame.tick - CONTACT) / 20,-1,1)
+      batter.root.position.set(-1.28 + lean * 0.54, 0, 0.16 + stride * .48)
+      batter.leftLeg.position.x = -.27
+      batter.rightLeg.position.x = .27
+      batter.head.rotation.y = 1.08
       batter.body.rotation.x = lean * 0.26
       batter.body.position.y = -lean * 0.08
 
@@ -961,6 +965,7 @@ export function createPark(low: boolean): Park {
         const u = clamp(swingAge / 0.14, 0, 1)
         const ease = 1 - Math.pow(1 - u, 3)
         batPivot.rotation.y = -1.25 - lean * 0.55 + ease * 3.15
+        batMesh.rotation.z = -Math.PI * (.42 + .22 * Math.sin(Math.PI * ease))
         batter.body.rotation.y = -0.3 + ease * 1.15
         batter.rightArm.rotation.x = -0.9 - ease * 0.4
         batter.leftArm.rotation.x = -0.9 - ease * 0.25
@@ -968,6 +973,7 @@ export function createPark(low: boolean): Park {
         smearMesh.rotation.z = -0.4 + ease * 1.4
       } else {
         const cock = -0.85 - lean * 0.75
+        batMesh.rotation.z = -Math.PI * .42
         batPivot.rotation.y = cock
         batter.body.rotation.y = -lean * 0.32
         batter.rightArm.rotation.x = -0.65 - lean * 0.35
