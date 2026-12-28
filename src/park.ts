@@ -63,10 +63,10 @@ export function createPark(low: boolean): Park {
   const textures = createParkTextures(reg, low)
 
   // --- Lighting Rig (Bright Broadcast Ballpark) ---
-  const hemi = new T.HemisphereLight(0xd6eeff, 0x3b6d47, 0.92)
+  const hemi = new T.HemisphereLight(0xe4f6ff, 0xb3ba96, 1.65)
   scene.add(hemi)
 
-  const sun = new T.DirectionalLight(0xfff5dc, 1.55)
+  const sun = new T.DirectionalLight(0xfff5dc, 2.12)
   sun.position.set(24, 38, 22)
   if (!low) {
     sun.castShadow = true
@@ -1011,6 +1011,7 @@ export function createPark(low: boolean): Park {
     const fdz = frame.fielder.z - prevFielderZ
     const fSpeed = Math.hypot(fdx, fdz)
     fielder.root.position.set(frame.fielder.x, frame.fielder.y, frame.fielder.z)
+    fielder.root.visible = frame.tick > 42
     if (fSpeed > 0.004) {
       fielderYaw = lerpAngle(fielderYaw, Math.atan2(fdx, fdz), 0.3)
       fielderStride += fSpeed * 2.4

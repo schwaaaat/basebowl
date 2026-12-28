@@ -445,7 +445,8 @@ function createSkyDomeTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
 export function createParkTextures(reg: ArtRegistry, low: boolean): ParkTextures {
   const shadow = createContactShadowTexture(reg, low ? 32 : 64)
   if (low) {
-    return { shadow }
+    return { shadow, maple:createMapleLaneTexture(reg), wall:createWallTexture(reg),
+      scoreboard:createScoreboardTexture(reg), turf:createTurfTexture(reg) }
   }
   return {
     shadow,

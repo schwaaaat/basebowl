@@ -110,3 +110,21 @@ dialog b,h2{color:var(--sun)}
  #bail{bottom:12px}
 }
 @media(max-width:650px) and (max-height:550px){.brand{visibility:hidden}#board{left:0;transform:scale(.78);transform-origin:top left}#bail{bottom:120px}}
+@media(min-aspect-ratio: 1/1) and (min-width:560px){
+ #panel{width:min(740px,92vw)}
+ #console{display:grid;grid-template-columns:3fr 2fr;gap:0 20px;align-items:center}
+ #meter{margin:0}
+ #swing{font-size:clamp(20px,2.1vw,29px);min-height:48px}
+ #hint{grid-column:1/-1}
+ #verdict{width:min(460px,100%);margin:0 auto 10px}
+ #bail{bottom:135px}
+}
+@media(min-width:560px) and (max-height:550px){
+ #console{gap:10px}
+ #swing{min-height:39px}
+ #bail{bottom:85px}
+ #live{padding:10px 12px 10px 70px}
+}
+@media(max-width:1060px){#swing kbd{display:none}}
+#call{white-space:nowrap;font-size:25px}
+#live{min-width:258px}

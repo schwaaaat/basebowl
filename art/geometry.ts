@@ -590,7 +590,7 @@ export function buildStadium(
     const outX = side * Math.SQRT1_2
     const outZ = Math.SQRT1_2
     const yaw = side === 1 ? -Math.PI / 4 : Math.PI / 4
-    const gOffset = 1.55
+    const gOffset = 2.95
     const gx = dirX * gMid + outX * gOffset
     const gz = dirZ * gMid + outZ * gOffset
 
@@ -729,14 +729,16 @@ export function buildStadium(
   sideRoofInst.instanceMatrix.needsUpdate = true
   scene.add(sideStandInst, sideRoofInst)
 
-  // Instanced stadium crowd dots in full mode (1 draw call)
-  if (!low) {
-    const crowdCount = 220
+  // Two rows per tier, alternating seats. Two draws even on a full house.
+  {
+    const crowdCount = tierCount * 240
     const crowd = new T.InstancedMesh(
-      reg.geo(new T.BoxGeometry(0.45, 0.65, 0.45)),
-      reg.mat(new T.MeshLambertMaterial({ color: 0xffffff })),
+      reg.geo(new T.BoxGeometry(0.49, 0.7, 0.45)),
+      reg.mat(new T.MeshBasicMaterial()),
       crowdCount,
     )
+    const heads = new T.InstancedMesh(reg.geo(new T.SphereGeometry(.22,6,4)),
+      reg.mat(new T.MeshLambertMaterial()),crowdCount)
     const col = new T.Color()
     const palette = [0xd64545, 0xf2c84b, 0x3b82c4, 0xe8edf2, 0x2c6e49, 0xe07a3d, 0x263547]
     let s = 9001
@@ -745,20 +747,24 @@ export function buildStadium(
       return (s - 1) / 2147483646
     }
     for (let i = 0; i < crowdCount; i++) {
-      const tier = i % 4
-      const radius = 40.4 + tier * 2.5 + (nextR() - 0.5) * 0.7
-      const theta = Math.PI + (nextR() - 0.5) * Math.PI * 0.56
-      dummy.position.set(Math.sin(theta) * radius, 2.25 + tier * 1.25, Math.cos(theta) * radius)
+      const tier = Math.floor(i/240), row = i%2
+      const radius = 39.8 + tier * 2.5 + row
+      const theta = Math.PI + ((i%240)/240 - .5) * Math.PI * 0.56
+      dummy.position.set(Math.sin(theta)*radius,2.16+tier*1.25+row*.36+nextR()*.18,Math.cos(theta)*radius)
       dummy.rotation.set(0, theta + Math.PI, 0)
       dummy.scale.set(1, 1, 1)
       dummy.updateMatrix()
       crowd.setMatrixAt(i, dummy.matrix)
       col.setHex(palette[Math.floor(nextR() * palette.length)])
       crowd.setColorAt(i, col)
+      dummy.position.y+=.49
+      dummy.updateMatrix()
+      heads.setMatrixAt(i,dummy.matrix)
+      heads.setColorAt(i,col.setHex([0xffc588,0x9d573e,0xdb865b,0xffd7b8][i%4]))
     }
     crowd.instanceMatrix.needsUpdate = true
     if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true
-    scene.add(crowd)
+    scene.add(crowd,heads)
   }
 
   // 12. Iconic Centerfield Broadcast Scoreboard (z = -42.4, framed cleanly inside pitch & follow cameras)
