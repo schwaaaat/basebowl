@@ -1,15 +1,26 @@
-import type {GameEvent} from './contracts'
+import type {Frame, GameEvent, Vec} from './contracts'
 
 const MAX_VOICES = 24
 const PIN_GAP = 0.014
 const STADIUM = 0.045
+const AIRBORNE = 0.65
+const INSIDE_TICK = 48
+const HZ = 120
 
 type Bus = {
   ctx: AudioContext
   master: GainNode
   sfx: GainNode
   crowd: GainNode
+  roll: GainNode
   noise: AudioBuffer
+  compressor: DynamicsCompressorNode
+  slap: DelayNode
+  slapWet: GainNode
+  rollFilter: BiquadFilterNode
+  rollWood: OscillatorNode
+  rollBody: OscillatorNode
+  rollSrc: AudioBufferSourceNode
 }
 
 export function createAudio() {
@@ -20,19 +31,67 @@ export function createAudio() {
   let lastPinTick = -1
   let pinSlot = 0
   let crowdSrc: AudioBufferSourceNode | null = null
+  let pitching = false
+  let returning = false
+  let contacted = false
+  let insideWarned = false
+  let lastTick = -1
+  let lastBall: Vec | null = null
+  let deathTimer = 0
+  const timers = new Set<number>()
+
+  function later(fn: () => void, ms: number) {
+    const id = window.setTimeout(() => {
+      timers.delete(id)
+      fn()
+    }, ms)
+    timers.add(id)
+    return id
+  }
+
+  function clearTimers() {
+    for (const id of timers) window.clearTimeout(id)
+    timers.clear()
+    deathTimer = 0
+  }
 
   function applyMaster() {
     if (!bus) return
     const t = bus.ctx.currentTime
     bus.master.gain.cancelScheduledValues(t)
-    bus.master.gain.setTargetAtTime(muted ? 0 : 1, t, 0.012)
+    if (muted) bus.master.gain.setValueAtTime(0, t)
+    else bus.master.gain.setTargetAtTime(1, t, 0.012)
   }
 
   function applyCrowd() {
     if (!bus) return
     const t = bus.ctx.currentTime
     bus.crowd.gain.cancelScheduledValues(t)
-    bus.crowd.gain.setTargetAtTime(silenced || muted ? 0 : STADIUM, t, silenced ? 0.04 : 0.08)
+    const silent = silenced || muted
+    if (silent) bus.crowd.gain.setValueAtTime(0, t)
+    else bus.crowd.gain.setTargetAtTime(STADIUM, t, 0.08)
+  }
+
+  function applyRoll(speed = 0, on = false) {
+    if (!bus) return
+    const t = bus.ctx.currentTime
+    bus.roll.gain.cancelScheduledValues(t)
+    if (!on || muted || silenced) {
+      bus.roll.gain.setValueAtTime(0, t)
+      return
+    }
+    const n = Math.min(1, Math.max(0, speed / 18))
+    const peak = 0.018 + n * 0.062
+    bus.roll.gain.setTargetAtTime(peak, t, 0.03)
+    bus.rollFilter.frequency.setTargetAtTime(140 + n * 110, t, 0.04)
+    bus.rollWood.frequency.setTargetAtTime(118 + n * 42, t, 0.05)
+    bus.rollBody.frequency.setTargetAtTime(196 + n * 48, t, 0.05)
+  }
+
+  function hushRoll() {
+    pitching = false
+    returning = false
+    applyRoll(0, false)
   }
 
   function noiseBuffer(ctx: AudioContext) {
@@ -65,20 +124,93 @@ export function createAudio() {
     crowdSrc = src
   }
 
+  function startRoll(next: Bus) {
+    const src = next.rollSrc
+    src.buffer = next.noise
+    src.loop = true
+    const low = next.ctx.createBiquadFilter()
+    low.type = 'lowpass'
+    low.frequency.value = 280
+    low.Q.value = 0.7
+    const wood = next.rollFilter
+    wood.type = 'bandpass'
+    wood.frequency.value = 180
+    wood.Q.value = 1.15
+    src.connect(low)
+    low.connect(wood)
+    wood.connect(next.roll)
+
+    const body = next.rollWood
+    body.type = 'sine'
+    body.frequency.value = 128
+    const bodyGain = next.ctx.createGain()
+    bodyGain.gain.value = 0.22
+    body.connect(bodyGain)
+    bodyGain.connect(next.roll)
+
+    const maple = next.rollBody
+    maple.type = 'triangle'
+    maple.frequency.value = 214
+    const mapleGain = next.ctx.createGain()
+    mapleGain.gain.value = 0.08
+    maple.connect(mapleGain)
+    mapleGain.connect(next.roll)
+
+    src.start()
+    body.start()
+    maple.start()
+  }
+
   function unlock() {
     if (!bus) {
       const ctx = new AudioContext()
       const master = ctx.createGain()
       const sfx = ctx.createGain()
       const crowd = ctx.createGain()
+      const roll = ctx.createGain()
+      const compressor = ctx.createDynamicsCompressor()
+      compressor.threshold.value = -18
+      compressor.knee.value = 14
+      compressor.ratio.value = 7
+      compressor.attack.value = 0.003
+      compressor.release.value = 0.14
       master.gain.value = muted ? 0 : 1
       sfx.gain.value = 1
       crowd.gain.value = muted ? 0 : STADIUM
+      roll.gain.value = 0
       sfx.connect(master)
       crowd.connect(master)
-      master.connect(ctx.destination)
-      bus = {ctx, master, sfx, crowd, noise: noiseBuffer(ctx)}
+      roll.connect(master)
+      master.connect(compressor)
+      compressor.connect(ctx.destination)
+
+      const slap = ctx.createDelay(0.25)
+      slap.delayTime.value = 0.092
+      const slapFilter = ctx.createBiquadFilter()
+      slapFilter.type = 'lowpass'
+      slapFilter.frequency.value = 2100
+      const slapWet = ctx.createGain()
+      slapWet.gain.value = 0.07
+      const slapFb = ctx.createGain()
+      slapFb.gain.value = 0.16
+      sfx.connect(slap)
+      slap.connect(slapFilter)
+      slapFilter.connect(slapWet)
+      slapWet.connect(master)
+      slapFilter.connect(slapFb)
+      slapFb.connect(slap)
+
+      const noise = noiseBuffer(ctx)
+      const rollFilter = ctx.createBiquadFilter()
+      const rollWood = ctx.createOscillator()
+      const rollBody = ctx.createOscillator()
+      const rollSrc = ctx.createBufferSource()
+      bus = {
+        ctx, master, sfx, crowd, roll, noise, compressor,
+        slap, slapWet, rollFilter, rollWood, rollBody, rollSrc,
+      }
       startCrowd(bus)
+      startRoll(bus)
     }
     if (bus.ctx.state === 'suspended') void bus.ctx.resume()
     applyMaster()
@@ -89,6 +221,7 @@ export function createAudio() {
     muted = value
     applyMaster()
     applyCrowd()
+    if (muted) applyRoll(0, false)
   }
 
   function ready() {
@@ -99,7 +232,7 @@ export function createAudio() {
 
   function hold(seconds: number) {
     voices++
-    window.setTimeout(() => {
+    later(() => {
       voices = Math.max(0, voices - 1)
     }, Math.ceil(seconds * 1000) + 40)
   }
@@ -169,14 +302,34 @@ export function createAudio() {
     }
   }
 
-  function contact(next: Bus, t: number, power = 0.7) {
-    const p = Math.min(1, Math.max(0.25, power))
-    tone(next, t, 92 + p * 18, 'sine', 0.55 * p, 0.003, 0.09)
-    tone(next, t, 1860 + p * 220, 'triangle', 0.22 * p, 0.002, 0.11)
-    tone(next, t, 2790 + p * 180, 'sine', 0.12 * p, 0.002, 0.07)
-    tone(next, t, 4180, 'sine', 0.06 * p, 0.001, 0.04)
-    burst(next, t, 0.28 * p, 0.035, 2400, 1.4)
-    burst(next, t, 0.18 * p, 0.05, 180, 0.8, 'lowpass')
+  function planar(frame: Frame) {
+    if (frame.ballVel) return Math.hypot(frame.ballVel.x, frame.ballVel.z)
+    if (lastBall && frame.tick !== lastTick) {
+      const dt = Math.max(1, Math.abs(frame.tick - lastTick)) / HZ
+      return Math.hypot(frame.ball.x - lastBall.x, frame.ball.z - lastBall.z) / dt
+    }
+    return returning ? 14 : pitching ? 9 : 0
+  }
+
+  function contact(next: Bus, t: number, power = 0.7, quality = 0.78) {
+    const p = Math.min(1, Math.max(0.18, power))
+    const q = Math.min(1, Math.max(0, quality))
+    const punch = p * (0.38 + 0.62 * q)
+    const wood = 1 - q
+    tone(next, t, 68 + punch * 28, 'sine', 0.62 * punch, 0.002, 0.11 + wood * 0.04)
+    tone(next, t, 148 + wood * 40, 'triangle', 0.18 * p * (0.45 + wood), 0.003, 0.08)
+    tone(next, t, 1680 + punch * 420, 'triangle', 0.08 + 0.22 * punch, 0.0015, 0.05 + wood * 0.06)
+    tone(next, t, 2460 + q * 380, 'sine', 0.04 + 0.14 * punch * q, 0.001, 0.04 + wood * 0.03)
+    if (q > 0.55) tone(next, t, 3920 + q * 240, 'sine', 0.05 * punch * q, 0.001, 0.028)
+    burst(next, t, 0.12 + 0.22 * punch, 0.028 + wood * 0.03, 1800 + q * 900, 1.1 + q)
+    burst(next, t, 0.16 * p, 0.045 + wood * 0.03, 160 + wood * 40, 0.7, 'lowpass')
+    if (punch > 0.72 && q > 0.7) {
+      next.slapWet.gain.setTargetAtTime(0.28, t, 0.01)
+      later(() => {
+        if (!bus) return
+        bus.slapWet.gain.setTargetAtTime(0.07, bus.ctx.currentTime, 0.08)
+      }, 220)
+    }
   }
 
   function pinHit(next: Bus, t: number, id = 1) {
@@ -191,15 +344,106 @@ export function createAudio() {
     burst(next, t, peak, 0.09, freq, 0.7)
   }
 
-  function event(e: GameEvent) {
-    const next = ready()
-    if (!next) return
-    const t = next.ctx.currentTime
-    const power = e.power ?? 0.7
+  function organ(next: Bus, t: number, root: number, bright: number) {
+    const chord = [1, 5 / 4, 3 / 2, 2]
+    for (let i = 0; i < chord.length; i++) {
+      const f = root * chord[i]!
+      const peak = (i === 0 ? 0.11 : 0.07) * bright
+      tone(next, t, f, 'sine', peak, 0.012, 0.34)
+      tone(next, t + 0.008, f * 2, 'triangle', peak * 0.38, 0.01, 0.22)
+    }
+    tone(next, t, root / 2, 'sine', 0.08 * bright, 0.016, 0.3)
+  }
 
+  function cheer(next: Bus, t: number, peak: number, decay: number) {
+    burst(next, t, peak, decay, 780, 0.55)
+    burst(next, t + 0.03, peak * 0.7, decay * 0.85, 1180, 0.6)
+    if (!bus || muted || silenced) return
+    const now = next.ctx.currentTime
+    next.crowd.gain.cancelScheduledValues(now)
+    next.crowd.gain.setTargetAtTime(Math.min(0.2, STADIUM + peak * 1.6), now, 0.05)
+    next.crowd.gain.setTargetAtTime(STADIUM, now + decay * 0.55, 0.22)
+  }
+
+  function tension(next: Bus) {
+    if (muted || silenced) return
+    const t = next.ctx.currentTime
+    next.crowd.gain.cancelScheduledValues(t)
+    next.crowd.gain.setTargetAtTime(0.018, t, 0.05)
+    next.crowd.gain.setTargetAtTime(STADIUM, t + 0.28, 0.16)
+    burst(next, t, 0.05, 0.22, 340, 0.5, 'lowpass')
+  }
+
+  function cadence(next: Bus, t: number, safe: boolean) {
+    if (safe) {
+      tone(next, t, 392, 'triangle', 0.09, 0.006, 0.07)
+      tone(next, t + 0.09, 523, 'sine', 0.08, 0.005, 0.09)
+      cheer(next, t, 0.07, 0.22)
+    } else {
+      tone(next, t, 196, 'triangle', 0.1, 0.005, 0.08)
+      tone(next, t + 0.1, 147, 'sine', 0.11, 0.006, 0.1)
+      burst(next, t, 0.06, 0.12, 260, 0.7, 'lowpass')
+    }
+  }
+
+  function resetPitch() {
+    pitching = true
+    returning = false
+    contacted = false
+    insideWarned = false
+    lastBall = null
+  }
+
+  function markResult() {
+    pitching = false
+    returning = false
+    applyRoll(0, false)
+  }
+
+  function track(e: GameEvent) {
     if (e.kind === 'pitch') {
       silenced = false
+      resetPitch()
+      return
+    }
+    if (e.kind === 'contact' || e.kind === 'foul') {
+      contacted = true
+      pitching = false
+    }
+    if (e.kind === 'return') {
+      returning = true
+      pitching = false
+    }
+    if (
+      e.kind === 'pickup' || e.kind === 'whiff' || e.kind === 'taken' || e.kind === 'death' ||
+      e.kind === 'miss' || e.kind === 'homer' || e.kind === 'clear' || e.kind === 'safe' || e.kind === 'out'
+    ) {
+      pitching = false
+      returning = false
+    }
+  }
+
+  function event(e: GameEvent) {
+    track(e)
+    const next = ready()
+    if (!next) {
+      if (muted || silenced) applyRoll(0, false)
+      return
+    }
+    const t = next.ctx.currentTime
+    const power = e.power ?? 0.7
+    const quality = e.quality ?? 0.78
+
+    if (e.kind === 'pitch') {
+      if (deathTimer) {
+        window.clearTimeout(deathTimer)
+        timers.delete(deathTimer)
+        deathTimer = 0
+      }
+      next.sfx.gain.cancelScheduledValues(t)
+      next.sfx.gain.setValueAtTime(1, t)
       applyCrowd()
+      applyRoll(9, true)
       burst(next, t, 0.12, 0.16, 220, 0.6, 'lowpass')
       return
     }
@@ -210,7 +454,10 @@ export function createAudio() {
         whoosh(next, t, 0.16, 900)
         break
       case 'contact':
-        contact(next, t, power)
+        contacted = true
+        pitching = false
+        applyRoll(0, false)
+        contact(next, t, power, quality)
         break
       case 'pin': {
         if (e.tick !== lastPinTick) {
@@ -227,12 +474,19 @@ export function createAudio() {
         burst(next, t, 0.2, 0.12, 500, 0.8)
         break
       case 'pickup':
+        returning = false
+        applyRoll(0, false)
+        tension(next)
         burst(next, t, 0.14, 0.05, 320, 1.1, 'lowpass')
         tone(next, t, 140, 'sine', 0.12, 0.003, 0.05)
         break
       case 'return':
-        whoosh(next, t, 0.14, 640)
-        burst(next, t, 0.1, 0.08, 280, 0.7, 'lowpass')
+        returning = true
+        pitching = false
+        applyRoll(14, true)
+        tension(next)
+        whoosh(next, t, 0.16, 640)
+        burst(next, t, 0.12, 0.1, 280, 0.7, 'lowpass')
         break
       case 'arrival':
         tone(next, t, 180, 'sine', 0.14, 0.004, 0.06)
@@ -243,65 +497,181 @@ export function createAudio() {
         tone(next, t, 210, 'triangle', 0.08, 0.003, 0.05)
         break
       case 'whiff':
+        pitching = false
+        applyRoll(0, false)
         whoosh(next, t, 0.18, 1100)
         break
       case 'taken':
+        pitching = false
+        applyRoll(0, false)
         burst(next, t, 0.12, 0.04, 380, 1.2, 'lowpass')
         tone(next, t, 160, 'sine', 0.1, 0.003, 0.04)
         break
       case 'foul':
-        contact(next, t, Math.min(power, 0.55))
+        contacted = true
+        pitching = false
+        applyRoll(0, false)
+        contact(next, t, Math.min(power, 0.55), Math.min(quality, 0.45))
         burst(next, t + 0.04, 0.1, 0.06, 700, 1.1)
         break
       case 'miss':
+        markResult()
         burst(next, t, 0.1, 0.1, 300, 0.7, 'lowpass')
         break
       case 'death':
+        hushRoll()
         tone(next, t, 78, 'sine', 0.42, 0.004, 0.12)
         burst(next, t, 0.16, 0.06, 240, 0.9, 'lowpass')
         tone(next, t + 0.08, 920, 'triangle', 0.05, 0.002, 0.03)
         silenced = true
         applyCrowd()
+        applyRoll(0, false)
         next.sfx.gain.cancelScheduledValues(t)
-        next.sfx.gain.setTargetAtTime(0.0001, t + 0.16, 0.05)
-        window.setTimeout(() => {
-          if (!bus) return
+        next.sfx.gain.setTargetAtTime(0.0001, t + 0.16, 0.04)
+        if (deathTimer) {
+          window.clearTimeout(deathTimer)
+          timers.delete(deathTimer)
+        }
+        deathTimer = later(() => {
+          if (!bus || !silenced) return
           const now = bus.ctx.currentTime
           bus.sfx.gain.cancelScheduledValues(now)
-          bus.sfx.gain.setValueAtTime(1, now)
-        }, 280)
+          bus.sfx.gain.setValueAtTime(0, now)
+          bus.crowd.gain.cancelScheduledValues(now)
+          bus.crowd.gain.setValueAtTime(0, now)
+          bus.roll.gain.cancelScheduledValues(now)
+          bus.roll.gain.setValueAtTime(0, now)
+          deathTimer = 0
+        }, 220)
         break
       case 'homer':
-        contact(next, t, 1)
-        burst(next, t + 0.05, 0.12, 0.18, 360, 0.6)
+        markResult()
+        organ(next, t, 196, 1)
+        cheer(next, t, 0.14, 0.42)
         break
       case 'clear':
+        markResult()
         for (let i = 0; i < 5; i++) pinHit(next, t + i * PIN_GAP, i + 2)
+        organ(next, t + 0.04, 174.6, 0.92)
+        cheer(next, t, 0.12, 0.36)
         break
       case 'safe':
-        tone(next, t, 196, 'sine', 0.1, 0.004, 0.07)
+        markResult()
+        cadence(next, t, true)
         break
       case 'out':
-        tone(next, t, 130, 'sine', 0.12, 0.004, 0.08)
-        burst(next, t, 0.08, 0.05, 280, 1)
+        markResult()
+        cadence(next, t, false)
         break
     }
   }
 
+  function warnInside(next: Bus, frame: Frame) {
+    if (insideWarned || !frame.inside || silenced || muted) return
+    if (frame.tick < INSIDE_TICK) return
+    if (frame.play || contacted) return
+    insideWarned = true
+    const t = next.ctx.currentTime
+    tone(next, t, 72, 'sine', 0.042, 0.024, 0.18)
+    tone(next, t + 0.06, 94, 'triangle', 0.022, 0.02, 0.14)
+    burst(next, t, 0.022, 0.16, 170, 0.55, 'lowpass')
+  }
+
+  function sync(frame: Frame) {
+    const next = bus
+    if (!next) return
+    if (frame.tick < lastTick || frame.tick <= 1) {
+      if (frame.tick <= 1) resetPitch()
+      else {
+        insideWarned = false
+        lastBall = null
+      }
+    }
+    for (const e of frame.events) {
+      if (e.kind === 'pitch') resetPitch()
+      if (e.kind === 'contact' || e.kind === 'foul') {
+        contacted = true
+        pitching = false
+      }
+      if (e.kind === 'return') {
+        returning = true
+        pitching = false
+      }
+      if (e.kind === 'pickup' || e.kind === 'whiff' || e.kind === 'taken' || e.kind === 'death') {
+        pitching = false
+        returning = false
+      }
+      if (e.kind === 'miss' || e.kind === 'homer' || e.kind === 'clear' || e.kind === 'safe' || e.kind === 'out') {
+        pitching = false
+        returning = false
+      }
+    }
+    if (frame.windup && frame.base && frame.tick >= frame.windup.releaseTick) {
+      returning = true
+      pitching = false
+    }
+
+    const speed = planar(frame)
+    lastBall = {x: frame.ball.x, y: frame.ball.y, z: frame.ball.z}
+    lastTick = frame.tick
+
+    if (muted || silenced || frame.play) {
+      applyRoll(0, false)
+      if (frame.play) {
+        pitching = false
+        returning = false
+      }
+      return
+    }
+
+    warnInside(next, frame)
+
+    const airborne = frame.ball.y > AIRBORNE
+    const rolling = !airborne && (pitching || returning) && speed > 0.6
+    applyRoll(speed, rolling)
+  }
+
   function dispose() {
+    clearTimers()
     try {
       crowdSrc?.stop()
     } catch {
       /* already stopped */
     }
+    try {
+      bus?.rollSrc.stop()
+      bus?.rollWood.stop()
+      bus?.rollBody.stop()
+    } catch {
+      /* already stopped */
+    }
     crowdSrc = null
-    if (bus) void bus.ctx.close()
+    if (bus) {
+      try {
+        bus.master.disconnect()
+        bus.compressor.disconnect()
+        bus.sfx.disconnect()
+        bus.crowd.disconnect()
+        bus.roll.disconnect()
+        bus.slap.disconnect()
+        bus.slapWet.disconnect()
+      } catch {
+        /* already disconnected */
+      }
+      void bus.ctx.close()
+    }
     bus = null
     voices = 0
     silenced = false
     lastPinTick = -1
     pinSlot = 0
+    pitching = false
+    returning = false
+    contacted = false
+    insideWarned = false
+    lastTick = -1
+    lastBall = null
   }
 
-  return {unlock, mute, event, dispose}
+  return {unlock, mute, event, sync, dispose}
 }
