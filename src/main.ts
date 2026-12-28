@@ -42,7 +42,7 @@ async function start(){
   let sim=createSimulation(seed,decisions)
   let input:Swing={seed,holdTick:0,releaseTick:null}
   let mode:'ready'|'pitch'|'flight'|'result'='ready'
-  let previous=performance.now(),remaining=0,freeze=0,returnTick=0,rackTick=0
+  let previous=performance.now(),remaining=0,freeze=0,returnTick=0
   let contactTick=0,leaveAtThrow=0
   const leave=$('#leave')
   for(let row=0;row<4;row++)for(let col=0;col<=row;col++){
@@ -129,7 +129,7 @@ async function start(){
     }
     input={seed,holdTick:0,releaseTick:null}
     change('pitch','Release to swing','Early to third · Center to second · Late to first')
-    previous=performance.now();remaining=0;freeze=0;returnTick=0;rackTick=0
+    previous=performance.now();remaining=0;freeze=0;returnTick=0
     contactTick=0;leaveAtThrow=0
     view.update(sim.frame)
     meter(sim.frame)
@@ -190,7 +190,6 @@ async function start(){
     for(const e of f.events){
       audio.event(e)
       if(e.kind==='contact'){change('flight','','');freeze=.055;contactTick=e.tick}
-      if(e.kind==='rack')rackTick=e.tick
       if(e.kind==='return'){
         returnTick=e.tick
         leaveAtThrow=f.pins.filter(p=>p.base===f.base && !p.down).length
@@ -209,7 +208,7 @@ async function start(){
       live.hidden=false
       $('#call').textContent=split?up.map(p=>p.id).join('–')+' split':names[f.base]+' • '+up.length+' left'
       $('#detail').textContent=returnTick?'Spare attempt':'Runner advancing'
-      const fraction=(f.tick-rackTick)/Math.max(1,(f.arrivalTick??f.tick+1)-rackTick)
+      const fraction=(f.tick-contactTick)/Math.max(1,(f.arrivalTick??f.tick+1)-contactTick)
       $('#race i').style.width=Math.min(100,100*fraction)+'%'
     }
   }

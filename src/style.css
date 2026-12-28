@@ -72,7 +72,8 @@ kbd{border:1px solid currentColor;border-bottom-width:3px;border-radius:4px;padd
 #call{display:block;color:var(--sun);font-size:29px}
 #detail{display:block;margin-top:5px}
 #race{height:5px;background:#3c506a;margin-top:9px;border-radius:2px}
-#race i{display:block;height:100%;background:var(--green)}
+#race i{display:block;height:100%;background:var(--green);position:relative}
+#race i:after{content:'';position:absolute;right:-4px;top:-2px;width:9px;height:9px;background:#3fe1ff;transform:rotate(45deg);outline:1px solid var(--ink)}
 #bail{bottom:5%;right:var(--edge);width:auto;border-radius:6px;font-size:18px;padding:0 12px}
 #bail kbd{position:static;margin-left:6px}
 #game[data-mode=flight] #panel{display:none}
