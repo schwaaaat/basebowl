@@ -52,7 +52,8 @@ nav button:hover,#bail:hover{color:var(--sun)}
 #labels span{width:33.33%}
 em{font-style:normal;color:#bdd0dd;font-size:13px;letter-spacing:.04em}
 #rail{height:15px;background:#36495d;border-radius:4px;display:flex;padding:0 12%;position:relative}
-#rail i{width:33.333%;background:#55cef2;border:2px solid var(--ink);border-block:0}
+#rail i{width:16%;margin:0 8.6666%;background:#55cef2;border-radius:2px;position:relative}
+#rail i:after{content:'';position:absolute;left:49%;height:100%;width:2px;background:#132a4570}
 #rail i:nth-child(2){background:var(--green)}
 #rail i:nth-child(3){background:#ff9670}
 #needle{position:absolute;left:2%;top:-4px;height:23px;width:6px;transform:translateX(-50%);border-radius:2px;background:white;box-shadow:0 0 0 2px var(--ink)}
@@ -64,7 +65,10 @@ kbd{border:1px solid currentColor;border-bottom-width:3px;border-radius:4px;padd
 #verdict{margin-bottom:9px}
 #headline{font-size:42px;color:var(--sun);margin-bottom:6px}
 #coaching{color:var(--green);margin-top:8px}
-#live{top:102px;min-width:230px;border-radius:8px;text-align:center;padding:10px 20px}
+#live{top:102px;min-width:240px;border-radius:8px;text-align:center;padding:10px 14px 10px 76px}
+#leave{position:absolute;left:12px;top:15px;width:52px;height:52px}
+#leave i{position:absolute;width:10px;height:10px;border-radius:50%;background:var(--paper);box-shadow:inset 0 -3px #f66}
+#leave i.down{background:#344660;box-shadow:none}
 #call{display:block;color:var(--sun);font-size:29px}
 #detail{display:block;margin-top:5px}
 #race{height:5px;background:#3c506a;margin-top:9px;border-radius:2px}

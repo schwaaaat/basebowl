@@ -35,7 +35,14 @@ async function start(){
   let state=fresh(), seed=1, sim=createSimulation(seed,decisions)
   let input:Swing={seed,holdTick:0,releaseTick:null}
   let mode:'ready'|'pitch'|'flight'|'result'='ready'
-  let previous=performance.now(),remaining=0,freeze=0,returning=false,rackTick=0
+  let previous=performance.now(),remaining=0,freeze=0,returnTick=0,rackTick=0
+  const leave=$('#leave')
+  for(let row=0;row<4;row++)for(let col=0;col<=row;col++){
+    const pin=document.createElement('i')
+    pin.style.left=(1.5-row/2+col)*14+'px'
+    pin.style.top=(3-row)*13+'px'
+    leave.append(pin)
+  }
   let pointer:number|null=null,origin=0
   function board(){
     if(state.runs>best){best=state.runs;save('best',best)}
@@ -77,14 +84,22 @@ async function start(){
     $('#ruling').textContent=(state.over?title+' — ':'')+ruling(play,seed)
     const timing=delta<-9?'Early':delta>9?'Late':'On time'
     let advice=timing+tag+' • '+play.down+' pins down'
-    if(play.result==='whiff'||play.result==='foul'||play.result==='miss')
-      advice=delta<0?'Too early • Hold a little longer':'Too late • Release sooner'
+    if(play.result==='whiff'||play.result==='foul'||play.result==='miss'){
+      const error=delta-Math.max(-1,Math.min(1,Math.round(delta/18)))*18
+      advice=error<0?'Too early • Hold a little longer':'Too late • Release sooner'
+    }
     if(play.result==='death')advice='Inside pitch • Swing early or bail'
     if(play.result==='taken')advice=input.bailTick?'Bailed • Strike':'Release in a colored zone'
     $('#coaching').textContent=advice
   }
   function begin(){
-    if(dialog.open || mode==='pitch'||mode==='flight')return false
+    if(dialog.open || mode==='flight')return false
+    if(mode==='pitch'){
+      if(input.holdTick!==Infinity)return false
+      input.holdTick=sim.frame.tick
+      $('#swing span').textContent='Release to swing'
+      return true
+    }
     audio.unlock()
     if(mode==='result'){
       if(state.over){state=fresh();board()}
@@ -93,14 +108,20 @@ async function start(){
     }
     input={seed,holdTick:0,releaseTick:null}
     change('pitch','Release to swing','Early to third · Center to second · Late to first')
-    previous=performance.now();remaining=0;freeze=0;returning=false;rackTick=0
+    previous=performance.now();remaining=0;freeze=0;returnTick=0;rackTick=0
     view.update(sim.frame)
     meter(sim.frame)
     return true
   }
   function release(){
     if(mode==='pitch' && input.bailTick===undefined && input.releaseTick===null){
-      input.releaseTick=Math.max(1,sim.frame.tick)
+      if(sim.frame.tick<22 && input.holdTick===0){
+        input.holdTick=Infinity
+        $('#swing span').textContent='Hold to lean'
+        return
+      }
+      if(input.holdTick===Infinity)return
+      input.releaseTick=sim.frame.tick+1
       $('#swing span').textContent='Swing!'
       $('#bail').hidden=true
     }
@@ -133,7 +154,7 @@ async function start(){
   }
   window.onkeyup=e=>{if(e.code==='Space' && pointer===null)release()}
   function meter(f:Frame){
-    const t=f.tick-CONTACT
+    const t=f.tick+1-CONTACT
     const x=t<-27?2+10*f.tick/(CONTACT-27):50+t*38/27
     $('#needle').style.left=Math.min(99,x)+'%'
     if(f.inside && !input.bailTick && input.releaseTick===null){
@@ -148,15 +169,18 @@ async function start(){
       audio.event(e)
       if(e.kind==='contact'){change('flight','','');freeze=.055}
       if(e.kind==='rack')rackTick=e.tick
-      if(e.kind==='return')returning=true
+      if(e.kind==='return')returnTick=e.tick
     }
     view.update(f)
     if(mode==='pitch' && input.releaseTick===null)meter(f)
     if(mode==='flight' && f.base){
-      const down=f.pins.filter(p=>p.base===f.base && p.down).length
+      const up=f.pins.filter(p=>p.base===f.base && !p.down)
+      for(const el of leave.children)el.className='down'
+      for(const p of up)leave.children[p.id-1].className=''
+      const split=up.length===2 && Math.hypot(up[0].pos.x-up[1].pos.x,up[0].pos.z-up[1].pos.z)>1.5
       live.hidden=false
-      $('#call').textContent=names[f.base]+' • '+(10-down)+' left'
-      $('#detail').textContent=returning?'Spare attempt':'Runner advancing'
+      $('#call').textContent=split?up.map(p=>p.id).join('–')+' split':names[f.base]+' • '+up.length+' left'
+      $('#detail').textContent=returnTick?'Spare attempt':'Runner advancing'
       const fraction=(f.tick-rackTick)/Math.max(1,(f.arrivalTick??f.tick+1)-rackTick)
       $('#race i').style.width=Math.min(100,100*fraction)+'%'
     }
@@ -172,7 +196,7 @@ async function start(){
         remaining+=dt
         while(!sim.frame.play){
           const t=sim.frame.tick
-          const speed=mode==='pitch'?(t<130?1.45:.48):returning?1:1.65
+          const speed=mode==='pitch'?(t<130?1.45:.42):returnTick?(t-returnTick>165?4:1.1):1.65
           const cost=1/(HZ*speed)+freeze
           if(remaining<cost)break
           remaining-=cost
