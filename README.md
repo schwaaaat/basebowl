@@ -28,7 +28,7 @@ npm run balance -- --seeds 3 --innings 2
 
 Browser tests use an installed Chrome by default. Set PLAYWRIGHT_CHANNEL to msedge for Edge. The browser suite opens the production file and drives the controls with a fixed animation clock. A separate real-time frame sample is recorded in TRACKER.md. The game uses WebGL2 with a simpler overhead canvas fallback.
 
-For rules and replay conventions see DESIGN.md, src/contracts.ts and the reports directory. The launcher below is for team development only.
+Pitches normally vary. Append ?seed=1 to the game URL to play consecutive seeds starting with 1. For rules and replay conventions see DESIGN.md, src/contracts.ts and the reports directory. The launcher below is for team development only.
 
 ## Original team kickoff
 
