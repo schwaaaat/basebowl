@@ -19,7 +19,7 @@ export function batAngle(tick:number){
 const distance = (a:Vec,b:Vec) => Math.hypot(a.x-b.x,a.z-b.z)
 const home = {x:0,y:0,z:0}
 const path = distance(home,center(1))
-const runnerSpeed = 6
+const runnerSpeed = 5
 const zero = {x:0,y:0,z:0}
 
 function advance(a:Vec,b:Vec,metres:number){
@@ -39,7 +39,7 @@ function launch(frame:Frame, variation:number){
   const deflection = variation * (.037 + .23*Math.sqrt(1-frame.lean))
   const angle = Math.atan2(target.x-frame.ball.x,frame.ball.z-target.z)
     + (batAngle(frame.tick)-lane*Math.PI/4)*(.55+.05*Math.abs(error)) + deflection
-  const speed = (12+18*frame.lean)*(1-.025*Math.abs(error))
+  const speed = (12+frame.lean*(18+12*Math.max(0,1-Math.abs(offset)/6)))*(1-.025*Math.abs(error))
   const lift = Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*frame.lean
   return {x:Math.sin(angle)*speed,y:lift*(19+4*variation),z:-Math.cos(angle)*speed}
 }
