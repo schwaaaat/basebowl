@@ -31,11 +31,12 @@
       <button id="help" aria-label="How to play">?</button>
     </nav>
   </header>
-  <div id="status"><span id="batter"></span><span id="lost"></span><span id="streak" hidden></span></div>
-  <aside id="live" hidden><div id="leave"></div><strong id="call"></strong><span id="detail"></span><div id="race"><i></i></div></aside>
+  <div id="status"><span id="batter"></span><span id="lost"></span><span id="streak" hidden></span><span id="replay-tag" hidden>Replay</span></div>
+  <aside id="live" hidden><div id="leave"></div><strong id="call"></strong><span id="detail"></span><div id="race"><i></i><s id="dive-zone"></s></div><div id="dive-cue" hidden>Tap to dive <kbd>Space</kbd></div></aside>
   <section id="panel">
     <div id="verdict" aria-live="polite" hidden>
       <div id="headline"></div><div id="ruling"></div><div id="coaching"></div><div id="box" hidden></div>
+      <div id="verdict-actions"><button id="replay" type="button" hidden>Instant replay <kbd>R</kbd></button></div>
     </div>
     <div id="console">
       <div id="meter">
@@ -54,8 +55,8 @@
   <p><b>Hold Space or press the field</b> to start the pitch. Release when the white marker crosses a colored zone. Early aims for third, center for second, late for first.</p>
   <p>Aim for the middle of each zone. For a softer shot, tap quickly to start the pitch, then hold and release closer to contact.</p>
   <p><b>Watch for inside pitches.</b> Bail with Esc or slide your finger up to take a strike. Lean too long and your batter gets first posthumously.</p>
-  <p><b>Drop all ten</b> to secure the base. Leave pins up and the defense bowls them back. Beat the last pin to stay safe. A tie is yours.</p>
-  <p>Score runs by crossing home. A fair miss is an out. Three strikes make an out. Three outs or nine deaths end the inning. Press <kbd>M</kbd> to toggle sound.</p>
+  <p><b>Drop all ten</b> to secure the base. Leave pins up and the defense bowls them back. Beat the last pin to stay safe. A tie is yours. Optional: tap once near arrival for a clutch head-first dive.</p>
+  <p>Score runs by crossing home. A fair miss is an out. Three strikes make an out. Three outs or nine deaths end the inning. Press <kbd>R</kbd> for instant replay or <kbd>M</kbd> to toggle sound.</p>
   <button id="resume" type="button" autofocus>Back to the park</button>
 </dialog>
 <script type="module" src="/src/main.ts"></script>

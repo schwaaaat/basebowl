@@ -1,4 +1,4 @@
-import {BASES,center,type Frame,type Inning} from './contracts'
+import {BASES,center,type BoardState,type Frame,type Inning} from './contracts'
 
 // Canvas mode for browsers where WebGL2 cannot start.
 export function overhead(canvas:HTMLCanvasElement){
@@ -9,6 +9,7 @@ export function overhead(canvas:HTMLCanvasElement){
   window.addEventListener('resize',resize)
   return {
     setInning(next:Inning){inning=next},
+    setBoard(_board:BoardState){},
     update(_f:Frame){},
     draw(f:Frame,_dt:number){
     const w=canvas.width,h=canvas.height

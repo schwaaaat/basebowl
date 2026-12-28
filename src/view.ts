@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { BASES,center,CONTACT,type Frame,type Inning } from './contracts'
+import { BASES,center,CONTACT,type BoardState,type Frame,type Inning } from './contracts'
 import { createPark } from './park'
 import { overhead } from './overhead'
 
@@ -15,18 +15,19 @@ export function createView(host:HTMLElement){
   const park=createPark(low)
   const camera=new T.PerspectiveCamera(53,1,.12,170)
   const focus=new T.Vector3(),target=new T.Vector3(),position=new T.Vector3()
-  let scale=Math.min(low?1.25:1.5,devicePixelRatio),slow=0
+  let scale=Math.min(low?1.25:1.5,devicePixelRatio),slow=0,baseFov=53
   function resize(){
     const w=host.clientWidth,h=host.clientHeight
     camera.aspect=w/h
-    camera.fov=camera.aspect<.85?62:53
+    baseFov=camera.aspect<.85?62:53
+    camera.fov=baseFov
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(scale,Math.sqrt(2300000/(w*h))))
     renderer.setSize(w,h,false)
   }
   resize()
   window.addEventListener('resize',resize)
-  let impact=-100, travel=false, lastTick=-1, aftermath=0
+  let impact=-100, travel=false, lastTick=-1, aftermath=0, fovKick=0
   let returnTick=Infinity
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   const offset=new T.Vector3()
@@ -34,9 +35,16 @@ export function createView(host:HTMLElement){
     setInning(inning:Inning){
       park.setInning?.(inning)
     },
+    setBoard(board:BoardState){
+      park.setBoard?.(board)
+    },
     update(f:Frame){
-      if(f.tick===0){travel=false;impact=-100;lastTick=-1;aftermath=0;returnTick=Infinity}
-      if(f.events.some(e=>e.kind==='contact')){travel=true;impact=f.tick}
+      if(f.tick===0){travel=false;impact=-100;lastTick=-1;aftermath=0;returnTick=Infinity;fovKick=0}
+      const contact=f.events.find(e=>e.kind==='contact')
+      if(contact){
+        travel=true;impact=f.tick
+        if(!reduced)fovKick=Math.min(4.2,1.6+2.6*(contact.power??.7)*(.45+.55*(contact.quality??.5)))
+      }
       if(f.events.some(e=>e.kind==='rack'))impact=f.tick
       if(f.events.some(e=>e.kind==='return'))returnTick=f.tick
       park.update(f)
@@ -66,19 +74,21 @@ export function createView(host:HTMLElement){
           const distance=Math.hypot(b.x-rack.x,b.z-rack.z)
           const finish=Boolean(f.play) || f.tick-returnTick>115
           const windup=Boolean(f.windup) && !f.play
+          const diving=Boolean(f.dive)
           const nearFinish=!f.play && f.arrivalTick!==undefined && f.arrivalTick-f.tick<95
-          const weight=!f.base ? .26 : finish ? 1 : windup ? .72 : 1-Math.min(.26,(narrow?1.3:3.5)/Math.max(.1,distance))
+          const weight=!f.base ? .26 : finish||diving ? 1 : windup ? .72 : 1-Math.min(.26,(narrow?1.3:3.5)/Math.max(.1,distance))
           target.set(T.MathUtils.lerp(b.x,rack.x,weight),.55,T.MathUtils.lerp(b.z,rack.z,weight))
-          // Subtle lead toward the base bag during the final moments of a spare race.
-          if(f.base && nearFinish){
+          // Subtle lead toward the base bag during the final moments or head-first dive.
+          if(f.base && (nearFinish || diving)){
             const len=Math.hypot(rack.x,rack.z)||1
-            target.x-=rack.x/len*.55
-            target.z-=rack.z/len*.55
+            const lead=diving?1.05:.55
+            target.x-=rack.x/len*lead
+            target.z-=rack.z/len*lead
           }
           if(!f.base && Math.hypot(b.x,b.z)>23)target.set(b.x,Math.max(1,b.y),b.z)
-          const gap=finish?1:Math.min(10,distance)
-          const zoom=f.base?(narrow?9.2:6.1)+(windup?Math.min(7,distance)*.55:gap*.52):10
-          offset.set(rack.x/24,-.83,-1).normalize().multiplyScalar(-zoom*1.32)
+          const gap=finish||diving?1:Math.min(10,distance)
+          const zoom=f.base?(narrow?9.2:diving?5.6:6.1)+(windup?Math.min(7,distance)*.55:gap*.52):10
+          offset.set(rack.x/24,diving?-.72:-.83,-1).normalize().multiplyScalar(-zoom*1.32)
           position.copy(target).add(offset)
         }
       }
@@ -86,6 +96,14 @@ export function createView(host:HTMLElement){
       focus.lerp(target,k)
       camera.position.lerp(position,k)
       camera.lookAt(focus)
+      if(fovKick>.02){
+        fovKick*=Math.exp(-Math.min(dt,.08)*11)
+        camera.fov=baseFov+fovKick
+        camera.updateProjectionMatrix()
+      }else if(camera.fov!==baseFov){
+        camera.fov=baseFov
+        camera.updateProjectionMatrix()
+      }
       if(!reduced && f.tick-impact<14)camera.rotateZ(Math.sin(f.tick-impact)*.012*(1-(f.tick-impact)/14))
       lastTick=f.tick
       if(f.play)park.aftermath(f,aftermath+=dt)
