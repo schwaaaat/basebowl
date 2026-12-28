@@ -6,6 +6,7 @@ import {
   PIN_HEIGHT,
   center,
   type Base,
+  type BoardState,
   type Frame,
   type Inning,
   type Park,
@@ -493,21 +494,23 @@ export function createPark(low: boolean): Park {
   ballHalo.visible = false
   scene.add(ballHalo)
 
-  // Dynamic ball trail in high mode (1 instanced draw call)
+  // Dynamic ball trail in high mode (1 instanced draw call; dynamically tinted by shot energy)
   let trailMesh: T.InstancedMesh | null = null
+  let trailMat: T.MeshBasicMaterial | null = null
   const trailPos: T.Vector3[] = []
   let trailHead = 0
   if (!low) {
+    trailMat = reg.mat(
+      new T.MeshBasicMaterial({
+        color: 0xffc154,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      }),
+    )
     trailMesh = new T.InstancedMesh(
       reg.geo(new T.SphereGeometry(BALL_RADIUS * 0.55, 8, 6)),
-      reg.mat(
-        new T.MeshBasicMaterial({
-          color: 0xffc154,
-          transparent: true,
-          opacity: 0.34,
-          depthWrite: false,
-        }),
-      ),
+      trailMat,
       TRAIL_COUNT,
     )
     trailMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -780,6 +783,12 @@ export function createPark(low: boolean): Park {
   let hasSwung = false
   let swingAge = 999
   let hasContact = false
+  let contactQuality = 0
+  let contactPower = 0
+  let diveActive = false
+  let diveAge = 999
+  let diveQuality: 'perfect' | 'early' = 'early'
+  let diveDustTimer = 0
   let isDead = false
   let pickupAge = 999
   let returnAge = 999
@@ -787,6 +796,8 @@ export function createPark(low: boolean): Park {
   let foulFlashAge = 999
   let celebrateAge = 999
   let particleSeed = 5151
+  let lastBoard: BoardState = { runs: 0, outs: 0, strikes: 0, deaths: 0, batter: 1 }
+  let lastStandingMask = 0x3ff
 
   const nextRand = () => {
     particleSeed = (particleSeed * 16807) % 2147483647
@@ -857,11 +868,22 @@ export function createPark(low: boolean): Park {
     }
   }
 
+  const setBoard = (board: BoardState): void => {
+    lastBoard = { ...board }
+    textures.scoreboardSurface?.draw(lastBoard, lastStandingMask)
+  }
+
   const resetPlayVisuals = (frame: Frame) => {
     coastSteps = 0
     hasSwung = false
     swingAge = 999
     hasContact = false
+    contactQuality = 0
+    contactPower = 0
+    diveActive = false
+    diveAge = 999
+    diveQuality = 'early'
+    diveDustTimer = 0
     isDead = false
     pickupAge = 999
     returnAge = 999
@@ -872,6 +894,10 @@ export function createPark(low: boolean): Park {
     if (trailMesh) trailMesh.visible = true
     batter.root.visible = true
     runner.root.visible = false
+    runner.body.rotation.x = 0
+    runner.body.position.y = 0
+    runner.head.rotation.x = 0
+    runner.shadow.scale.set(1, 1, 1)
     runnerWakeMesh.visible = false
     aimLaneMesh.visible = false
     aimCenterMesh.visible = false
@@ -911,6 +937,29 @@ export function createPark(low: boolean): Park {
     const animTick = frame.tick + coastSteps * 2
     prevTick = frame.tick
 
+    const triggerDive = (quality: 'perfect' | 'early') => {
+      diveActive = true
+      diveAge = 0
+      diveQuality = quality
+      diveDustTimer = 0
+      // Terracotta dirt slide spray + brighter cyan/gold sparks on a perfect clutch dive
+      spawnBurst(
+        frame.runner.x,
+        0.25,
+        frame.runner.z,
+        low ? 6 : 12,
+        quality === 'perfect' ? 5.2 : 4.2,
+        0xc88a55,
+        0xf2dec0,
+      )
+      if (quality === 'perfect') {
+        spawnBurst(frame.runner.x, 0.35, frame.runner.z, low ? 4 : 8, 6.2, 0x35e8ff, 0xffe46b)
+        spawnShockwave(frame.runner.x, frame.runner.z, 0x35e8ff, 2.75, 0.36)
+      } else {
+        spawnShockwave(frame.runner.x, frame.runner.z, 0xd89f6a, 2.15, 0.32)
+      }
+    }
+
     // --- Process Current-Tick Events ---
     for (const ev of frame.events) {
       if (ev.kind === 'swing') {
@@ -919,10 +968,21 @@ export function createPark(low: boolean): Park {
       } else if (ev.kind === 'contact') {
         hasContact = true
         hasSwung = true
+        contactPower = clamp(ev.power ?? 1, 0, 2)
+        contactQuality = clamp(ev.quality ?? 0.5, 0, 1)
         if (swingAge > 0.25) swingAge = 0.04
         const pwr = clamp(ev.power ?? 1, 0.5, 2.0)
-        spawnBurst(frame.ball.x, Math.max(0.45, frame.ball.y), frame.ball.z, low ? 8 : 16, 6.5 * pwr, 0xffe484, 0xffffff)
-        spawnShockwave(frame.ball.x, frame.ball.z, 0xffe47a, 2.4 + pwr * 1.1, 0.34)
+        const squared = contactQuality >= 0.7 && contactPower >= 0.85
+        spawnBurst(
+          frame.ball.x,
+          Math.max(0.45, frame.ball.y),
+          frame.ball.z,
+          low ? 8 : squared ? 20 : 14,
+          (squared ? 7.6 : 6.2) * pwr,
+          squared ? 0xffdc42 : 0xffe484,
+          squared ? 0x4af59b : 0xffffff,
+        )
+        spawnShockwave(frame.ball.x, frame.ball.z, squared ? 0xffdc42 : 0xffe47a, 2.4 + pwr * 1.15, 0.34)
       } else if (ev.kind === 'pin') {
         const hitPin = frame.pins.find((p) => p.base === ev.base && p.id === ev.id)
         if (hitPin) {
@@ -934,6 +994,12 @@ export function createPark(low: boolean): Park {
       } else if (ev.kind === 'return') {
         returnAge = 0
         spawnShockwave(frame.fielder.x, frame.fielder.z, 0xff8a47, 1.8, 0.28)
+      } else if (ev.kind === 'dive') {
+        if (!diveActive) {
+          const q: 'perfect' | 'early' =
+            frame.dive?.quality ?? ((ev.quality ?? 0) >= 0.7 ? 'perfect' : 'early')
+          triggerDive(q)
+        }
       } else if (ev.kind === 'death') {
         isDead = true
         fallenCap.visible = true
@@ -944,12 +1010,19 @@ export function createPark(low: boolean): Park {
         celebrateAge = 0
         if (ev.kind === 'homer') {
           spawnBurst(frame.ball.x, Math.min(8, Math.max(1.5, frame.ball.y)), frame.ball.z, 18, 9.0, 0xffd54a, 0x3ef28f)
-        } else if (ev.base) {
-          const rc = center(ev.base)
-          spawnBurst(rc.x, 1.1, rc.z, low ? 8 : 14, 6.2, 0xffd54a, 0x3ef28f)
-          spawnShockwave(rc.x, rc.z, 0x3ef28f, 3.6, 0.42)
+          spawnShockwave(frame.ball.x, frame.ball.z, 0x3ef28f, 4.2, 0.48)
+        } else {
+          const rc = center(ev.base ?? frame.base ?? 2)
+          spawnBurst(rc.x, 1.1, rc.z, low ? 10 : 18, 6.8, 0xffd54a, 0x3ef28f)
+          spawnBurst(rc.x, 0.65, rc.z, low ? 4 : 8, 5.2, 0xfaf2dd, 0xd8323c)
+          spawnShockwave(rc.x, rc.z, 0x3ef28f, 3.9, 0.44)
+          spawnShockwave(rc.x, rc.z, 0xffdc4e, 2.7, 0.34)
         }
       }
+    }
+
+    if (frame.dive && !diveActive) {
+      triggerDive(frame.dive.quality)
     }
 
     if (frame.play?.result === 'death') {
@@ -968,6 +1041,7 @@ export function createPark(low: boolean): Park {
     // --- 1. Update All 30 Instanced Pins + Grounded Contact Shadows ---
     const activeBase = frame.base
     const activeStanding: Pin[] = []
+    let standingMask = activeBase ? 0 : 0x3ff
     const pinCount = Math.min(MAX_PINS, frame.pins.length)
     for (let i = 0; i < MAX_PINS; i++) {
       if (i >= pinCount) {
@@ -980,7 +1054,10 @@ export function createPark(low: boolean): Park {
       }
 
       const p = frame.pins[i]
-      if (activeBase && p.base === activeBase && !p.down) activeStanding.push(p)
+      if (activeBase && p.base === activeBase && !p.down) {
+        activeStanding.push(p)
+        if (p.id >= 1 && p.id <= 10) standingMask |= 1 << (p.id - 1)
+      }
 
       // Pin mesh transform
       tmpQuat.set(p.rot.x, p.rot.y, p.rot.z, p.rot.w)
@@ -1021,6 +1098,12 @@ export function createPark(low: boolean): Park {
     pinMesh.instanceMatrix.needsUpdate = true
     if (pinMesh.instanceColor) pinMesh.instanceColor.needsUpdate = true
     pinShadows.instanceMatrix.needsUpdate = true
+
+    // Redraw 3D jumbotron ONLY when active standing-pin bitmask changes (never per-frame!)
+    if (standingMask !== lastStandingMask) {
+      lastStandingMask = standingMask
+      textures.scoreboardSurface?.draw(lastBoard, lastStandingMask)
+    }
 
     // --- 2. Active Rack Perimeter Glow & Last-Pin Broadcast Beacons ---
     const pulse = 0.5 + 0.5 * Math.sin(animTick * 0.14)
@@ -1160,13 +1243,23 @@ export function createPark(low: boolean): Park {
         }
       }
       fielder.root.rotation.y = fielderYaw
-      const fSwing = fSpeed > 0.004 ? Math.sin(fielderStride) * 0.78 : 0
+      const isFielderRunning = fSpeed > 0.004
+      const fSwing = isFielderRunning ? Math.sin(fielderStride) * 0.78 : 0
       fielder.leftLeg.rotation.x = fSwing
       fielder.rightLeg.rotation.x = -fSwing
-      fielder.leftArm.rotation.x = -fSwing * 0.8
-      fielder.rightArm.rotation.x = fSwing * 0.8
-      fielder.body.rotation.x = 0
-      fielder.body.position.y = 0
+      if (isFielderRunning) {
+        fielder.leftArm.rotation.x = -fSwing * 0.8
+        fielder.rightArm.rotation.x = fSwing * 0.8
+        fielder.body.rotation.x = 0.08
+        fielder.body.position.y = Math.abs(Math.cos(fielderStride)) * 0.06
+      } else {
+        // Subtle ready-infielder breathing & athletic knee weight-shift while waiting
+        const readyShift = Math.abs(Math.sin(animTick * 0.055 + 1.4)) * 0.032
+        fielder.body.position.y = readyShift
+        fielder.body.rotation.x = 0.09
+        fielder.leftArm.rotation.x = -0.22 - readyShift * 1.4
+        fielder.rightArm.rotation.x = -0.22 - readyShift * 1.4
+      }
 
       if (pickupAge < 0.35) {
         const crouch = Math.sin((pickupAge / 0.35) * Math.PI)
@@ -1203,7 +1296,30 @@ export function createPark(low: boolean): Park {
     ballShadow.scale.set(shScale, shScale, 1)
     ;(ballShadow.material as T.MeshBasicMaterial).opacity = clamp(0.84 / (1 + ballAlt * 0.42), 0.12, 0.84)
 
-    if (trailMesh) {
+    // Dynamic contact-quality & phase ball trail (reuses existing single InstancedMesh, 0 extra draw calls)
+    const insideTrailActive = frame.inside && frame.tick >= 42 && !frame.play && !hasContact
+    if (trailMesh && trailMat) {
+      let trailScaleBoost = 0.92
+      if (insideTrailActive) {
+        trailMat.color.setHex(0xff334b)
+        trailMat.opacity = 0.48
+      } else if (hasContact && targetBallY > 2.2) {
+        trailMat.color.setHex(0x4af59b)
+        trailMat.opacity = 0.52
+        trailScaleBoost = 1.14
+      } else if (returnAge < 3.0) {
+        trailMat.color.setHex(0xff7b24)
+        trailMat.opacity = 0.46
+        trailScaleBoost = 1.02
+      } else if (hasContact && contactQuality >= 0.7 && contactPower >= 0.85) {
+        trailMat.color.setHex(0xffdc42)
+        trailMat.opacity = 0.5
+        trailScaleBoost = 1.12
+      } else {
+        trailMat.color.setHex(0xffc154)
+        trailMat.opacity = 0.34
+      }
+
       if (!windupHoldBall && planarDist > 0.06 && animTick % 2 === 0) {
         trailPos[trailHead].set(targetBallX, targetBallY, targetBallZ)
         trailHead = (trailHead + 1) % TRAIL_COUNT
@@ -1215,7 +1331,7 @@ export function createPark(low: boolean): Park {
         const idx = (trailHead - 1 - i + TRAIL_COUNT) % TRAIL_COUNT
         const tp = trailPos[idx]
         const ageNorm = i / TRAIL_COUNT
-        const sc = tp.y < -5 ? 0.001 : (1 - ageNorm) * 0.92
+        const sc = tp.y < -5 ? 0.001 : (1 - ageNorm) * trailScaleBoost
         dummy.position.copy(tp)
         dummy.rotation.set(0, 0, 0)
         dummy.scale.set(sc, sc, sc)
@@ -1356,6 +1472,7 @@ export function createPark(low: boolean): Park {
         const u = clamp(swingAge / 0.14, 0, 1)
         const ease = 1 - Math.pow(1 - u, 3)
         batPivot.rotation.y = -1.25 - lean * 0.55 + ease * 3.15
+        batPivot.rotation.z = 0
         batMesh.rotation.z = -Math.PI * (0.42 + 0.22 * Math.sin(Math.PI * ease))
         batter.body.rotation.y = -0.3 + ease * 1.15
         batter.rightArm.rotation.x = -0.9 - ease * 0.4
@@ -1363,12 +1480,17 @@ export function createPark(low: boolean): Park {
         smearMat.opacity = swingAge < 0.18 ? (1 - swingAge / 0.18) * 0.65 : 0
         smearMesh.rotation.z = -0.4 + ease * 1.4
       } else {
-        const cock = -0.85 - lean * 0.75
+        // Subtle grounded athletic breathing & calm bat waggle while ready at the plate
+        const breath = Math.sin(animTick * 0.045) * 0.022
+        const waggle = Math.sin(animTick * 0.075) * 0.075 * (1 - lean * 0.65)
+        const cock = -0.85 - lean * 0.75 + waggle * 0.35
         batMesh.rotation.z = -Math.PI * 0.42
         batPivot.rotation.y = cock
+        batPivot.rotation.z = waggle
+        batter.body.position.y = -lean * 0.08 + breath
         batter.body.rotation.y = -lean * 0.32
-        batter.rightArm.rotation.x = -0.65 - lean * 0.35
-        batter.leftArm.rotation.x = -0.55 - lean * 0.35
+        batter.rightArm.rotation.x = -0.65 - lean * 0.35 + breath * 0.8
+        batter.leftArm.rotation.x = -0.55 - lean * 0.35 + breath * 0.8
         smearMat.opacity = 0
       }
     } else {
@@ -1388,12 +1510,43 @@ export function createPark(low: boolean): Park {
         runnerStride += rSpeed * 2.5
       }
       runner.root.rotation.y = runnerYaw
-      const swing = rSpeed > 0.004 ? Math.sin(runnerStride) * 0.85 : 0
-      runner.leftLeg.rotation.x = swing
-      runner.rightLeg.rotation.x = -swing
-      runner.leftArm.rotation.x = -swing * 0.9
-      runner.rightArm.rotation.x = swing * 0.9
-      runner.body.position.y = Math.abs(Math.cos(runnerStride)) * (rSpeed > 0.004 ? 0.09 : 0)
+      if (diveActive) {
+        // Head-first baseball dive animation reaching outstretched for the base bag
+        diveAge += dt
+        diveDustTimer += dt
+        const enter = 1 - Math.pow(1 - clamp(diveAge / 0.11, 0, 1), 3)
+        runner.body.rotation.x = enter * 1.42
+        runner.body.position.y = 0.28 + (1 - enter) * 0.24
+        runner.leftArm.rotation.x = -2.85 * enter
+        runner.rightArm.rotation.x = -2.95 * enter
+        runner.head.rotation.x = -0.65 * enter
+        runner.leftLeg.rotation.x = 0.12 * enter
+        runner.rightLeg.rotation.x = -0.18 * enter
+        runner.shadow.scale.set(1.0, 1 + enter * 0.48, 1)
+
+        if (diveAge < 0.42 && diveDustTimer >= 0.09) {
+          diveDustTimer = 0
+          spawnBurst(
+            frame.runner.x,
+            0.18,
+            frame.runner.z,
+            low ? 2 : 5,
+            diveQuality === 'perfect' ? 3.8 : 3.2,
+            0xc88a55,
+            diveQuality === 'perfect' ? 0x35e8ff : 0xf0dac0,
+          )
+        }
+      } else {
+        const swing = rSpeed > 0.004 ? Math.sin(runnerStride) * 0.85 : 0
+        runner.body.rotation.x = 0
+        runner.head.rotation.x = 0
+        runner.shadow.scale.set(1, 1, 1)
+        runner.leftLeg.rotation.x = swing
+        runner.rightLeg.rotation.x = -swing
+        runner.leftArm.rotation.x = -swing * 0.9
+        runner.rightArm.rotation.x = swing * 0.9
+        runner.body.position.y = Math.abs(Math.cos(runnerStride)) * (rSpeed > 0.004 ? 0.09 : 0)
+      }
 
       if (runner.marker) {
         runner.marker.position.y = 2.85 + Math.sin(animTick * 0.12) * 0.14
@@ -1475,21 +1628,37 @@ export function createPark(low: boolean): Park {
       }
     }
 
-    // --- 9. Pitcher Delivery & Step-Aside ---
+    // --- 9. Pitcher Delivery, Step-Aside & Subtle Idle Life ---
     const pitchT = clamp(frame.tick / Math.max(1, CONTACT * 0.22), 0, 1)
-    if (frame.tick < 42) {
+    if (frame.tick === 0) {
+      // Ready on the rubber with calm athletic breathing before delivery
+      const pBreath = Math.sin(animTick * 0.04 + 0.7) * 0.022
+      pitcher.root.position.set(0, 0, -15.4)
+      pitcher.root.rotation.y = 0
+      pitcher.body.position.y = pBreath
+      pitcher.body.rotation.x = 0.06
+      pitcher.leftArm.rotation.x = -0.14 + pBreath * 1.6
+      pitcher.rightArm.rotation.x = -0.14 - pBreath * 1.6
+      pitcher.leftLeg.rotation.x = 0
+      pitcher.rightLeg.rotation.x = 0
+    } else if (frame.tick < 42) {
       pitcher.root.position.set(0, 0, -15.4 + pitchT * 1.35)
       pitcher.root.rotation.y = 0
+      pitcher.body.position.y = 0
       pitcher.body.rotation.x = Math.sin(pitchT * Math.PI) * 0.45
       pitcher.rightArm.rotation.x = 0.7 - pitchT * 2.2
+      pitcher.leftArm.rotation.x = -0.35 * Math.sin(pitchT * Math.PI)
       pitcher.leftLeg.rotation.x = -0.35 * pitchT
       pitcher.rightLeg.rotation.x = 0.35 * pitchT
     } else {
       const aside = clamp((frame.tick - 42) / 36, 0, 1)
+      const pIdle = aside >= 1 ? Math.sin(animTick * 0.042 + 0.8) * 0.022 : 0
       pitcher.root.position.set(-1.55 * aside, 0, -14.05 - 1.15 * aside)
       pitcher.root.rotation.y = aside * 0.35
-      pitcher.body.rotation.x = 0
-      pitcher.rightArm.rotation.x = 0
+      pitcher.body.position.y = pIdle
+      pitcher.body.rotation.x = 0.05 * aside
+      pitcher.rightArm.rotation.x = -pIdle * 2.0
+      pitcher.leftArm.rotation.x = pIdle * 2.0
       pitcher.leftLeg.rotation.x = 0
       pitcher.rightLeg.rotation.x = 0
     }
@@ -1607,5 +1776,5 @@ export function createPark(low: boolean): Park {
     }
   }
 
-  return { scene, update, aftermath, setInning, dispose }
+  return { scene, update, aftermath, setInning, setBoard, dispose }
 }
