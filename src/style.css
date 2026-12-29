@@ -309,3 +309,27 @@ nav #modes{display:flex;align-items:center}
  #game[data-mode=result] #mission{display:none}
  #game[data-role=pitch] #scout,#game[data-role=pitch][data-mode=result] #scout{font-size:11px;top:58px}
 }
+
+/* Batting cue: beside the far end of the lane, clear of the ball, the scoreboard and the aim fan. */
+#cue{
+  position:absolute;z-index:1;left:calc(50% + 8.5vh);top:29.5%;pointer-events:none;
+  display:flex;align-items:center;gap:9px;padding:7px 13px 8px;border-radius:6px;border-left:5px solid var(--sun);
+  background:#0c2035ed;color:var(--paper);box-shadow:0 2px 0 #07122266;
+  font:700 clamp(15px,2.3vh,21px)/1 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap
+}
+#cue b{font:italic 900 1.5em/.9 'Barlow Condensed',sans-serif;color:var(--sun)}
+#cue b:empty{display:none}
+#cue[data-tone=now]{background:var(--sun);color:var(--ink);border-color:#fff}
+#cue[data-tone=aim]{border-color:var(--green)}
+#cue[data-tone=crush]{border-color:#fff;background:var(--sun);color:var(--ink)}
+#cue[data-tone=crush] b{color:var(--ink)}
+#cue[data-tone=danger]{background:var(--hot);border-color:#fff;color:#fff}
+#cue[data-tone=danger] b{color:#fff}
+@media(orientation:portrait){
+ #cue{left:calc(50% + 6vh);top:37.5%;padding:6px 9px 7px;border-left-width:4px;font-size:15px;flex-direction:column;align-items:flex-start;gap:3px}
+ #cue b{font-size:25px}
+}
+@media (prefers-reduced-motion:no-preference){
+ #cue[data-tone=crush],#cue[data-tone=now]{animation:cue .16s ease-out}
+ @keyframes cue{from{transform:scale(1.14)}}
+}

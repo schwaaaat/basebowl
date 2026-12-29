@@ -34,6 +34,8 @@ export function createView(host:HTMLElement){
   resize()
   window.addEventListener('resize',resize)
   let impact=-100, travel=false, lastTick=-1, aftermath=0, fovKick=0
+  // Lens push-in from the power lock until the bat meets the ball.
+  let loaded=false, push=0
   let returnTick=Infinity, lane:Base=2, loft=false, closeUp=0, framing=0, orbit=0
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   const offset=new T.Vector3()
@@ -57,7 +59,8 @@ export function createView(host:HTMLElement){
       park.setBoard?.(board)
     },
     update(f:Frame){
-      if(f.tick===0){travel=false;impact=-100;lastTick=-1;aftermath=0;returnTick=Infinity;fovKick=0;closeUp=0;loft=false}
+      if(f.tick===0){travel=false;impact=-100;lastTick=-1;aftermath=0;returnTick=Infinity;fovKick=0;closeUp=0;loft=false;loaded=false}
+      if(f.powerLocked!==undefined && !reduced)loaded=true
       const contact=f.events.find(e=>e.kind==='contact')
       if(contact){
         travel=true;impact=f.tick
@@ -66,7 +69,7 @@ export function createView(host:HTMLElement){
         loft=!!v && v.y>5
         // Lock the initial line of sight. Nearest rack changes halfway to second.
         lane=!v||Math.abs(v.x)<Math.abs(v.z)*.42?2:v.x>0?1:3
-        if(!reduced)fovKick=Math.min(4.2,1.6+2.6*(contact.power??.7)*(.45+.55*(contact.quality??.5)))
+        if(!reduced)fovKick=1.4+4*(contact.power??.7)*(contact.quality??.5)**2
       }
       if(f.events.some(e=>e.kind==='rack'))impact=f.tick
       if(f.events.some(e=>e.kind==='return'))returnTick=f.tick
@@ -154,12 +157,13 @@ export function createView(host:HTMLElement){
         if(framing)camera.setViewOffset(camera.aspect,1,0,framing,camera.aspect,1)
         else camera.clearViewOffset()
       }
-      if(fovKick>.02){
-        fovKick*=Math.exp(-Math.min(dt,.08)*11)
-        camera.fov=baseFov+fovKick
-        camera.updateProjectionMatrix()
-      }else if(camera.fov!==baseFov){
-        camera.fov=baseFov
+      const lean=loaded && !travel && !f.play && !pitching ? 1 : 0
+      push+=(lean-push)*(1-Math.exp(-Math.min(dt,.08)*(lean?7:13)))
+      if(Math.abs(push-lean)<.004)push=lean
+      fovKick=fovKick>.02?fovKick*Math.exp(-Math.min(dt,.08)*11):0
+      const fov=baseFov+fovKick-push*2.6
+      if(camera.fov!==fov){
+        camera.fov=fov
         camera.updateProjectionMatrix()
       }
       if(!reduced && f.tick-impact<14)camera.rotateZ(Math.sin(f.tick-impact)*.012*(1-(f.tick-impact)/14))

@@ -5,13 +5,13 @@ import { decideAiSwing } from './aiBatter'
 import { decodeSwipe,type SwipeSample } from './swipe'
 import { formatReelSummary,freshReel,recordHighlight } from './highlights'
 import { CHALLENGES,challengeSeed,checkChallenge,createChallengeInning,loadCompletedChallenges,markChallengeComplete,type Challenge,type ChallengeProgress } from './challenges'
-import { createSimulation,DIVE_MAX,DIVE_MIN,SIDE,WINDOW,initEngine,powerAtTick,weightForSeed } from './engine'
+import { ARROW_TICK,createSimulation,DIVE_MAX,DIVE_MIN,SIDE,WINDOW,initEngine,powerAtTick,weightForSeed } from './engine'
 import { chooseShift,decide } from './defense'
 import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
 import { createAudio } from './audio'
 import { createBowlingScreen } from './bowlingScreen'
-import { closeFinishCall,diveCall,dragCall,highlightCall,inningSummary,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
+import { battingCall,closeFinishCall,diveCall,dragCall,highlightCall,inningSummary,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
 import { dailySeed,loadCareer,recordInning,saveCareer } from './stats'
 import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,formatWeightBadge } from './hud'
 
@@ -27,8 +27,28 @@ const pitchBtn=$<HTMLButtonElement>('#pitch-btn'), weights=$('#weights'), modes=
 const highlight=$('#highlight'),mission=$('#mission'),bonus=$('#bonus'),clearStands=$('#clear-stands')
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const reads={left:'Shifted left · 1st & 2nd open',right:'Shifted right · 2nd & 3rd open',center:'Deep center'}
+// The arrows are a place on the lane, so a faster ball reaches them sooner.
+const arrowTick=(f:Frame)=>Math.round((f.contactTick??CONTACT)*ARROW_TICK/CONTACT)
+const lockPower=(f:Frame)=>powerAtTick(ARROW_TICK+f.tick-arrowTick(f))
 const isSplit=(up:Pin[])=>up.length===2 && Math.hypot(up[0].pos.x-up[1].pos.x,up[0].pos.z-up[1].pos.z)>1.5
 
+// Sits beside the far end of the lane, so the next instruction is already in view.
+const cue=document.createElement('div')
+cue.id='cue'
+cue.hidden=true
+cue.setAttribute('aria-hidden','true')
+cue.append(document.createElement('b'),document.createElement('span'))
+game.append(cue)
+let cueKey=''
+function setCue(tone='',lead='',text=''){
+  const key=tone+'|'+lead+'|'+text
+  if(key===cueKey)return
+  cueKey=key
+  cue.hidden=!tone
+  cue.dataset.tone=tone
+  cue.firstElementChild!.textContent=lead
+  cue.lastElementChild!.textContent=text
+}
 function cancelEffects(){
   for(const el of [impact,flash,field])for(const a of el.getAnimations())a.cancel()
   impact.textContent=''
@@ -205,6 +225,7 @@ async function start(){
     if(!scout.hidden)scouting(sim.frame)
     game.dataset.mode=next
     game.classList.remove('danger')
+    if(next!=='pitch')setCue()
     $('#swing span').textContent=label
     $('#hint').textContent=hint
     $('#bail').hidden=next!=='pitch' || replaying || pitching
@@ -340,7 +361,7 @@ async function start(){
         ? obituary(beforeState.batter,state.deaths.length,seed)
         : deadScorer!=null
           ? dragCall(deadScorer,'home',seed)
-          : ruling(play,seed)
+          : swingRuling(play)
     if(!state.over && !pitching){
       if(sim.frame.dive)line=diveCall(sim.frame.dive.quality==='perfect',diveSaved,seed)
       else if(box.turkeys>prevTurkeys || (['clear','homer'].includes(play.result) && box.clearStreak>=3) || (['safe','clear','homer'].includes(play.result) && box.currentStreak>=3))
@@ -373,6 +394,13 @@ async function start(){
     lastBoardDetail=tel.primary
     syncJumbotron(lastBoardTitle,lastBoardDetail)
     coastRemaining=0
+  }
+  /** Comment on the swing when it was the story. Otherwise the plain ruling says more. */
+  function swingRuling(play:Play){
+    const power=input.power??sim.frame.lean,q=contactQuality
+    const notable=play.result!=='taken' && input.releaseTick!==null
+      && (power>=.96 || (q!==undefined && (q>=.85 || q<.45)) || (power<.7 && ['out','foul','miss','whiff'].includes(play.result)))
+    return notable?battingCall(power,q,play.result,seed):ruling(play,seed)
   }
   function startReplay(top=false){
     const source=top?reel.top?.input:lastInput
@@ -531,10 +559,8 @@ async function start(){
       }
       input.holdTick=sim.frame.tick
       input.powerTick=input.holdTick
-      input.power=powerAtTick(input.powerTick)
-      const pct=Math.round(input.power*100)
+      input.power=lockPower(sim.frame)
       game.dataset.batStep='aim'
-      punch(pct===100?'Max crush!':'Power '+pct+'%!')
       $('#swing span').textContent='Step 2 · Release to swing!'
       $('#hint').textContent='Release on 3B · ◆ HR · 2B · ◆ HR · 1B'
       return true
@@ -586,6 +612,8 @@ async function start(){
     if(replaying || pitching)return
     if(mode==='pitch' && input.releaseTick===null && input.bailTick===undefined){
       input.bailTick=Math.max(1,sim.frame.tick)
+      audio.fanfare?.('bail')
+      setCue()
       $('#swing span').textContent='Taking pitch'
       $('#bail').hidden=true
       game.classList.remove('danger')
@@ -697,6 +725,19 @@ async function start(){
     else begin()
   }
   window.onkeyup=e=>{if(e.code==='Space' && pointer===null)release()}
+  function batCue(f:Frame){
+    if(replaying || pitching || mode!=='pitch' || input.releaseTick!==null || input.bailTick!==undefined){setCue();return}
+    const locked=input.powerTick!==undefined
+    const pct=Math.round((input.power??0)*100)
+    if(f.inside && f.tick>=44)setCue('danger','Inside!','Bail!')
+    else if(locked)setCue(pct>=95?'crush':'aim',pct+'%','Release on band!')
+    else if(input.holdTick!==Infinity)setCue('aim','','Release on band!')
+    else{
+      const late=f.tick-arrowTick(f)
+      if(late>=14)setCue('aim','','Tap on a band!')
+      else setCue(Math.abs(late)<=6?'now':'arrows','','Hold at arrows')
+    }
+  }
   function meter(f:Frame){
     const ct=f.contactTick??CONTACT
     const t=f.tick+1-ct
@@ -741,6 +782,7 @@ async function start(){
     if(f.play)finish(f.play)
   }
   function feedback(f:Frame){
+    if(mode==='pitch')batCue(f)
     if(!pitching && mode==='pitch' && input.releaseTick===null)meter(f)
     if(mode==='flight' && f.base){
       const up=f.pins.filter(p=>p.base===f.base && !p.down)

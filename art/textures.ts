@@ -44,6 +44,9 @@ export type ParkTextures = {
   oil?: T.Texture
   lane?: T.Texture
   timing?: T.Texture
+  /** The plate bands alone, and their callouts for the outer edge of the lane. */
+  bands?: T.Texture
+  tabs?: T.Texture
   flyer?: T.Texture
   anvil?: T.Texture
   maple?: T.Texture
@@ -342,7 +345,9 @@ function createPinTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
 // boards and repeat on each shoulder so the ball never covers both labels.
 export const timingStops = [-1.9,-.9,-.45,.45,.9,1.9]
 export const timingColors = [0x12dbff,0xffcd32,0x19ec91,0xffcd32,0xff6652]
-function platePaint(reg: ArtRegistry) {
+const timingNames = ['3B','◆ HR','2B','◆ HR','1B']
+const css = (hex:number) => '#'+hex.toString(16).padStart(6,'0')
+function platePaint(reg: ArtRegistry, labels = true) {
   const pair = makeCanvas(720,1230)
   if (!pair) return
   const [canvas,c] = pair
@@ -354,13 +359,13 @@ function platePaint(reg: ArtRegistry) {
     const start = timingStops[i], end = timingStops[i+1]
     const mid = (start+end)/2
     const gold = i%2 === 1
-    const ink = '#'+timingColors[i].toString(16).padStart(6,'0')
+    const ink = css(timingColors[i])
     c.fillStyle = ink
-    c.globalAlpha = gold ? .62 : .48
+    c.globalAlpha = labels ? gold ? .62 : .48 : gold ? .8 : .66
     c.fillRect(-1.17,start+.02,2.34,end-start-.04)
     c.globalAlpha = 1
     c.fillRect(-1.17,mid-.036,2.34,.072)
-    for (const side of [-1,1]) {
+    if (labels) for (const side of [-1,1]) {
       c.save()
       c.translate(side*.851,mid)
       c.fillStyle = '#092139'
@@ -374,9 +379,46 @@ function platePaint(reg: ArtRegistry) {
       c.fillStyle = ink
       c.font = '900 32px Arial'
       c.scale(.01,.01)
-      c.fillText(gold ? '◆ HR' : i === 0 ? '3B' : i === 2 ? '2B' : '1B',0,1,gold ? 54 : 48)
+      c.fillText(timingNames[i],0,1,gold ? 54 : 48)
       c.restore()
     }
+  }
+  return finishCanvasTexture(reg,canvas)
+}
+
+// Callouts for the clay beside the lane, each pointing back at its own band.
+// Nobody stands there, so one set is enough.
+export const tabWidth = .96
+function plateTabs(reg: ArtRegistry) {
+  const pair = makeCanvas(384,1640)
+  if (!pair) return
+  const [canvas,c] = pair
+  c.scale(400,400)
+  c.translate(0,2.2)
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  c.lineJoin = 'round'
+  for (let i=0;i<5;i++) {
+    const start = timingStops[i], end = timingStops[i+1]
+    const mid = (start+end)/2, half = Math.min(.36,(end-start)/2-.022)
+    c.beginPath()
+    c.moveTo(.03,mid)
+    c.lineTo(.19,mid-half)
+    c.lineTo(tabWidth-.03,mid-half)
+    c.lineTo(tabWidth-.03,mid+half)
+    c.lineTo(.19,mid+half)
+    c.closePath()
+    c.fillStyle = '#071a2e'
+    c.fill()
+    c.strokeStyle = c.fillStyle = css(timingColors[i])
+    c.lineWidth = .035
+    c.stroke()
+    c.save()
+    c.translate(.55,mid+.012)
+    c.scale(.01,i%2 ? .0118 : .0142)
+    c.font = '900 '+(i%2 ? 31 : 41)+'px Arial'
+    c.fillText(timingNames[i],0,0,68)
+    c.restore()
   }
   return finishCanvasTexture(reg,canvas)
 }
@@ -772,6 +814,8 @@ export function createParkTextures(reg: ArtRegistry, low: boolean): ParkTextures
     maple: createMapleLaneTexture(reg),
     lane: createMapleLaneTexture(reg,false),
     timing: platePaint(reg),
+    bands: platePaint(reg,false),
+    tabs: plateTabs(reg),
     flyer: createBallTexture(reg,8),
     anvil: createBallTexture(reg,16),
     pin: createPinTexture(reg),

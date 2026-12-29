@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {
   BALL_RADIUS,
+  FENCE,
   BASES,
   CONTACT,
   PIN_HEIGHT,
@@ -26,7 +27,9 @@ import {
   type HumanoidRig,
   type UniformPalette,
 } from '../art/geometry'
-import { ArtRegistry, createParkTextures, type ParkTextures } from '../art/textures'
+import { ArtRegistry, createParkTextures, tabWidth, timingColors, timingStops, type ParkTextures } from '../art/textures'
+
+type LaneMesh = T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>
 
 const MAX_PINS = 30
 const PARTICLE_COUNT = 64
@@ -522,6 +525,143 @@ export function createPark(low: boolean): Park {
   const lane = createLaneHud(scene,reg,textures)
   let batting = true
   let lockedPower: number | null = null
+  let lockAge = 999
+  let aimGlow = 0
+
+  // --- Two-beat batting: the arrows own the first beat, the plate owns the second ---
+  // The lane art builds these in order: bands, hot strip, ball edge, live tag, arrow outline, arrows, bloom, aim fan.
+  const [bandMesh,hotMesh,edgeMesh,tagMesh,outlineMesh,arrowMesh,bloomMesh,fanGroup] = lane.hud.children as
+    [LaneMesh,LaneMesh,LaneMesh,LaneMesh,LaneMesh,LaneMesh,LaneMesh,T.Group]
+  const fanMeshes = fanGroup.children as LaneMesh[]
+  const fanInk = fanMeshes.map(mesh => mesh.material.opacity)
+  if (textures.bands) bandMesh.material.map = textures.bands
+  outlineMesh.material.transparent = true
+  const lanePlane = reg.geo(new T.PlaneGeometry(1,1)).rotateX(-Math.PI/2)
+  const laneInk = (geo:T.BufferGeometry,y:number,order:number,additive = false) => {
+    const mesh = new T.Mesh(geo,reg.mat(new T.MeshBasicMaterial({transparent:true,depthWrite:false,
+      blending:additive ? T.AdditiveBlending : T.NormalBlending})))
+    mesh.position.y = y
+    mesh.renderOrder = order
+    return mesh
+  }
+  const TARGET_Z = -5.05
+  // A fixed line and ring mark the spot. A second ring closes on them with the ball.
+  const targetBar = laneInk(lanePlane,.041,4)
+  targetBar.position.z = TARGET_Z
+  const ringGeo = reg.geo(new T.RingGeometry(.92,1,low ? 32 : 56)).rotateX(-Math.PI/2)
+  const targetRing = laneInk(ringGeo,.043,4), closingRing = laneInk(ringGeo,.045,5)
+  targetRing.position.z = closingRing.position.z = TARGET_Z
+  targetRing.scale.setScalar(.62)
+  // The ball's exact depth, drawn from rail to rail with a pointer into the callouts.
+  const laserGlow = laneInk(lanePlane,.047,5), laserCore = laneInk(lanePlane,.05,6)
+  laserGlow.position.x = laserCore.position.x = .03
+  const pointerShape = new T.Shape()
+  pointerShape.moveTo(1.24,-.17)
+  pointerShape.lineTo(1.24,.17)
+  pointerShape.lineTo(1.55,0)
+  pointerShape.closePath()
+  const laserTip = laneInk(reg.geo(new T.ShapeGeometry(pointerShape)).rotateX(-Math.PI/2),.055,8)
+  const tabs = laneInk(lanePlane,.041,6), tabHot = laneInk(lanePlane,.039,5)
+  tabs.material.map = textures.tabs ?? null
+  tabs.visible = !!textures.tabs
+  tabs.position.set(1.5+tabWidth/2,.041,-.15)
+  tabs.scale.set(tabWidth,1,4.1)
+  tabHot.position.x = 1.55+tabWidth/2
+  lane.hud.add(targetBar,targetRing,closingRing,laserGlow,laserCore,laserTip,tabs,tabHot)
+
+  // One frame and one arc of fence, moved to whatever the release would hit.
+  const frameShape = new T.Shape()
+  const corners = (path:T.Path,x:number,z:number) => path.moveTo(-x,-z).lineTo(x,-z).lineTo(x,z).lineTo(-x,z).closePath()
+  corners(frameShape,2.56,2.71)
+  const frameHole = new T.Path()
+  corners(frameHole,2.2,2.35)
+  frameShape.holes.push(frameHole)
+  const rackGlow = laneInk(reg.geo(new T.ShapeGeometry(frameShape)).rotateX(-Math.PI/2),.06,2)
+  const FENCE_ARC = .42
+  const fenceGlow = laneInk(reg.geo(new T.CylinderGeometry(FENCE-.25,FENCE-.25,3.1,low ? 8 : 14,1,true,
+    Math.PI-FENCE_ARC/2,FENCE_ARC)),1.55,2)
+  fenceGlow.material.side = T.BackSide
+  rackGlow.visible = fenceGlow.visible = false
+  scene.add(rackGlow,fenceGlow)
+
+  /** Runs after lane.update, which sets the shared geometry for this ball position. */
+  const dressLane = (z:number,power:number|null,pulse:number,dt:number) => {
+    rackGlow.visible = fenceGlow.visible = false
+    if (!lane.hud.visible) return
+    // Without a lock the plate still lights once the arrows are behind the ball.
+    const aiming = power !== null || z > -4.1
+    aimGlow += ((aiming ? 1 : 0)-aimGlow)*(1-Math.exp(-dt*24))
+    if (aiming && aimGlow > .985) aimGlow = 1
+    const crossing = z >= timingStops[0] && z <= timingStops[5]
+    let strip = 0
+    while (strip < 4 && z > timingStops[strip+1]) strip++
+    const color = timingColors[strip]
+
+    bandMesh.material.opacity = .22+.78*aimGlow
+    hotMesh.material.opacity = .92*aimGlow
+    edgeMesh.visible = false
+    tabs.material.opacity = .22+.78*aimGlow
+    tabHot.visible = crossing && aimGlow > .3
+    if (tabHot.visible) {
+      const start = timingStops[strip], end = timingStops[strip+1]
+      tabHot.position.z = (start+end)/2
+      tabHot.scale.set(tabWidth+.02,1,Math.min(.86,end-start+.1))
+      tabHot.material.color.setHex(color).lerp(auraWhite,.25+.25*pulse)
+    }
+    laserCore.visible = laserGlow.visible = laserTip.visible = aimGlow > .3 && z < 2.1
+    if (laserCore.visible) {
+      laserCore.position.z = laserGlow.position.z = laserTip.position.z = z
+      // A dark edge keeps the white line sharp over the pale plate and the bright bands.
+      laserCore.scale.set(2.62,1,.07)
+      laserGlow.scale.set(2.62,1,.17)
+      laserGlow.material.opacity = .9*aimGlow
+      laserGlow.material.color.setHex(0x071a2e)
+      laserTip.material.color.copy(auraWhite)
+    }
+
+    // The fan turns with the ball. It stays faint until a release would actually connect.
+    fanGroup.visible = fanGroup.visible && aimGlow > .3
+    tagMesh.visible = tagMesh.visible && fanGroup.visible
+    const certainty = crossing ? 1 : .38
+    for (let i=0;i<fanMeshes.length;i++) fanMeshes[i].material.opacity = fanInk[i]*certainty*aimGlow
+    tagMesh.material.opacity = crossing ? 1 : .5
+    if (crossing && aimGlow > .3) {
+      if (strip%2) {
+        fenceGlow.visible = true
+        fenceGlow.rotation.y = (strip === 1 ? 1 : -1)*Math.PI/8
+        fenceGlow.material.opacity = .5+.2*pulse
+        fenceGlow.material.color.setHex(0xffe45c)
+      } else {
+        const c = centers[2-strip/2]
+        rackGlow.visible = true
+        rackGlow.position.set(c.x,.06,c.z)
+        rackGlow.rotation.y = Math.atan2(c.x,c.z)
+        rackGlow.material.color.setHex(color)
+        rackGlow.material.opacity = .62+.3*pulse
+      }
+    }
+
+    // Step 1. Seven clear arrows, then a white flash when the lock would be perfect.
+    const distance = Math.abs(z-TARGET_Z)
+    const sweet = 1-T.MathUtils.smoothstep(distance,.2,.42)
+    const rest = 1-aimGlow
+    arrowMesh.material.color.setScalar(power === null ? 1+1.7*rest*(1-sweet) : 1).multiplyScalar(1-.62*aimGlow)
+    outlineMesh.material.opacity = 1-.55*aimGlow
+    bloomMesh.material.opacity *= .15+.85*rest
+    const show = rest*T.MathUtils.smoothstep(z,-13.4,-11)
+    targetBar.visible = targetRing.visible = closingRing.visible = show > .02
+    if (show > .02) {
+      targetBar.scale.set(2.4,1,.07+.09*sweet)
+      targetBar.material.color.copy(auraGold).lerp(auraWhite,sweet)
+      targetBar.material.opacity = show*(.62+.38*sweet)
+      targetRing.material.color.copy(targetBar.material.color)
+      targetRing.material.opacity = show*(.5+.5*sweet)
+      closingRing.scale.setScalar(.62+Math.min(1.5,distance*.3)+(z > TARGET_Z ? distance*.2 : 0))
+      closingRing.material.color.copy(targetBar.material.color)
+      // Once the moment has gone the ring opens and fades instead of asking again.
+      closingRing.material.opacity = show*(z > TARGET_Z ? 1-T.MathUtils.smoothstep(distance,.25,.9) : 1)
+    }
+  }
   const auraGold = new T.Color(0xffbf16)
   const auraWhite = new T.Color(0xfffcce)
 
@@ -639,9 +779,12 @@ export function createPark(low: boolean): Park {
     if (prevTick<=0) pitcher.root.position.x = batting ? 0 : -1.02
     if (batting) {
       setPitchPreview(null)
-      if (prevTick<=0) lane.update(ballMesh.position.z,true,false)
+      if (prevTick<=0) {
+        lane.update(ballMesh.position.z,true,false)
+        dressLane(ballMesh.position.z,null,0,0)
+      }
     }
-    else lane.hud.visible = cueGroup.visible = ballHalo.visible = curve.visible = false
+    else rackGlow.visible = fenceGlow.visible = lane.hud.visible = cueGroup.visible = ballHalo.visible = curve.visible = false
   }
 
   const ballShadow = new T.Mesh(
@@ -739,7 +882,8 @@ export function createPark(low: boolean): Park {
   const ump = createHumanoidRig(reg,textures,{
     role:'umpire', jersey:0x152537,pants:0x454e59,cap:0x0d1828,accent:0xeff0da,skin:0xb97250,
   },low)
-  ump.root.position.set(.91,0,1.66)
+  // Far enough back that the bands and their callouts stay clear.
+  ump.root.position.set(.91,0,2.32)
   ump.root.rotation.y = -2.52
   ump.leftLeg.position.x = -.24
   ump.rightLeg.position.x = .24
@@ -1222,6 +1366,8 @@ export function createPark(low: boolean): Park {
       flights[i].seat = -1
     }
     lockedPower = null
+    lockAge = 999
+    aimGlow = 0
     hasSwung = false
     swingAge = 999
     hasContact = false
@@ -1303,6 +1449,12 @@ export function createPark(low: boolean): Park {
   }
 
   const centers = [center(1),center(2),center(3)]
+  const barrel = new T.Vector3()
+  const lockPower = (power:number,frame:Frame) => {
+    lockedPower = clamp(power,0,1)
+    lockAge = 0
+    spawnShockwave(frame.ball.x,frame.ball.z,0xffcd29,lockedPower >= .95 ? 1.9 : 1.3,.29)
+  }
   const activeStanding = new Array<Pin>(10)
   const lights = new Uint8Array(MAX_PINS).fill(1)
   const update = (frame: Frame): void => {
@@ -1323,8 +1475,7 @@ export function createPark(low: boolean): Park {
         const p = ev.pos ?? frame.ball
         fanHit(ev.seat,ev.tick,p.x,p.y,p.z)
       } else if (ev.kind === 'powerLock' && lockedPower === null) {
-        lockedPower = clamp(ev.power ?? frame.powerLocked ?? frame.lean,0,1)
-        spawnShockwave(frame.ball.x,frame.ball.z,0xffcd29,1.42,.29)
+        lockPower(ev.power ?? frame.powerLocked ?? frame.lean,frame)
       } else if (ev.kind === 'swing') {
         hasSwung = true
         swingAge = 0
@@ -1397,8 +1548,7 @@ export function createPark(low: boolean): Park {
 
     updateFlights(dt)
     if (frame.powerLocked != null && lockedPower === null) {
-      lockedPower = clamp(frame.powerLocked,0,1)
-      spawnShockwave(frame.ball.x,frame.ball.z,0xffcd29,1.42,.29)
+      lockPower(frame.powerLocked,frame)
     }
 
     if (frame.dive && !diveActive) {
@@ -1413,6 +1563,7 @@ export function createPark(low: boolean): Park {
     }
 
     swingAge += dt
+    lockAge += dt
     pickupAge += dt
     returnAge += dt
     foulFlashAge += dt
@@ -1756,14 +1907,17 @@ export function createPark(low: boolean): Park {
 
     const locked = lockedPower !== null
     lane.update(targetBallZ,isPitchIncoming,locked)
+    dressLane(targetBallZ,lockedPower,pulse,dt)
     cueGroup.visible = ballHalo.visible = isPitchIncoming
     if (isPitchIncoming) {
       ballHalo.position.set(targetBallX,.061,targetBallZ)
       if (lockedPower !== null) {
         ballHaloMat.color.setHex(0x21e4ff).lerp(auraGold,T.MathUtils.smoothstep(lockedPower,.42,.88))
         if (lockedPower >= .95) ballHaloMat.color.lerp(auraWhite,.91)
-        ballHaloMat.opacity = .98
-        ballHalo.scale.setScalar(1.03+lockedPower*.16+pulse*.04)
+        // Full for the lock itself, then out of the way of the timing line.
+        const settle = T.MathUtils.smoothstep(lockAge,.12,.3)
+        ballHaloMat.opacity = .98-.76*settle
+        ballHalo.scale.setScalar(1.03+lockedPower*.16+pulse*.04-.14*settle)
       } else {
         ballHaloMat.color.setHex(insideAlert ? 0xff3b52 : 0xffde69)
         ballHaloMat.opacity = .66+pulse*.19
@@ -1818,8 +1972,16 @@ export function createPark(low: boolean): Park {
       smearMat.opacity = 0
     }
     if (batter.root.visible && !isDead) {
-      const stride = lean * clamp((frame.tick - CONTACT) / 20, -1, 1)
-      batter.root.position.set(-1.28 + lean * 0.54, 0, 0.16 + stride * 0.48)
+      const locked = lockedPower !== null
+      const stride = lean * clamp((frame.tick - (frame.contactTick ?? CONTACT)) / 20, -1, 1)
+      // Wind up with a small overshoot, then hold. Released, the same coil drives the swing.
+      const wind = locked ? clamp(lockAge / .13,0,1) : 0
+      const coil = wind ? (wind + .42 * Math.sin(wind * Math.PI)) * (.62 + .38 * (lockedPower ?? 0)) : 0
+      // Load away from the plate so the bands stay in view, and step into the ball on the swing.
+      const step = locked ? .16 + .34 * (hasSwung ? T.MathUtils.smoothstep(swingAge,0,.09) : 0) : .54
+      batter.root.position.set(-1.28 + lean * step, 0, 0.16 + stride * 0.48)
+      // Over the back shoulder. The swing then comes round from the catcher's side.
+      const cocked = T.MathUtils.lerp(-.85 - lean * .75,1.1,coil)
       batter.leftLeg.position.x = -0.27
       batter.rightLeg.position.x = 0.27
       batter.head.rotation.y = 1.08
@@ -1827,28 +1989,33 @@ export function createPark(low: boolean): Park {
       batter.body.position.y = -lean * 0.08
 
       if (swingAge < 0.38) {
-        const u = clamp(swingAge / 0.14, 0, 1)
+        const u = clamp(swingAge / (locked ? 0.105 : 0.14), 0, 1)
         const follow = T.MathUtils.smoothstep(swingAge,.14,.38)
         const ease = (1-(1-u)**2)*(1-follow)
-        batPivot.rotation.y = -.85 - lean * .75 - ease * 2.7
+        batPivot.rotation.y = !locked ? T.MathUtils.lerp(cocked,-4.3,ease)
+          : follow ? T.MathUtils.lerp(.3,cocked,follow) : T.MathUtils.lerp(cocked-Math.PI*2,.3,ease)
         batter.head.rotation.y = 1.08-ease*.79
         batPivot.rotation.z = 0
-        batMesh.rotation.z = -Math.PI * (0.42 + 0.22 * Math.sin(Math.PI * ease))
-        batter.body.rotation.y = -lean*.32 + ease*.98
+        batMesh.rotation.z = -Math.PI * (0.42 - .23 * coil * (1-ease) + (locked ? .08 : .22) * Math.sin(Math.PI * ease))
+        batter.body.rotation.y = -lean*.32 - coil*.42*(1-ease) + ease*(.98+coil*.3)
+        batter.body.position.y -= coil*.09*(1-ease)
+        batter.leftLeg.rotation.x = coil*.5*(1-ease)
         batter.rightArm.rotation.x = -0.9 - ease * 0.4
         batter.leftArm.rotation.x = -0.9 - ease * 0.25
-        smearMat.opacity = swingAge < 0.18 ? (1 - swingAge / 0.18) * 0.65 : 0
+        smearMat.opacity = swingAge < 0.18 ? (1 - swingAge / 0.18) * (locked ? .3 + .35 * lean : .65) : 0
         smearMesh.rotation.z = -0.4 + ease * 1.4
       } else {
         // Subtle grounded athletic breathing & calm bat waggle while ready at the plate
         const breath = Math.sin(animTick * 0.045) * 0.022
         const waggle = Math.sin(animTick * 0.075) * 0.075 * (1 - lean * 0.65)
-        const cock = -0.85 - lean * 0.75 + waggle * 0.35
-        batMesh.rotation.z = -Math.PI * 0.42
+        const cock = cocked + waggle * 0.35 * (1 - wind)
+        batMesh.rotation.z = -Math.PI * (.42 - .23 * coil)
         batPivot.rotation.y = cock
-        batPivot.rotation.z = waggle
-        batter.body.position.y = -lean * 0.08 + breath
-        batter.body.rotation.y = -lean * 0.32
+        batPivot.rotation.z = waggle * (1 - wind)
+        batter.body.position.y = -lean * 0.08 + breath * (1 - wind) - coil * .09
+        batter.body.rotation.y = -lean * 0.32 - coil * .42
+        batter.leftLeg.rotation.x = coil * .5
+        batter.head.rotation.y = 1.08 + coil * .3
         batter.rightArm.rotation.x = -0.65 - lean * 0.35 + breath * 0.8
         batter.leftArm.rotation.x = -0.55 - lean * 0.35 + breath * 0.8
         smearMat.opacity = 0
@@ -1861,6 +2028,13 @@ export function createPark(low: boolean): Park {
       // Keep the knob in the batting glove throughout the follow-through.
       batter.rightArm.updateMatrix()
       batPivot.position.set(0,-.575,.057).applyMatrix4(batter.rightArm.matrix)
+      if (lockedPower !== null && !hasSwung && lockAge >= .06 && lockAge-dt < .06) {
+        // Struck off the barrel as it reaches the top of the coil.
+        const full = lockedPower >= .95
+        batMesh.updateWorldMatrix(true,false)
+        barrel.set(0,1.18,0).applyMatrix4(batMesh.matrixWorld)
+        spawnBurst(barrel.x,barrel.y,barrel.z,(full ? 18 : 7)>>(low ? 1 : 0),full ? 4.6 : 2.7,0xffc425,full ? 0xfffbe0 : 0xffe27a)
+      }
     }
     // --- 7. Active Runner & Cyan Basepath Progress Wake ---
     runner.root.visible = showRunner && !isDead
