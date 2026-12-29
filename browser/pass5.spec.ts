@@ -473,6 +473,28 @@ test('version stamp shows up, rockets knock out the fielder, and power splits cl
   await expect(page.locator('#bonus')).toContainText(/Diehard \+[1-9]/)
 })
 
+test('Play of the Game homer replay holds the Inning Over card until the bleacher cascade finishes',async({page})=>{
+  await open(page,'?seed=1')
+  // 1) Hit a bleacher-pachinko homer so Play of the Game is a homer.
+  await play(page,171)
+  await advance(page,3600)
+  // 2) Strike out three times to end the inning.
+  for(let n=0;n<12 && !await page.locator('#box').isVisible();n++)await play(page,80)
+  await expect(page.locator('#box')).toBeVisible()
+  await expect(page.locator('#highlight')).toBeVisible()
+  // 3) Launch Play of the Game!
+  await page.locator('#highlight').click()
+  await mode(page,'pitch')
+  // Advance past the fence crossing into the bleacher cascade: Inning Over card must STILL be hidden!
+  await advance(page,5200)
+  await expect(page.locator('#replay-tag')).toBeVisible()
+  await expect(page.locator('#box')).toBeHidden()
+  // Once the cascade finishes and the ball stops, the Inning Over card returns cleanly.
+  await untilRuled(page)
+  await expect(page.locator('#replay-tag')).toBeHidden()
+  await expect(page.locator('#box')).toBeVisible()
+})
+
 test('standard controller separates pitch, lock and release, then opens modes',async({page})=>{
   await page.addInitScript(()=>{
     Object.defineProperty(navigator,'getGamepads',{value:()=>[{

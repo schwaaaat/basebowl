@@ -195,7 +195,7 @@ async function start(){
   if(practice)seed=drillSeed
   let sim=createSimulation(seed,decisions)
   let input:Swing={seed,holdTick:0,releaseTick:null}, lastInput:Swing|null=null
-  let mode:'ready'|'pitch'|'flight'|'result'='ready', replaying=false
+  let mode:'ready'|'pitch'|'flight'|'result'='ready', replaying=false, replayCoasting=false, replayCoastElapsed=0
   let previous=performance.now(),remaining=0,freeze=0,returnTick=0
   let contactTick=0,contactQuality:number|undefined,exitSpeed:number|undefined
   let leaveAtThrow:number[]=[],coastRemaining=0,boardFlash=''
@@ -381,25 +381,48 @@ async function start(){
       :Math.abs(offset)===lift?'HR gap':['3rd','2nd','1st'][lane+1]
     label.textContent='Last '+tick+' · '+zone
   }
+  function shouldCoastReplay(f:Frame){
+    if(!f.play || !sim.coast)return false
+    if(f.play.result==='homer' || f.play.result==='death')return true
+    const v=f.ballVel
+    return !!v && Math.hypot(v.x,v.y,v.z)>.85
+  }
+  function replayCoastDone(f:Frame,elapsed:number){
+    if(!f.play)return true
+    if(f.play.result==='homer'){
+      if(f.cleanExit)return elapsed>=2.8
+      const v=f.ballVel, spd=v?Math.hypot(v.x,v.y,v.z):0
+      const lastHit=f.fanHits?.at(-1)?.tick
+      const sinceHit=lastHit!==undefined?((f.coastTick??f.tick)-lastHit)/HZ:Infinity
+      // Wait until every struck spectator has fallen and the ball stops moving (up to the 5s coast cap).
+      return elapsed>=5 || (elapsed>=1.2 && spd<=.75 && sinceHit>=.85)
+    }
+    if(f.play.result==='death')return elapsed>=2.6
+    const v=f.ballVel, spd=v?Math.hypot(v.x,v.y,v.z):0
+    return elapsed>=2.2 || (elapsed>=.45 && spd<=.75)
+  }
   function finish(play:Play){
     liveCoast=!replaying && play.result==='homer'
     combo=0
-    if(play.result==='death' && !reduced.matches){
+    if(play.result==='death' && !reduced.matches && !replayCoastElapsed){
       field.animate([{filter:'grayscale(1)'},{filter:'grayscale(1)',offset:.52},{filter:'none'}],470)
     }
-    if(play.result==='clear'||play.result==='homer'){
+    if((play.result==='clear'||play.result==='homer') && !replayCoastElapsed){
       punch(play.result==='clear'?'All ten!':'Home run!')
       light((releaseRead()??CONTACT)-CONTACT)
     }
     if(replaying){
-      replaying=false
+      const coasted=replayCoastElapsed>0
+      replaying=false;replayCoasting=false;replayCoastElapsed=0
       view.setInning?.(state)
+      view.setDeadFans(fallenFans())
       change('result')
       telemetryEl.textContent=lastTelemetry
       renderBox()
       replayBtn.hidden=!lastReplayable
       syncJumbotron(lastBoardTitle||undefined,lastBoardDetail||undefined)
       coastRemaining=0
+      if(coasted)rest=restLimit()
       return
     }
     const prevTurkeys=box.turkeys
@@ -557,7 +580,7 @@ async function start(){
     dismissClip()
     audio.unlock()
     if(top)audio.fanfare?.('highlight')
-    replaying=true
+    replaying=true;replayCoasting=false;replayCoastElapsed=0
     sim.dispose()
     input={...source}
     view.setDeadFans(new Set(input.deadFans))
@@ -599,7 +622,7 @@ async function start(){
   }
   function resetToNewInning(){
     dismissClip()
-    replaying=false;liveCoast=false;pointer=null;swipe=[]
+    replaying=false;replayCoasting=false;replayCoastElapsed=0;liveCoast=false;pointer=null;swipe=[]
     arcadeSeats.clear()
     progress='continue';attemptPitch=0;reel=freshReel();diehardBonus=0
     inningFanKills=0;inningBestCombo=0;inningFanBonus=0;inningPitchK=0;inningPitchOuts=0
@@ -724,8 +747,9 @@ async function start(){
     if(dialog.open)return false
     dismissClip()
     if(replaying){
-      replaying=false
+      replaying=false;replayCoasting=false;replayCoastElapsed=0
       view.setInning?.(state)
+      view.setDeadFans(fallenFans())
       contactTick=0
       change('result')
       return begin(deliverOnly,bowl)
@@ -962,8 +986,9 @@ async function start(){
     if(pointer!==null)return
     if(pitching){bowl(delivery);return}
     if(replaying){
-      replaying=false
+      replaying=false;replayCoasting=false;replayCoastElapsed=0
       view.setInning?.(state)
+      view.setDeadFans(fallenFans())
       contactTick=0
       change('result')
       telemetryEl.textContent=lastTelemetry
@@ -1116,7 +1141,14 @@ async function start(){
     audio.sync?.(f)
     view.update(f)
     if(challenge && !splitSeen && (returnTick || f.windup))splitSeen=isSplit(f.pins.filter(p=>p.base===f.base && !p.down))
-    if(f.play)finish(f.play)
+    if(f.play){
+      if(replaying && shouldCoastReplay(f)){
+        replayCoasting=true;replayCoastElapsed=0;coastRemaining=0
+        if(f.play.result==='clear'||f.play.result==='homer'){
+          punch(f.play.result==='clear'?'All ten!':f.cleanExit?'Out of the park!':'Home run!')
+        }
+      }else finish(f.play)
+    }
   }
   function feedback(f:Frame){
     if(mode==='pitch')batCue(f)
@@ -1246,19 +1278,42 @@ async function start(){
     if(!dialog.open && !document.hidden){
       if(mode==='pitch'||mode==='flight'){
         rest=0
-        remaining+=dt
-        while(!sim.frame.play){
-          const t=sim.frame.tick
-          const targetRate=playbackRate(t)
-          // Keep pitch timing tick-exact; glide flight playback-rate transitions smoothly.
-          const speed=mode==='flight'?(smoothFlightRate+=(targetRate-smoothFlightRate)*Math.min(1,.18),smoothFlightRate):targetRate
-          const cost=1/(HZ*speed)+freeze
-          if(remaining<cost)break
-          remaining-=cost
-          freeze=0
-          advance()
+        if(replaying && replayCoasting && sim.coast){
+          replayCoastElapsed+=dt
+          coastRemaining+=dt
+          const stepCost=1/HZ
+          let steps=0
+          while(coastRemaining>=stepCost && steps<12){
+            coastRemaining-=stepCost
+            const frame=sim.coast()
+            coast(frame)
+            if(frame.events.length)view.update(frame)
+            steps++
+          }
+          if(steps){
+            if(!sim.frame.events.length)view.update(sim.frame)
+            audio.sync?.(sim.frame)
+          }
+          if(replayCoastDone(sim.frame,replayCoastElapsed)){
+            replayCoasting=false
+            finish(sim.frame.play!)
+          }
+        }else{
+          remaining+=dt
+          while(!sim.frame.play){
+            const t=sim.frame.tick
+            const targetRate=playbackRate(t)
+            // Keep pitch timing tick-exact; glide flight playback-rate transitions smoothly.
+            const speed=mode==='flight'?(smoothFlightRate+=(targetRate-smoothFlightRate)*Math.min(1,.18),smoothFlightRate):targetRate
+            const cost=1/(HZ*speed)+freeze
+            if(remaining<cost)break
+            remaining-=cost
+            freeze=0
+            advance()
+            if(replayCoasting)break
+          }
+          feedback(sim.frame)
         }
-        feedback(sim.frame)
       }else if(mode==='result' && review.active){
         const shot=review.sample(dt)
         if(shot){
