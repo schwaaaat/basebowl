@@ -1225,9 +1225,9 @@ export function buildStadium(
     parts.add(0xfff4d8,side*.106,-.405,.16,.18,.064,.27)
   }
   const features = inst(crowdCount)
-  parts.add(0x182037,0,0,0,.092,.07,.027)
-  parts.add(0xc23831,0,.276,0,.38,.14,.36)
-  parts.add(0xffbd3b,0,.222,.148,.39,.04,.29)
+  parts.add(0x361c24,0,.412,.203,.087,.055,.029)
+  parts.add(0xffffff,0,.276,0,.38,.14,.36)
+  parts.add(0xfff4cd,0,.222,.148,.39,.04,.29)
   const hats = inst(crowdCount)
   parts.add(0xffc088,0,-.23,0,.115,.27,.126)
   parts.add(0xffedcf,0,-.385,0,.14,.13,.15)
@@ -1274,7 +1274,8 @@ export function buildStadium(
     crowd.setMatrixAt(i,dummy.matrix)
     mount(heads,i,0,.49,0)
     mount(features,i,0,0,0)
-    mount(hats,i,0,.409,0)
+    if(dead)hats.setMatrixAt(i,hidden)
+    else mount(hats,i,0,.409,0)
     const reach=dead ? 1.1+arc*1.4+sign*.39 : .16+hop*5+duck*2.6
     mount(arms,i*2,-.22,.175,0,-reach)
     mount(arms,i*2+1,.22,.175,0,reach+sign*.14)
@@ -1291,6 +1292,7 @@ export function buildStadium(
   for (let i=0;i<crowdCount;i++) {
     crowd.setColorAt(i,tint.setHex(shirt[(Math.imul(i+17,2654435761)>>>12)%shirt.length]))
     heads.setColorAt(i,tint.setHex(skin[i%4]))
+    hats.setColorAt(i,tint.setHex([0xd53436,0x1d3d70,0xf6cf53,0x263345,0xf7e4cc][(i*17+(i>>3))%5]))
     pose(i,0)
   }
   uploadFans()

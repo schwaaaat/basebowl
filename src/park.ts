@@ -1206,7 +1206,7 @@ export function createPark(low: boolean): Park {
 
   // --- Persistent Play Animation State ---
   let prevTick = -1
-  let coastSteps = 0
+  let coastSteps = 0, previousCoast = 0
   let prevBallX = 0
   let prevBallZ = -14
   let prevRunnerX = 0
@@ -1291,12 +1291,12 @@ export function createPark(low: boolean): Park {
     }
   }
 
-  // A five-tick collision cooldown allows up to 18 overlapping souvenir flights.
+  // Recycle hats and quick impact pulses across cascades.
   const flights = Array.from({length:20},()=>({x:0,y:0,z:0,age:1,sign:1,seat:-1,tick:-1}))
   const souvenirs = new T.InstancedMesh(createSouvenirGeometry(reg),
     reg.mat(new T.MeshLambertMaterial({vertexColors:true})),flights.length)
-  const rings = new T.InstancedMesh(reg.geo(new T.RingGeometry(.84,1,30)),
-    reg.mat(new T.MeshBasicMaterial({side:T.DoubleSide,transparent:true,opacity:.93,depthWrite:false})),flights.length*2)
+  const rings = new T.InstancedMesh(reg.geo(new T.RingGeometry(.942,1,30)),
+    reg.mat(new T.MeshBasicMaterial({side:T.DoubleSide,transparent:true,opacity:.56,depthWrite:false})),flights.length*2)
   souvenirs.name = 'Flying souvenirs'
   rings.name = 'Pachinko impacts'
   souvenirs.frustumCulled = rings.frustumCulled = false
@@ -1333,7 +1333,7 @@ export function createPark(low: boolean): Park {
       dummy.scale.setScalar(1.27*(1-T.MathUtils.smoothstep(t,.54,.75)))
       dummy.updateMatrix()
       souvenirs.setMatrixAt(caps++,dummy.matrix)
-      if (t>.34) continue
+      if (t>.18) continue
       dummy.position.set(f.x,f.y,f.z)
       dummy.rotation.set(-.43,Math.atan2(-f.x,-f.z),0)
       for (let j=0;j<2;j++) {
@@ -1520,7 +1520,9 @@ export function createPark(low: boolean): Park {
 
     const dtTicks = isReset ? 1 : Math.max(0, Math.min(12, frame.tick - prevTick))
     if (!isReset && dtTicks === 0 && frame.play) coastSteps++
-    const dt = dtTicks > 0 ? dtTicks / 120 : frame.play ? 1 / 60 : 0
+    const dt = frame.coastTick ? Math.max(0,frame.coastTick-frame.tick-previousCoast)/120
+      : dtTicks > 0 ? dtTicks / 120 : frame.play ? 1 / 60 : 0
+    previousCoast = frame.coastTick ? frame.coastTick-frame.tick : 0
     const animTick = frame.coastTick ?? (frame.tick + coastSteps * 2)
     prevTick = frame.tick
 

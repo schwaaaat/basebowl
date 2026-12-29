@@ -988,7 +988,7 @@ function drawChromeWordArt(
 }
 
 // ============================================================================
-// The 8 Unhinged Surreal 90s Bowling-Alley Mini-Movies
+// The 9 Unhinged Surreal 90s Bowling-Alley Mini-Movies
 // ============================================================================
 
 function renderClear(ctx: CanvasRenderingContext2D, t: number, w: number, h: number, opts?: BowlingScreenOpts): number {
@@ -1367,6 +1367,19 @@ function renderFoul(ctx: CanvasRenderingContext2D, t: number, w: number, h: numb
   ctx.stroke()
   ctx.restore()
 
+  // The ball follows the pin down with a one-finger salute.
+  if(t>.36){
+    ctx.save()
+    ctx.translate(bx-55,by+4)
+    ctx.rotate(Math.sin(t*24)*.18)
+    ctx.fillStyle='#fff9e1';ctx.strokeStyle='#122039';ctx.lineWidth=2
+    drawRoundRect(ctx,-6,-38,12,34,6);ctx.fill();ctx.stroke()
+    drawRoundRect(ctx,-19,-13,38,27,9);ctx.fill();ctx.stroke()
+    for(const x of [-10,0,10]){
+      drawRoundRect(ctx,x-5,-16,10,16,5);ctx.fill();ctx.stroke()
+    }
+    ctx.restore()
+  }
   // Comic "HA!" bubbles
   ctx.fillStyle = '#d4ff47'
   ctx.font = 'italic 900 16px Impact, sans-serif'
@@ -1490,21 +1503,14 @@ function renderHomer(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
     ctx.fillRect(0, tiers[ti].y - 10, w, 4)
   }
 
-  // Flashing neon "NO SAFETY NETS" outfield billboard
-  ctx.fillStyle = '#154d36'
-  ctx.fillRect(0, h * 0.84, w, h * 0.16)
-  ctx.fillStyle = '#f5cb38'
-  ctx.fillRect(0, h * 0.84, w, 6)
-  const neonBlink = Math.floor(t * 14) % 2 === 0
-  ctx.fillStyle = '#140c24'
-  ctx.strokeStyle = neonBlink ? '#ff385c' : '#ffe248'
-  ctx.lineWidth = 2.2
-  ctx.fillRect(14, h * 0.87, 152, 24)
-  ctx.strokeRect(14, h * 0.87, 152, 24)
-  ctx.fillStyle = neonBlink ? '#ffdf5e' : '#ff4d6d'
-  ctx.font = 'bold 12px "Courier New", monospace'
-  ctx.textAlign = 'center'
-  ctx.fillText('NO REFUNDS!', 90, h * 0.87 + 16)
+  // The ticket office starts reselling seats before the ball stops.
+  ctx.fillStyle='#0f192e'
+  ctx.fillRect(0,h*.84,w,h*.16)
+  ctx.fillStyle='#ffcf39'
+  ctx.fillRect(0,h*.84,w,4)
+  ctx.font='900 21px Impact, sans-serif'
+  ctx.textAlign='center'
+  ctx.fillText(t<.28?'SOLD OUT':t<.6?'SEATS OPENING UP…':'BUY ONE, BURY ONE FREE',w*.5,h*.952,w-20)
 
   // Pinball ricochet waypoints through the crowd!
   const hits: [number, number, number, string][] = [
@@ -1529,7 +1535,25 @@ function renderHomer(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
       }
       if (bonkedAt >= 0) {
         const dt = t - bonkedAt
-        drawGlossyPin(ctx, sx + Math.sin(c * 3) * dt * 75, sy - dt * 110 + dt * dt * 140, tier.scale, {
+        // The empty spot gets a gravestone and an immediate price tag.
+        const rise=easeOutCubic(clamp(dt/.12,0,1))
+        ctx.save()
+        ctx.translate(sx,sy+13)
+        ctx.scale(rise,rise)
+        ctx.fillStyle='#c1c8cd'
+        drawRoundRect(ctx,-14,-30,28,31,8)
+        ctx.fill()
+        ctx.fillStyle='#171926'
+        ctx.font='900 14px Impact, sans-serif'
+        ctx.textAlign='center'
+        ctx.fillText('RIP',0,-12)
+        if(dt>.17){
+          ctx.rotate(-.14)
+          ctx.fillStyle='#ffe438';ctx.fillRect(-19,-17,38,19)
+          ctx.fillStyle='#290818';ctx.fillText('$49',0,-3)
+        }
+        ctx.restore()
+        drawGlossyPin(ctx, sx + Math.sin(c * 3) * dt * 98, sy - dt * 730 + dt * dt * 395, tier.scale, {
           rot: dt * 15,
           mood: 'ko',
         })

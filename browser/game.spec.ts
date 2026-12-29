@@ -5,7 +5,7 @@ const url=pathToFileURL('dist/index.html').href+'?seed=1'
 const errors:string[]=[]
 declare global { interface Window { framesBy:(ms:number)=>void } }
 
-async function open(page:Page, fallback=false){
+async function open(page:Page, fallback=false,seed=1){
   errors.length=0
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
@@ -28,7 +28,7 @@ async function open(page:Page, fallback=false){
       }
     }
   },fallback)
-  await page.goto(url)
+  await page.goto(url.replace(/seed=1$/,'seed='+seed))
   await expect(page.locator('#swing')).toBeEnabled()
   await advance(page,32)
 }
@@ -133,4 +133,44 @@ test('full contact, a physical split and a return in the 3D park',async({page})=
   await page.reload()
   await expect(page.locator('#swing')).toBeEnabled()
   expect(await swing(page,181)).toMatch(/OUT BY [0-9.]+ S/i)
+})
+
+test('the alley TV waits for the last pin, cancels on advance and lets the homer play out',async({page})=>{
+  await page.setViewportSize({width:390,height:844})
+  const tv=page.locator('.dbl-crt.on')
+  const release=async(tick:number)=>{
+    await page.mouse.move(180,380)
+    await page.mouse.down()
+    await advance(page,atTick(tick-.5))
+    await page.mouse.up()
+    const beforeVerdict=await page.evaluate(()=>{
+      for(let i=0;i<450;i++){
+        if(document.querySelector('.dbl-crt.on'))return true
+        if(document.querySelector<HTMLElement>('#game')!.dataset.mode==='result')return false
+        window.framesBy(40)
+      }
+      throw Error('No verdict')
+    })
+    expect(beforeVerdict).toBe(false)
+    await advance(page,800)
+    await expect(tv).toHaveCount(0)
+  }
+  await open(page,true,1002)
+  await release(184)
+  await advance(page,400)
+  await expect(tv).toHaveAttribute('data-clip','twin')
+  await page.keyboard.press('Enter')
+  await expect(tv).toHaveCount(0)
+  await open(page,true)
+  await release(171)
+  await advance(page,1150)
+  await expect(tv).toHaveCount(0)
+  await expect(page.locator('#bonus')).toContainText(/Diehard \+[1-9]/)
+  await advance(page,3200)
+  await expect(tv).toHaveAttribute('data-clip','homer')
+  const score=await page.locator('#runs').textContent()
+  await page.keyboard.press('r')
+  await advance(page,10500)
+  await expect(tv).toHaveCount(0)
+  await expect(page.locator('#runs')).toHaveText(score!)
 })

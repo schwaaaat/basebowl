@@ -146,6 +146,8 @@ async function start(){
   let challenge:Challenge|undefined,progress:ChallengeProgress='continue',attemptPitch=0,splitSeen=false
   let completed=loadCompletedChallenges(),reel=freshReel()
   const deadFans=new Set<number>()
+  const arcadeSeats=new Set<number>()
+  const fallenFans=()=>arcade()?arcadeSeats:deadFans
   let diehardBonus=0,liveCoast=false,combo=0,lastReplayable=false
   let inningFanKills=0,inningBestCombo=0,inningFanBonus=0,inningPitchK=0,inningPitchOuts=0
   let delivery:PitchDelivery={weight:12,speed:1,spin:0,aimX:0}
@@ -342,7 +344,7 @@ async function start(){
     label.textContent='Last '+tick+' · '+zone
   }
   function finish(play:Play){
-    liveCoast=!replaying && !arcade() && play.result==='homer'
+    liveCoast=!replaying && play.result==='homer'
     combo=0
     if(play.result==='death' && !reduced.matches){
       field.animate([{filter:'grayscale(1)'},{filter:'grayscale(1)',offset:.52},{filter:'none'}],470)
@@ -540,13 +542,14 @@ async function start(){
     game.dataset.role=role
     modes.textContent=duel?'Duel':rush?'Rush':practice?'Drill':challenge?'Clutch':pitching?'Pitch':'Bat'
     view.setPlayMode(pitching?'pitch':'bat')
-    view.setDeadFans(deadFans)
+    view.setDeadFans(fallenFans())
     showMission()
     showWeights()
   }
   function resetToNewInning(){
     dismissClip()
     replaying=false;liveCoast=false;pointer=null;swipe=[]
+    arcadeSeats.clear()
     progress='continue';attemptPitch=0;reel=freshReel();diehardBonus=0
     inningFanKills=0;inningBestCombo=0;inningFanBonus=0;inningPitchK=0;inningPitchOuts=0
     state=challenge?createChallengeInning(challenge):fresh()
@@ -629,6 +632,7 @@ async function start(){
   }
   clearStands.onclick=()=>{
     deadFans.clear()
+    arcadeSeats.clear()
     liveCoast=false
     view.setDeadFans(deadFans)
     clearStands.hidden=true
@@ -641,7 +645,7 @@ async function start(){
     else challenges.hidden=true
     for(const b of document.querySelectorAll<HTMLButtonElement>('#mode-picker button'))
       b.setAttribute('aria-pressed',String(b.dataset.mode===game.dataset.role))
-    clearStands.hidden=!deadFans.size
+    clearStands.hidden=!fallenFans().size
     if(!dailyMode)dailyInfo=dailySeed()
     updateDailyUi()
     almanacEl.innerHTML=formatCareerLedger(career,dailyInfo)
@@ -726,8 +730,8 @@ async function start(){
     view.setPitchPreview(null)
     input=bowl?decideAiSwing(bowl,seed,state):{seed,holdTick:deliverOnly?Infinity:0,releaseTick:null,weight:currentWeight()}
     input.shift=shift()
-    input.deadFans=[...deadFans]
-    view.setDeadFans(deadFans)
+    input.deadFans=[...fallenFans()]
+    view.setDeadFans(fallenFans())
     game.dataset.batStep=deliverOnly?'arrows':'aim'
     change('pitch',deliverOnly?'Step 1 · Hold at arrows':'Release to swing!',deliverOnly?'Press & hold as the ball crosses the 7 arrows':'Release on 3B · ◆ HR · 2B · ◆ HR · 1B')
     previous=performance.now();remaining=0;freeze=0;returnTick=0
@@ -1090,8 +1094,9 @@ async function start(){
       if(e.kind!=='fanHit' || e.seat===undefined)continue
       // The replay and arcade modes share the spectacle, never the run bonus.
       audio.event(e)
-      if(!liveCoast || deadFans.has(e.seat))continue
-      deadFans.add(e.seat)
+      if(!liveCoast || fallenFans().has(e.seat))continue
+      fallenFans().add(e.seat)
+      if(arcade())continue
       diehardBonus++
       inningFanKills++
       inningFanBonus++

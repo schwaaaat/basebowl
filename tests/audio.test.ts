@@ -331,3 +331,22 @@ test('timing ticks stay quieter than contact and do not fire after the lock', ()
     mock.disposeTimers()
   }
 })
+
+test('a bleacher cascade keeps distinct thuds without stacking a stadium per seat',()=>{
+  const mock=installAudioMock()
+  const audio=createAudio()
+  try{
+    audio.unlock()
+    audio.event(event('pitch'))
+    mock.rec.bursts.length=0
+    audio.event(event('fanHit',{seat:54,combo:1}))
+    const initial=mock.rec.bursts.length
+    assert.ok(initial>=4)
+    assert.ok(mock.rec.bursts.some(b=>b.stop-b.start>1))
+    for(let i=1;i<=5;i++)audio.event(event('fanHit',{seat:54+i,combo:i+1}))
+    assert.equal(mock.rec.bursts.length,initial+5)
+    audio.mute(true)
+    audio.event(event('fanHit',{seat:60,combo:7}))
+    assert.equal(mock.rec.bursts.length,initial+5)
+  }finally{audio.dispose();mock.disposeTimers()}
+})

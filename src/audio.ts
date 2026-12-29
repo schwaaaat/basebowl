@@ -1,4 +1,5 @@
 import type {BallWeight, Frame, GameEvent, Vec} from './contracts'
+import {createStandSound} from './standSound'
 
 const MAX_VOICES = 24
 const PIN_GAP = 0.014
@@ -44,7 +45,7 @@ export function createAudio() {
   let lastBall: Vec | null = null
   let deathTimer = 0
   let ballWeight: BallWeight = 12
-  let lastFanHitAt = -1
+  let stands:ReturnType<typeof createStandSound>|undefined
   let lastBoundsAt = -1
   let lastCrowdAt = -1
   let arrowTick = 0
@@ -555,29 +556,6 @@ export function createAudio() {
     if (p >= 0.9) burst(next, t + 0.008, 0.08, 0.05, 2400, 0.7)
   }
 
-  function fanHitSound(next: Bus, t: number, combo = 1) {
-    const n = Math.max(1, combo | 0)
-    const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.7, 1318.5]
-    const ding = scale[Math.min(scale.length - 1, n - 1)]!
-    const rapid = lastFanHitAt >= 0 && t - lastFanHitAt < 0.15
-    const at = rapid ? Math.max(t, lastFanHitAt + 0.042) : t
-    const duck = rapid ? 0.74 : 1
-    lastFanHitAt = at
-    const bonk = Math.min(420, 292 + Math.min(5, n - 1) * 24)
-    tone(next, at, bonk, 'triangle', 0.24 * duck, 0.0014, 0.048)
-    burst(next, at, 0.16 * duck, 0.024, 480 + bonk * 0.4, 2.6)
-    const dingAt = at + 0.028
-    tone(next, dingAt, ding, 'triangle', 0.16 * duck, 0.0018, 0.09)
-    tone(next, dingAt, ding * 2, 'sine', 0.07 * duck, 0.0014, 0.07)
-    burst(next, at + 0.018, 0.055 * duck, 0.14, 980, 0.48)
-    if (!muted && !silenced) {
-      const now = next.ctx.currentTime
-      next.crowd.gain.cancelScheduledValues(now)
-      next.crowd.gain.setTargetAtTime(0.11, now, 0.03)
-      next.crowd.gain.setTargetAtTime(STADIUM, now + 0.16, 0.12)
-    }
-  }
-
   function powerLockSound(next: Bus, t: number, power = 0.7) {
     const p = Math.min(1, Math.max(0, power))
     if (p >= 0.96) {
@@ -678,7 +656,7 @@ export function createAudio() {
     lastBall = null
     fallen = 0
     fallenIds.clear()
-    lastFanHitAt = -1
+    stands?.reset()
     lastBoundsAt = -1
     lastCrowdAt = -1
     arrowTick = 0
@@ -761,7 +739,8 @@ export function createAudio() {
         powerLockSound(next, t, e.power ?? 0.7)
         break
       case 'fanHit':
-        fanHitSound(next, t, e.combo ?? 1)
+        stands ??= createStandSound(next.ctx,next.sfx)
+        stands.hit(e,ballWeight)
         break
       case 'contact':
         contacted = true
@@ -987,6 +966,8 @@ export function createAudio() {
   }
 
   function dispose() {
+    stands?.reset()
+    stands=undefined
     clearTimers()
     try {
       crowdSrc?.stop()
@@ -1030,7 +1011,6 @@ export function createAudio() {
     fallen = 0
     fallenIds.clear()
     ballWeight = 12
-    lastFanHitAt = -1
     lastBoundsAt = -1
     lastCrowdAt = -1
     arrowTick = 0
