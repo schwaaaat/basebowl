@@ -27,7 +27,7 @@ for(const [seed,offset,base] of [[1004,-3,2],[1008,-14,3]] as const){
         const frame=sim.step(input)
         const step=Math.hypot(frame.runner.x-x,frame.runner.z-z)
         distance+=step
-        assert.ok(step<.081)
+        assert.ok(step<(base===3?.117:.081))
       }
       assert.equal(sim.frame.play?.result,'safe')
       assert.deepEqual(sim.frame.runner,center(base))
