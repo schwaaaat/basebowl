@@ -560,10 +560,11 @@ function sceneWellDone(c: CanvasRenderingContext2D, k: Kit, t: number) {
   } else {
     // Act 3: Sooty blinking chef pin proudly holding silver platter of charcoal briquette pins!
     const u = sat((t - (boom + 0.14)) / 0.42)
-    // Soot-blackened kitchen wall scorch mark behind them
-    oval(180, 112, 155, 88, 'rgba(10,8,12,.58)')
-    // Blinking charred cannibal pin chef on left-center (upper 175px)
-    pin(96, 126, 1.18, { mood: 'blink', hat: 'toque', charred: true, rot: -0.05 })
+    // Soot-blackened kitchen wall scorch mark behind them (light enough so charred chef pops!)
+    oval(180, 112, 155, 88, 'rgba(18,16,24,.3)')
+    // Blinking charred cannibal pin chef on left-center with crisp silhouette highlight!
+    oval(96, 126, 28, 44, 'rgba(185,205,235,.16)')
+    pin(96, 126, 1.22, { mood: 'blink', hat: 'toque', charred: true, rot: -0.05 })
     // Rising smoke curls from chef hat
     for (let s = 0; s < 3; s++) {
       const su = (u * 2.2 + s * 0.33) % 1
@@ -693,26 +694,38 @@ function sceneChopped(c: CanvasRenderingContext2D, k: Kit, t: number) {
   box(0, 160, W, 112, vertical(160, 270, '#d99c5b', '#a66a32', '#6b3e1a'))
   for (let x = 20; x < W; x += 54) line(x, 160, x, 270, 'rgba(90,48,18,.35)', 2)
 
-  // Grinning cannibal chef pin looming behind butcher block (upper center-left)
-  if (t < chop) {
-    pin(96, 112, 1.05, { mood: 'evil', hat: 'toque', apron: true, arm: t * 12 })
-  }
+  // Grinning cannibal chef pin looming proudly behind butcher block!
+  pin(t < chop ? 84 : 50, t < chop ? 112 : 126, t < chop ? 1.05 : 0.84, {
+    mood: 'evil',
+    hat: 'toque',
+    apron: true,
+    arm: t < chop ? t * 12 : 0,
+  })
 
   if (t < chop) {
-    // Act 1: Cheerful clueless pin standing dead-center on chopping block while HUGE cleaver rises!
+    // Act 1: Cheerful clueless pin standing dead-center on chopping block while HUGE broad cleaver rises!
     pin(180, 132, 1.22, { mood: t > 0.34 ? 'panic' : 'happy', arm: t > 0.34 ? t * 32 : 0 })
 
-    // Enormous gleaming steel butcher's cleaver poised high above!
+    // Enormous broad gleaming steel butcher's cleaver poised overhead!
     const wind = ramp(t, 0.0, 0.34)
     const drop = ramp(t, 0.36, chop - 0.36)
-    const cy = mix(54, 24, wind) + drop * 108
+    const cy = mix(58, 32, wind) + drop * 102
     c.save()
     c.translate(180, cy)
-    // Heavy steel blade
-    rrect(-14, -18, 28, 64, 3, vertical(-18, 46, '#ffffff', '#aebccf', '#5f6f85'), INK, 2.4)
-    oval(0, 32, 4.5, 4.5, '#fff7ed', INK, 1.4)
-    // Wooden handle on top
-    rrect(-7, -46, 14, 30, 4, '#7d441d', INK, 2)
+    c.rotate(mix(-0.18, 0.02, drop))
+    poly(
+      [
+        [-28, -22],
+        [28, -26],
+        [26, 44],
+        [-26, 44],
+      ],
+      vertical(-26, 44, '#ffffff', '#b8c6d9', '#6d7d94'),
+      INK,
+      2.6,
+    )
+    oval(14, 28, 5, 5, '#fff7ed', INK, 1.5)
+    rrect(-8, -54, 16, 32, 4, '#7d441d', INK, 2.2)
     c.restore()
   } else {
     // Act 2-3: Colossal cleaver wedged straight into butcher block between TWO cleanly sliced pin halves!
@@ -880,25 +893,38 @@ function sceneOrderUp(c: CanvasRenderingContext2D, k: Kit, t: number) {
     burst(164, 122, 34 + sin(u * PI) * 58, u * 5, '#ffe052', '#ffffff')
     label('CHOMP!', 164, 122, 22, RED, 110, 'Impact, sans-serif', INK)
   } else {
-    // Act 3: Only a gleaming white cartoon pin-bone / fishbone skeleton & red cherry left on platter!
+    // Act 3: Bold chunky cartoon pin-skeleton & red cherry left on gleaming silver platter!
     const u = sat((t - 0.56) / 0.44)
-    // Cartoon horizontal pin-skeleton + skull lying neatly on silver platter (y=102..154)
-    line(110, 144, 182, 144, white, 6)
-    line(110, 144, 182, 144, INK, 1.5)
+    line(110, 140, 188, 140, INK, 10)
+    line(110, 140, 188, 140, '#fffcf2', 6.5)
     for (let r = 0; r < 4; r++) {
-      const rx = 128 + r * 12
-      line(rx, 132, rx, 154, white, 4.5)
+      const rx = 132 + r * 14
+      line(rx, 124, rx, 152, INK, 7.5)
+      line(rx, 124, rx, 152, '#fffcf2', 4.5)
     }
-    // Pin skull with X-eyes & twin red neck stripe collar still intact!
-    oval(104, 142, 14, 13, '#faf6e8', INK, 2)
-    line(98, 138, 103, 143, INK, 2)
-    line(103, 138, 98, 143, INK, 2)
-    line(106, 138, 111, 143, INK, 2)
-    line(111, 138, 106, 143, INK, 2)
-    box(116, 137, 4, 14, RED)
-    // Little garnish parsley & cherry
-    oval(184, 144, 7, 7, RED, INK, 1.5)
-    // Floating "DING!" waves over brass bell
+    // Chunky pin skull with X-eyes & twin red neck stripes intact!
+    oval(100, 137, 17, 15, '#faf6e8', INK, 2.2)
+    line(92, 132, 98, 138, INK, 2.2)
+    line(98, 132, 92, 138, INK, 2.2)
+    line(102, 132, 108, 138, INK, 2.2)
+    line(108, 132, 102, 138, INK, 2.2)
+    box(116, 131, 4.5, 18, RED)
+    box(122, 131, 4.5, 18, RED)
+    // Garnish cherry & fresh green leaf
+    oval(192, 142, 8, 8, RED, INK, 1.6)
+    oval(198, 134, 6, 3.5, '#42d65b', INK, 1.2)
+    // Satisfied white napkin dab beside happy cannibal diner
+    poly(
+      [
+        [222, 104],
+        [238, 96],
+        [242, 114],
+        [226, 118],
+      ],
+      white,
+      INK,
+      1.6,
+    )
     if (u < 0.5) {
       k.ring(54, 148, 12 + u * 44, 8 + u * 26, gold, 2.4, 1 - u * 2)
     }
@@ -919,23 +945,23 @@ function sceneBaledOut(c: CanvasRenderingContext2D, k: Kit, t: number) {
 
   // Golden harvest sky & big red wooden barn
   box(0, 0, W, 168, vertical(0, 168, '#264f9c', '#73b3e6', '#ffd685'))
-  // Classic red barn silhouette on right background
+  // Classic red barn silhouette tucked neatly on far right background
   poly(
     [
-      [252, 164],
-      [252, 108],
-      [274, 84],
-      [308, 84],
-      [330, 108],
-      [330, 164],
+      [284, 164],
+      [284, 112],
+      [304, 88],
+      [334, 88],
+      [354, 112],
+      [354, 164],
     ],
     '#b82626',
     INK,
     2,
   )
-  box(276, 122, 30, 42, '#7d1616')
-  line(276, 122, 306, 164, white, 2.2)
-  line(306, 122, 276, 164, white, 2.2)
+  box(306, 124, 26, 40, '#7d1616')
+  line(306, 124, 332, 164, white, 2.2)
+  line(332, 124, 306, 164, white, 2.2)
 
   // Golden farmland field
   box(0, 162, W, 110, vertical(162, 270, '#d9a432', '#9e6b1b', '#5e3c0e'))
@@ -1012,12 +1038,14 @@ function sceneBaledOut(c: CanvasRenderingContext2D, k: Kit, t: number) {
     // Tight baling twine straps cinching the cube!
     box(-30, -40, 7, 86, '#7a4414')
     box(23, -40, 7, 86, '#7a4414')
-    // Three tiny squished pin faces peeking straight out the front of the bale!
+    // Three squished pin faces + twin red neck stripes peeking straight out the front of the bale!
     for (const fx of [-46, 0, 46]) {
-      oval(fx, 4, 11, 11, white, INK, 1.8)
-      oval(fx - 3.5, 2, 2.4, 2.4, INK)
-      oval(fx + 3.5, 2, 2.4, 2.4, INK)
-      line(fx - 3, 8, fx + 3, 9, INK, 1.6)
+      oval(fx, 1, 11, 11, white, INK, 1.8)
+      oval(fx - 3.5, -1, 2.4, 2.4, INK)
+      oval(fx + 3.5, -1, 2.4, 2.4, INK)
+      line(fx - 3, 5, fx + 3, 6, INK, 1.6)
+      box(fx - 9, 13, 18, 3, RED)
+      box(fx - 9, 18, 18, 3, RED)
     }
     c.restore()
   }
@@ -1152,8 +1180,8 @@ function sceneSmashBurger(c: CanvasRenderingContext2D, k: Kit, t: number) {
   for (let gx = 20; gx < W; gx += 32) line(gx, 158, gx - 10, 270, 'rgba(255,140,40,.14)', 4)
 
   const pressDown = ramp(t, smash - 0.08, 0.08)
-  const pressLift = ramp(t, 0.56, 0.14)
-  const pressY = mix(42, 134, pressDown) - pressLift * 102
+  const pressLift = ramp(t, 0.5, 0.12)
+  const pressY = mix(42, 134, pressDown) - pressLift * 185
 
   if (t < smash) {
     // Act 1: Heroic red-cap shortstop pin standing proudly on sizzling grill!
@@ -1302,14 +1330,19 @@ function sceneRaw(c: CanvasRenderingContext2D, k: Kit, t: number) {
     arm: t < slap ? t * 28 : 0,
   })
 
-  // Flying chef hat knocked clean off at slap!
-  if (t >= slap && t < 0.72) {
-    const hu = sat((t - slap) / 0.28)
+  // Flying chef hat knocked clean off at slap (clears frame by t=0.62!)
+  if (t >= slap && t < 0.63) {
+    const hu = sat((t - slap) / 0.19)
     c.save()
-    c.translate(px + hu * 115, 76 - sin(hu * PI) * 58)
+    c.translate(px + hu * 155, 76 - sin(hu * PI) * 58)
     c.rotate(hu * 7)
     k.toque(0, 0, 0.9)
     c.restore()
+  }
+  // Comical glistening sweat drop sliding down bread-sandwiched pin!
+  if (t > 0.58) {
+    const sw = (t * 2.2) % 1
+    oval(px + 12, py - 46 + sw * 16, 4.5, 7, '#7cf2ff', INK, 1.3)
   }
 
   // TWO GIANT THICK SLICES OF WHITE BREAD slamming onto both sides of the pin's head!
@@ -1355,7 +1388,9 @@ function sceneSlopped(c: CanvasRenderingContext2D, k: Kit, t: number) {
   // Chrome wall stripe
   box(0, 94, W, 10, '#e3edf7')
   box(0, 104, W, 4, RED)
-  checker(0, 162, W, 110, 22, '#f5f5f5', '#1d222e')
+  // Softened diner floor tiles so bottom chrome title pops cleanly with zero checker glare!
+  checker(0, 162, W, 110, 22, '#3d4c63', '#232c3d')
+  box(0, 192, W, 80, vertical(192, 270, 'rgba(14,18,28,0)', 'rgba(14,18,28,.75)'))
 
   // Glowing neon pie counter safe-zone on right!
   rrect(256, 112, 92, 62, 6, '#e62e3d', INK, 2.4)
@@ -1593,11 +1628,17 @@ function sceneSkyBurger(c: CanvasRenderingContext2D, k: Kit, t: number) {
     oval(298, 52, 26, 26, '#fff8c4', INK, 1.6)
     oval(308, 46, 22, 22, '#08102e')
 
-    // Smoking roadside diner silhouette below with huge blown-out hole in roof!
+    // Smoking roadside diner silhouette below with blown-out roof hole + crooked glowing neon DINER sign!
     rrect(36, 152, 134, 42, 4, '#b82538', INK, 2.2)
     box(46, 162, 114, 18, '#ffe98c')
-    // Blown-out jagged crater in diner roof + smoking wisps
     oval(104, 150, 28, 12, '#140c14', INK, 2)
+    // Crooked neon roof sign dangling off right corner of diner
+    c.save()
+    c.translate(152, 144)
+    c.rotate(0.28)
+    rrect(-28, -14, 56, 18, 4, '#1a243d', '#ff52a8', 2)
+    k.label('DINER', 0, -4.5, 10, '#6cf8ff', 48, k.mono)
+    c.restore()
     // Dazed pin chef hanging safely from crooked roof pole!
     line(48, 152, 48, 108, '#dce6f2', 4)
     pin(48, 118, 0.72, { rot: 0.35, mood: 'dizzy', hat: 'toque' })
@@ -1740,7 +1781,7 @@ function sceneDriveThru(c: CanvasRenderingContext2D, k: Kit, t: number) {
       INK,
       3.5,
     )
-    // Vanishing highway & tiny receding red tail-lights disappearing to horizon!
+    // Vanishing highway with bright yellow center-line dashes & tiny receding tail-lights!
     poly(
       [
         [hx - 48, hy + 46],
@@ -1750,6 +1791,16 @@ function sceneDriveThru(c: CanvasRenderingContext2D, k: Kit, t: number) {
       ],
       '#242b3d',
     )
+    line(hx + 2, hy + 44, hx + 2, hy + 34, '#ffe047', 3.5)
+    line(hx + 2, hy + 28, hx + 2, hy + 20, '#ffe047', 2.5)
+    line(hx + 2, hy + 15, hx + 2, hy + 10, '#ffe047', 1.8)
+    // Crooked glowing OPEN sign next to pickup window
+    c.save()
+    c.translate(158, 66)
+    c.rotate(0.24)
+    rrect(-20, -9, 40, 18, 3, '#101829', '#52ff9a', 1.6)
+    label('OPEN', 0, 0.5, 9.5, '#7dffb3', 34, mono)
+    c.restore()
     const fade = ease(sat(dt * 1.8))
     const dotS = mix(18, 3, fade)
     const dotY = mix(hy + 22, hy + 4, fade)
@@ -1912,20 +1963,20 @@ function sceneCheckPlease(c: CanvasRenderingContext2D, k: Kit, t: number) {
   const { box, oval, line, poly, rrect, vertical, label, mono, burst, ball, pin } = k
   const dash = 0.44
 
-  // Cozy 1950s retro diner interior with big open sunset window behind the booth!
+  // Cozy 1950s retro diner interior + full-bleed retro floor below y=170!
   box(0, 0, W, 174, vertical(0, 174, '#f5d9a8', '#e3b278'))
+  box(0, 170, W, 102, vertical(170, 270, '#5e2329', '#2b0f14'))
   // Big open diner picture window on right (sunset outside!)
-  rrect(168, 26, 174, 108, 6, vertical(26, 134, '#243c8c', '#d96259', '#ffcf6b'), '#ffffff', 4)
+  rrect(176, 22, 168, 102, 6, vertical(22, 124, '#243c8c', '#d96259', '#ffcf6b'), '#ffffff', 4)
 
   // Red vinyl diner booth + table
   rrect(18, 96, 54, 84, 8, RED, INK, 2.2)
   rrect(58, 148, 152, 26, 5, '#fffaf0', INK, 2.2)
-  // Empty pancake plate & syrup bottle on table
   oval(104, 148, 26, 6, '#dce6f2', INK, 1.6)
 
-  // Sinister bowling-ball waiter on right side of table!
+  // Sinister bowling-ball waiter standing right of table (cleanly below escaping pin in window!)
   const mad = t >= dash + 0.08
-  ball(242, 126, 26, {
+  ball(242, 146, 25, {
     colors: ['#dce8f5', '#4c5d7a', '#1b2233', '#090d14'],
     face: mad ? 'furious' : 'grin',
     hat: 'waiter',
@@ -1974,12 +2025,11 @@ function sceneCheckPlease(c: CanvasRenderingContext2D, k: Kit, t: number) {
     rrect(132, 86, 74, 28, 4, white, RED, 2)
     label('$9999', 169, 100, 16, RED, 64, mono)
 
-    // Escaping pin sprinting happily across the sunset outside the open window (y=46..126, upper 175px!)
-    const run = ease(sat(dt * 1.4))
-    const ex = mix(194, 316, run)
-    const ey = 104 - abs(sin(t * 28)) * 7
-    pin(ex, ey, 0.74, { mood: 'smug', leg: t * 38, arm: t * 28, rot: 0.16 })
-    // Speed lines behind escaping pin
+    // Escaping pin sprinting happily across the sunset outside the open window (cleanly above waiter!)
+    const run = ease(sat(dt * 1.45))
+    const ex = mix(202, 322, run)
+    const ey = 84 - abs(sin(t * 28)) * 7
+    pin(ex, ey, 0.72, { mood: 'smug', leg: t * 38, arm: t * 28, rot: 0.16 })
     line(ex - 26, ey - 8, ex - 44, ey - 8, white, 2)
     line(ex - 22, ey + 6, ex - 38, ey + 6, white, 2)
 
@@ -2060,29 +2110,30 @@ function sceneMeatGrinder(c: CanvasRenderingContext2D, k: Kit, t: number) {
     // Silver tray catching the sausage coil on right (y=102..166, crisp in upper 175px!)
     oval(278, 162, 56, 12, '#dce6f2', INK, 2)
 
-    // Coil of linked pink sausages!
-    const links: readonly [number, number, number][] = [
-      [246, 134, 0.2],
-      [272, 146, -0.15],
-      [298, 142, 0.22],
-      [278, 118, -0.05],
+    // Coil of linked pink sausages with a BIG chunky hero pin-sausage on top!
+    const links: readonly [number, number, number, number][] = [
+      [248, 138, 0.2, 1],
+      [278, 148, -0.15, 1],
+      [304, 142, 0.22, 1],
+      [282, 114, -0.04, 1.32],
     ]
     const count = min(links.length, Math.ceil(ext * links.length))
     for (let i = 0; i < count; i++) {
-      const [lx, ly, lr] = links[i]
+      const [lx, ly, lr, sc] = links[i]
       c.save()
       c.translate(lx, ly)
       c.rotate(lr)
+      c.scale(sc, sc)
       rrect(-19, -10, 38, 20, 10, vertical(-10, 10, '#ff9aa8', '#e0586c', '#9e2a3b'), INK, 2)
-      // Top hero sausage link has the bowling pin's twin red neck stripes + deadpan eyes!
+      // Top hero sausage link has the bowling pin's twin stripes + grumpy deadpan eyes!
       if (i === links.length - 1) {
-        box(-12, -10, 3.5, 20, '#fff7e8')
-        box(-7, -10, 3.5, 20, '#fff7e8')
-        oval(4, -3, 3.5, 3.5, white, INK, 1.3)
-        oval(12, -3, 3.5, 3.5, white, INK, 1.3)
-        oval(4, -3, 1.3, 1.3, INK)
-        oval(12, -3, 1.3, 1.3, INK)
-        line(4, 4, 12, 4, INK, 1.8)
+        box(-12, -10, 3.8, 20, '#fff7e8')
+        box(-6.5, -10, 3.8, 20, '#fff7e8')
+        oval(4, -3, 3.8, 3.8, white, INK, 1.3)
+        oval(12.5, -3, 3.8, 3.8, white, INK, 1.3)
+        oval(4, -3, 1.4, 1.4, INK)
+        oval(12.5, -3, 1.4, 1.4, INK)
+        line(3.5, 4.5, 13, 4.5, INK, 1.8)
       }
       c.restore()
     }
@@ -2119,6 +2170,9 @@ export function renderDiner(c: CanvasRenderingContext2D, index: number, t: numbe
   c.save()
   c.lineCap = 'round'
   c.lineJoin = 'round'
+  // Always paint full-bleed opaque backing before any camera shake offset
+  c.fillStyle = INK
+  c.fillRect(0, 0, W, H)
   const kit = makeKit(c)
   SCENES[i](c, kit, u)
   c.restore()
