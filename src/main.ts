@@ -472,7 +472,7 @@ async function start(){
     const title=state.outs>beforeState.outs && beforeState.strikes===2 && ['whiff','taken','foul'].includes(play.result)
       ? 'Strikeout' : play.result==='homer' && sim.frame.cleanExit ? 'Out of the park!' : headlines[play.result]
     change('result')
-    game.dataset.tone=state.outs>beforeState.outs?(pitching?'win':'out'):['safe','clear','homer'].includes(play.result)?(pitching?'out':'win'):'neutral'
+    game.dataset.tone=play.result==='death'?'death':state.outs>beforeState.outs?(pitching?'win':'out'):['safe','clear','homer'].includes(play.result)?(pitching?'out':'win'):'neutral'
     $('#headline').textContent=state.over?'Inning over • '+state.runs+(state.runs===1?' run':' runs'):title+(runs?' +'+runs:'')
     const outMargin=play.result==='out' && sim.frame.arrivalTick?(sim.frame.arrivalTick-play.tick)/HZ:Infinity
     let line=pitching

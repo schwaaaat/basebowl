@@ -1209,102 +1209,342 @@ function renderTurkey(ctx: CanvasRenderingContext2D, t: number, w: number, h: nu
 }
 
 function renderDeath(ctx: CanvasRenderingContext2D, t: number, w: number, h: number, opts?: BowlingScreenOpts): number {
-  const hy = h * 0.44
-  drawSkyGradient(ctx, w, hy, [
-    [0, '#142a52'],
-    [0.55, '#4b86c7'],
-    [1, '#fce7b2'],
-  ])
-  drawPerspectiveChecker(ctx, w, h, hy, 0, '#c78c56', '#b37945', 'rgba(252,231,178,.5)', 10, 9)
+  const hy = h * 0.42
+  const hitT = 0.24
+  const xrayEnd = 0.42
+  const inXray = t >= hitT && t < xrayEnd
+  const afterHit = clamp((t - hitT) / (1 - hitT), 0, 1)
+  const afterXray = clamp((t - xrayEnd) / (1 - xrayEnd), 0, 1)
 
-  // Golden heavenly sunbeams descending from "1ST BASE" clouds
-  const beamA = clamp((t - 0.34) / 0.22, 0, 1)
-  if (beamA > 0) {
+  if (inXray) {
+    // --- BEAT 2: HIGH-CONTRAST X-RAY IMPACT FREEZE ---
+    const xt = (t - hitT) / (xrayEnd - hitT)
+    const shake = (1 - xt) * 5
+    const sx = Math.sin(t * 170) * shake
+    const sy = Math.cos(t * 140) * shake
+
     ctx.save()
-    ctx.globalAlpha = beamA * 0.42
-    const sun = ctx.createLinearGradient(w * 0.5, 0, w * 0.5, h * 0.78)
-    sun.addColorStop(0, '#fff7b0')
-    sun.addColorStop(1, 'rgba(255,247,176,0)')
-    ctx.fillStyle = sun
+    ctx.translate(sx, sy)
+    // Clinical X-ray dark cyan-cobalt film background
+    const bg = ctx.createRadialGradient(w * 0.48, h * 0.56, 12, w * 0.48, h * 0.56, w * 0.72)
+    bg.addColorStop(0, '#0c3b54')
+    bg.addColorStop(0.55, '#041726')
+    bg.addColorStop(1, '#01060c')
+    ctx.fillStyle = bg
+    ctx.fillRect(-10, -10, w + 20, h + 20)
+
+    // Subtle film radiograph grid
+    ctx.strokeStyle = 'rgba(110,235,255,.12)'
+    ctx.lineWidth = 1
+    for (let x = 0; x < w; x += 24) {
+      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke()
+    }
+    for (let y = 0; y < h; y += 24) {
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke()
+    }
+
+    // X-ray impact shockwave rings
+    for (let i = 0; i < 3; i++) {
+      const rr = 22 + xt * (68 + i * 28)
+      ctx.strokeStyle = i === 0 ? '#ffffff' : '#58f3ff'
+      ctx.globalAlpha = (1 - xt) * (0.9 - i * 0.25)
+      ctx.lineWidth = 3.5 - i * 0.9
+      ctx.beginPath()
+      ctx.arc(w * 0.46, h * 0.58, rr, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+    ctx.globalAlpha = 1
+
+    // Incoming X-ray bowling ball core (glowing dense sphere + 3 black finger tunnels)
+    const bx = lerp(w * 0.31, w * 0.41, easeOutCubic(xt))
+    const by = h * 0.59
+    ctx.save()
+    ctx.shadowColor = '#66f7ff'
+    ctx.shadowBlur = 18
+    const ballG = ctx.createRadialGradient(bx - 6, by - 6, 4, bx, by, 30)
+    ballG.addColorStop(0, '#ffffff')
+    ballG.addColorStop(0.55, '#68f2ff')
+    ballG.addColorStop(1, '#10587a')
+    ctx.fillStyle = ballG
     ctx.beginPath()
-    ctx.moveTo(w * 0.32, 0)
-    ctx.lineTo(w * 0.68, 0)
-    ctx.lineTo(w * 0.82, h * 0.78)
-    ctx.lineTo(w * 0.18, h * 0.78)
-    ctx.closePath()
+    ctx.arc(bx, by, 29, 0, Math.PI * 2)
     ctx.fill()
+    ctx.shadowBlur = 0
+    ctx.fillStyle = '#02121f'
+    for (const [ox, oy] of [[-5, -7], [5, -7], [0, 6]]) {
+      ctx.beginPath(); ctx.arc(bx + ox, by + oy, 3.8, 0, Math.PI * 2); ctx.fill()
+    }
+    ctx.restore()
+
+    // Glowing X-ray skeleton batter pin bending violently backward on impact!
+    const px = w * 0.56 + xt * 18
+    const py = h * 0.61
+    ctx.save()
+    ctx.translate(px, py)
+    ctx.rotate(0.18 + xt * 0.48)
+    // Ghostly translucent tissue silhouette
+    ctx.fillStyle = 'rgba(85,235,255,.16)'
+    ctx.beginPath()
+    ctx.ellipse(0, 14, 21, 36, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.arc(0, -34, 15, 0, Math.PI * 2)
+    ctx.fill()
+    // Glowing white-cyan bones: skull, fractured spine & snapping ribs!
+    ctx.strokeStyle = '#e8ffff'
+    ctx.fillStyle = '#e8ffff'
+    ctx.shadowColor = '#4cf2ff'
+    ctx.shadowBlur = 12
+    // Skull + rattling jaw + X eye sockets
+    ctx.beginPath(); ctx.arc(0, -35, 11.5, 0, Math.PI * 2); ctx.fill()
+    ctx.fillStyle = '#031524'
+    ctx.beginPath(); ctx.arc(-4.2, -36, 2.8, 0, Math.PI * 2); ctx.arc(4.2, -36, 2.8, 0, Math.PI * 2); ctx.fill()
+    ctx.fillRect(-4, -27, 8, 2.5)
+    // Spine vertebrae
+    ctx.lineWidth = 4
+    ctx.beginPath()
+    ctx.moveTo(0, -22)
+    ctx.quadraticCurveTo(8 + xt * 12, 6, 2, 42)
+    ctx.stroke()
+    // 5 ribs cracking outward!
+    ctx.lineWidth = 2.6
+    for (let r = 0; r < 5; r++) {
+      const ry = -12 + r * 8.5
+      const crack = r === 2 || r === 3 ? xt * 12 : xt * 3
+      ctx.beginPath()
+      ctx.moveTo(-12 - crack * 0.5, ry + crack * 0.4)
+      ctx.quadraticCurveTo(0, ry - 2, 13 + crack, ry + crack * 0.5)
+      ctx.stroke()
+    }
+    // Fractured crimson bone-snap star right at the ribcage impact point
+    ctx.shadowBlur = 0
+    drawStarburst(ctx, -10, 6, 22, 8, 7, '#ffffff', '#ff2947')
+    ctx.restore()
+
+    // Radiograph corner metadata (below VCR OSD cleanly)
+    ctx.fillStyle = '#7bf5ff'
+    ctx.font = 'bold 10px monospace'
+    ctx.textAlign = 'left'
+    ctx.fillText('DBL MED-CAM // 16-LB IMPACT', 12, h - 14)
+    ctx.textAlign = 'right'
+    ctx.fillText('STAT: FATAL', w - 12, h - 14)
+    ctx.restore()
+    return xt < 0.35 ? 0.85 : 0.25
+  }
+
+  // --- BEAT 1 & BEAT 3: NOIR NIGHT STADIUM + EMERGENCY STROBES + CRIME SCENE ---
+  drawSkyGradient(ctx, w, hy, [
+    [0, '#04070f'],
+    [0.55, '#0c1629'],
+    [1, '#1a2334'],
+  ])
+  drawPerspectiveChecker(ctx, w, h, hy, 0, '#1e222e', '#141720', 'rgba(255,60,84,.22)', 10, 9)
+
+  // Stadium rain streaks for noir atmosphere
+  ctx.save()
+  ctx.strokeStyle = 'rgba(185,215,245,.18)'
+  ctx.lineWidth = 1
+  for (let i = 0; i < 28; i++) {
+    const rx = ((i * 37 + t * 220) % (w + 40)) - 20
+    const ry = ((i * 53 + t * 380) % (h + 30)) - 15
+    ctx.beginPath()
+    ctx.moveTo(rx, ry)
+    ctx.lineTo(rx - 5, ry + 16)
+    ctx.stroke()
+  }
+  ctx.restore()
+
+  // Alternating red/blue emergency police/ambulance strobes after impact
+  if (t >= xrayEnd) {
+    const strobeRed = Math.floor(t * 14) % 2 === 0
+    ctx.save()
+    const redGlow = ctx.createRadialGradient(w * 0.16, h * 0.26, 6, w * 0.16, h * 0.26, w * 0.56)
+    redGlow.addColorStop(0, strobeRed ? 'rgba(255,34,66,.48)' : 'rgba(255,34,66,.08)')
+    redGlow.addColorStop(1, 'rgba(255,34,66,0)')
+    ctx.fillStyle = redGlow
+    ctx.fillRect(0, 0, w, h)
+
+    const blueGlow = ctx.createRadialGradient(w * 0.84, h * 0.26, 6, w * 0.84, h * 0.26, w * 0.56)
+    blueGlow.addColorStop(0, !strobeRed ? 'rgba(42,148,255,.46)' : 'rgba(42,148,255,.08)')
+    blueGlow.addColorStop(1, 'rgba(42,148,255,0)')
+    ctx.fillStyle = blueGlow
+    ctx.fillRect(0, 0, w, h)
     ctx.restore()
   }
 
-  // Fluffy clouds labeled "1ST BASE"
+  // Glowing EKG Heartbeat -> Crimson Flatline Monitor across upper backdrop
   ctx.save()
-  ctx.fillStyle = '#fffdf7'
-  for (const [cx, cy, cr] of [
-    [w * 0.36, 36, 22],
-    [w * 0.46, 28, 28],
-    [w * 0.56, 30, 26],
-    [w * 0.65, 38, 20],
-  ]) {
-    ctx.beginPath()
-    ctx.arc(cx, cy, cr, 0, Math.PI * 2)
-    ctx.fill()
+  ctx.fillStyle = 'rgba(4,9,16,.72)'
+  ctx.fillRect(0, 14, w, 34)
+  ctx.strokeStyle = 'rgba(255,255,255,.08)'
+  ctx.lineWidth = 1
+  ctx.beginPath(); ctx.moveTo(0, 31); ctx.lineTo(w, 31); ctx.stroke()
+  const flat = t >= xrayEnd
+  const ekgCol = flat ? '#ff2947' : '#32ff8e'
+  ctx.strokeStyle = ekgCol
+  ctx.shadowColor = ekgCol
+  ctx.shadowBlur = 8
+  ctx.lineWidth = 2.2
+  ctx.beginPath()
+  const sweepX = flat ? w : clamp(t / hitT, 0, 1) * w * 0.92
+  for (let x = 0; x <= sweepX; x += 3) {
+    let y = 31
+    if (!flat) {
+      const ph = ((x * 0.095 - t * 22) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2)
+      if (ph > 2.6 && ph < 2.95) y -= 12
+      else if (ph >= 2.95 && ph < 3.2) y += 8
+      else if (ph >= 3.2 && ph < 3.45) y -= 4
+    } else if (x < w * 0.24) {
+      const ph = (x * 0.14) % (Math.PI * 2)
+      if (ph > 2.6 && ph < 3.0) y -= 11 * (1 - x / (w * 0.24))
+    }
+    if (x === 0) ctx.moveTo(x, y)
+    else ctx.lineTo(x, y)
   }
-  ctx.fillStyle = '#2d4466'
-  ctx.font = 'bold 12px Georgia, serif'
-  ctx.textAlign = 'center'
-  ctx.fillText('☁ 1ST BASE ☁', w * 0.5, 36)
+  ctx.stroke()
+  ctx.shadowBlur = 0
+  ctx.fillStyle = ekgCol
+  ctx.font = 'bold 10px monospace'
+  ctx.textAlign = 'right'
+  ctx.fillText(flat ? '0 BPM // FLATLINE' : '168 BPM', w - 10, 27)
   ctx.restore()
 
-  const hitT = 0.3
-  const afterHit = clamp((t - hitT) / 0.65, 0, 1)
-
-  // Judge-wig chrome bowling ball ramming in from left
-  const bx = t < hitT ? lerp(-34, w * 0.34, easeOutCubic(t / hitT)) : w * 0.34 + afterHit * 32
-  drawChromeBall(ctx, bx, h * 0.7, 30, { tint: '#e4eeff', midTint: '#26334a', darkTint: '#090d16', decor: 'wig' })
-
   if (t < hitT) {
-    // Shocked pin batter before impact
-    drawGlossyPin(ctx, w * 0.52, h * 0.7, 0.95, { mood: 'panic', legRun: 0.1, armWave: t * 20 })
+    // Menacing heavy obsidian bowling ball screaming straight in at home plate
+    const bx = lerp(-36, w * 0.39, easeOutCubic(t / hitT))
+    // Crimson speed-streak behind the inside pitch
+    const streak = ctx.createLinearGradient(0, h * 0.68, bx, h * 0.68)
+    streak.addColorStop(0, 'rgba(255,34,66,0)')
+    streak.addColorStop(1, 'rgba(255,52,78,.72)')
+    ctx.fillStyle = streak
+    ctx.fillRect(0, h * 0.68 - 18, bx, 36)
+    drawChromeBall(ctx, bx, h * 0.68, 30, { tint: '#ffd0d6', midTint: '#40101c', darkTint: '#09040a' })
+    drawGlossyPin(ctx, w * 0.56, h * 0.68, 0.96, { mood: 'panic', legRun: 0.12, armWave: t * 26 })
   } else {
-    // Empty tiny cleats left planted solemnly on home plate!
-    ctx.fillStyle = '#1d4e89'
+    // Neon "1ST BASE →" buzzing sign on the right wall in front of the hearse headlights
+    ctx.save()
+    ctx.translate(w * 0.83, h * 0.6)
+    ctx.fillStyle = '#09111e'
+    ctx.strokeStyle = '#ff3855'
+    ctx.lineWidth = 2.2
+    ctx.shadowColor = '#ff3855'
+    ctx.shadowBlur = 10
+    ctx.fillRect(-50, -13, 100, 24)
+    ctx.strokeRect(-50, -13, 100, 24)
+    ctx.fillStyle = '#ffe999'
+    ctx.font = 'italic 900 13px Impact, "Arial Black", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText('1ST BASE  \u2192', 0, 3)
+    ctx.restore()
+
+    // Glowing white chalk outline left behind on dark home plate!
+    ctx.save()
+    ctx.translate(w * 0.29, h * 0.78)
+    ctx.scale(1, 0.48)
+    ctx.strokeStyle = 'rgba(245,250,255,.82)'
+    ctx.lineWidth = 2.6
+    ctx.setLineDash?.([5, 3])
     ctx.beginPath()
-    ctx.ellipse(w * 0.49, h * 0.81, 8, 4.2, 0, 0, Math.PI * 2)
-    ctx.ellipse(w * 0.56, h * 0.81, 8, 4.2, 0, 0, Math.PI * 2)
-    ctx.fill()
+    ctx.arc(-28, 0, 11, 0, Math.PI * 2)
+    ctx.moveTo(-16, -5); ctx.lineTo(14, -14); ctx.lineTo(36, -6)
+    ctx.moveTo(-16, 5); ctx.lineTo(14, 14); ctx.lineTo(34, 9)
+    ctx.moveTo(-8, -7); ctx.lineTo(-2, -26)
+    ctx.moveTo(-8, 7); ctx.lineTo(-1, 25)
+    ctx.stroke()
+    ctx.restore()
 
-    // Two solemn tuxedo bowling pins dragging the limp pin-body off to the right by the ankles!
-    const dragX = lerp(w * 0.58, w * 1.02, afterHit)
-    drawGlossyPin(ctx, dragX - 10, h * 0.79, 0.76, { rot: Math.PI * 0.5, mood: 'ko' })
-    drawGlossyPin(ctx, dragX + 26, h * 0.72, 0.82, { mood: 'deadpan', hat: 'tux', legRun: t * 14 })
-    drawGlossyPin(ctx, dragX + 46, h * 0.75, 0.82, { mood: 'deadpan', hat: 'tux', legRun: t * 14 + 1.5 })
+    // Matte-black stadium hearse-cart hauling the limp batter pin toward 1ST BASE!
+    const cartX = lerp(w * 0.36, w * 0.86, easeOutCubic(afterXray))
+    const cartY = h * 0.73
+    ctx.save()
+    ctx.translate(cartX, cartY)
+    // Limp KO pin strapped onto the rear flatbed
+    drawGlossyPin(ctx, -28, -14, 0.72, { rot: Math.PI * 0.5, mood: 'ko' })
+    // Hearse-cart chassis (glossy midnight black + chrome trim)
+    ctx.fillStyle = '#0e131d'
+    ctx.strokeStyle = '#6c7c96'
+    ctx.lineWidth = 1.6
+    ctx.fillRect(-52, -10, 88, 22)
+    ctx.strokeRect(-52, -10, 88, 22)
+    // Cab + tinted windshield
+    ctx.fillStyle = '#151c2b'
+    ctx.fillRect(6, -30, 30, 22)
+    ctx.fillStyle = '#38c7ff'
+    ctx.globalAlpha = 0.45
+    ctx.fillRect(20, -26, 13, 12)
+    ctx.globalAlpha = 1
+    // Spinning crimson roof beacon
+    const beaconOn = Math.floor(t * 18) % 2 === 0
+    ctx.fillStyle = beaconOn ? '#ff2442' : '#7a1020'
+    ctx.fillRect(14, -36, 10, 6)
+    if (beaconOn) drawLensFlare(ctx, 19, -34, 18, '#ff2442', 0.9)
+    // Headlight beam forward
+    const beam = ctx.createLinearGradient(36, -2, 92, 6)
+    beam.addColorStop(0, 'rgba(255,244,186,.55)')
+    beam.addColorStop(1, 'rgba(255,244,186,0)')
+    ctx.fillStyle = beam
+    ctx.beginPath()
+    ctx.moveTo(36, -4); ctx.lineTo(94, -14); ctx.lineTo(94, 14); ctx.lineTo(36, 6)
+    ctx.closePath(); ctx.fill()
+    // Rolling wheels
+    for (const wx of [-34, 22]) {
+      ctx.fillStyle = '#06080d'
+      ctx.beginPath(); ctx.arc(wx, 13, 10, 0, Math.PI * 2); ctx.fill()
+      ctx.fillStyle = '#cfd9e8'
+      ctx.beginPath(); ctx.arc(wx, 13, 4.2, 0, Math.PI * 2); ctx.fill()
+    }
+    ctx.restore()
 
-    // Tiny golden angel-pin with halo & mini harp rising peacefully toward 1ST BASE!
-    const angelY = lerp(h * 0.66, h * 0.25, easeOutCubic(afterHit))
-    const angelX = w * 0.5 + Math.sin(afterHit * 8) * 10
-    drawGlossyPin(ctx, angelX, angelY, 0.78, {
-      mood: 'angel',
-      hat: 'halo',
-      goldGhost: true,
-      alpha: 0.88,
+    // Yellow/black diagonal CRIME SCENE TAPE snapping across the bottom!
+    const tapeIn = easeOutBack(clamp((t - 0.46) / 0.16, 0, 1))
+    if (tapeIn > 0.01) {
+      ctx.save()
+      ctx.translate(w * 0.5, h * 0.91)
+      ctx.rotate(-0.045)
+      ctx.scale(tapeIn, 1)
+      ctx.fillStyle = '#ffd426'
+      ctx.fillRect(-w * 0.6, -10, w * 1.2, 20)
+      ctx.fillStyle = '#0b0e14'
+      ctx.font = '900 10px "Arial Black", Impact, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText('CAUTION  //  DEAD BALL  //  TAKE YOUR BASE  //  PLAY CONTINUES  //  CAUTION', 0, 4)
+      ctx.restore()
+    }
+
+    // Heavy metallic chrome-and-blood-red WordArt slamming cleanly in upper-middle band
+    drawChromeWordArt(ctx, opts?.headline ?? 'POSTHUMOUS 1ST', w * 0.5, h * 0.34, (t - 0.48) / 0.26, {
+      size: 32,
+      hueTop: '#ffffff',
+      hueMid: '#ffd6d6',
+      hueBot: '#ff2947',
+      extrudeCol: '#1b050b',
+      subtitle: opts?.subtitle ?? 'FIRST AWARDED · CORONER NOTIFIED',
+      tilt: -0.025,
     })
+
+    // Hard gritty red ink rubber stamp ("LEGAL ADVANCE") slamming cleanly on left side above chalk outline
+    const stampT = clamp((t - 0.64) / 0.12, 0, 1)
+    if (stampT > 0) {
+      ctx.save()
+      const sScale = lerp(2.1, 1, easeOutCubic(stampT))
+      ctx.translate(w * 0.25, h * 0.62)
+      ctx.rotate(-0.14)
+      ctx.scale(sScale, sScale)
+      ctx.globalAlpha = clamp(stampT * 1.4, 0, 0.94)
+      ctx.strokeStyle = '#ff2b47'
+      ctx.fillStyle = 'rgba(20,4,9,.78)'
+      ctx.lineWidth = 2.5
+      ctx.fillRect(-58, -12, 116, 24)
+      ctx.strokeRect(-58, -12, 116, 24)
+      ctx.fillStyle = '#ff3855'
+      ctx.font = '900 12px Impact, "Arial Black", sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText('LEGAL ADVANCE', 0, 4)
+      ctx.restore()
+    }
   }
 
-  if (t >= hitT && t < hitT + 0.14) {
-    drawStarburst(ctx, w * 0.46, h * 0.68, 34, 14, 9, '#fff7aa', '#1b2640')
-  }
-
-  drawChromeWordArt(ctx, opts?.headline ?? 'POSTHUMOUS 1ST', w * 0.5, h * 0.48, (t - 0.46) / 0.32, {
-    size: 32,
-    hueTop: '#ffffff',
-    hueMid: '#dce6f5',
-    hueBot: '#ffe184',
-    extrudeCol: '#1b263d',
-    subtitle: opts?.subtitle ?? 'FIRST BASE. LAST RITES.',
-    tilt: -0.02,
-  })
-
-  return t >= hitT && t < hitT + 0.1 ? 0.55 : 0
+  return t >= hitT && t < hitT + 0.08 ? 0.75 : 0
 }
 
 function renderFoul(ctx: CanvasRenderingContext2D, t: number, w: number, h: number, opts?: BowlingScreenOpts): number {

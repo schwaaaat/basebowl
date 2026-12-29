@@ -212,6 +212,10 @@ dialog b,h2{color:var(--sun)}
 #game[data-mode=result] #headline{color:var(--paper)}
 #game[data-tone=win] #headline{color:var(--green)}
 #game[data-tone=out] #headline{color:#ff947f}
+#game[data-tone=death] #verdict{background:linear-gradient(180deg,#120911f7,#090b12fa);border-left:5px solid #ff2947;border-top:3px solid #ffd426;box-shadow:0 4px 0 #050208,0 10px 28px #ff294738,inset 0 1px 0 #ff6a8044}
+#game[data-tone=death] #headline{color:#fff3f4;text-shadow:0 0 14px #ff294799,0 2px 0 #3a0711;letter-spacing:.03em}
+#game[data-tone=death] #headline::after{content:'DEAD BALL • TAKE 1ST';display:inline-block;margin-left:10px;padding:2px 7px;vertical-align:middle;border-radius:3px;background:#ff2947;color:#fff;font:900 11px/1.2 'Barlow Condensed',sans-serif;letter-spacing:.12em;text-shadow:none}
+#game[data-tone=death] #coaching{color:#ffd426}
 @media (min-width:900px){
  #live{left:var(--edge);top:150px;transform:none}
 }
