@@ -1,4 +1,4 @@
-import type {PitchZone, Play, Result, Shift} from './contracts'
+import type {BallWeight, PitchZone, Play, Result, Shift} from './contracts'
 
 const BASE = ['', 'first', 'second', 'third'] as const
 
@@ -757,5 +757,254 @@ export function highlightCall(kind: 'homer' | 'clear' | 'dive' | 'split' | 'clos
     'Play of the Game: deceased, first awarded.',
     'Instant replay. The book did not pause.',
     'Highlight reel. A death, entered by rule.',
+  ], seed)
+}
+
+function countWord(n: number) {
+  const words = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve']
+  return n >= 0 && n < words.length ? words[n]! : String(n)
+}
+
+export function pachinkoCall(hits: number, section: number, totalDeadFans: number, seed: number): string {
+  const n = Math.max(0, hits | 0)
+  const sec = Math.max(0, section | 0)
+  const dead = Math.max(0, totalDeadFans | 0)
+  const hitWord = countWord(n)
+  const deadWord = countWord(dead)
+
+  if (dead >= 10) {
+    return pick([
+      `${deadWord} empty seats in left-center. Ticket demand remains brisk.`,
+      `Twelve empty seats in left-center. Ticket demand remains brisk.`,
+      `Section ${sec} shows a noticeable crater. Protective netting remains under committee review.`,
+      `${dead} seats are vacant. The fans are literally diehard.`,
+      `Devastation in the stands is now measurable. Survivors decline to relocate.`,
+      `Section ${sec} records ${dead} vacancies. Netting is still under review.`,
+      `The bleachers have thinned by ${dead}. Ticket demand remains brisk.`,
+      `A crater is noted in Section ${sec}. The league proceeds without netting.`,
+    ], seed)
+  }
+
+  if (n >= 4) {
+    return pick([
+      `Section ${sec} records ${n} fatalities. Protective netting remains under committee review.`,
+      `Section 104 records four fatalities. Protective netting remains under committee review.`,
+      `${hitWord} consecutive skulls in the bleachers. The fans are literally diehard.`,
+      `Six consecutive skulls in the bleachers. The fans are literally diehard.`,
+      `Pachinko trajectory confirmed across three tiers. Survivors decline to relocate.`,
+      `Mass bleacher cascade in Section ${sec}. Protective netting remains under committee review.`,
+      `${hitWord} paying customers were retired in sequence. The fans are literally diehard.`,
+      `The ball toured Section ${sec} without a safety net. Procedure notes ${n} fatalities.`,
+    ], seed)
+  }
+
+  if (n >= 2) {
+    return pick([
+      `Section ${sec} records ${n} fatalities. Protective netting remains under committee review.`,
+      `${hitWord} consecutive skulls in the bleachers. The fans are literally diehard.`,
+      `Pachinko continuation confirmed in Section ${sec}. Survivors decline to relocate.`,
+      `A second bounce found another paying customer. Netting is still under review.`,
+      `${n} seats in Section ${sec} are now empty. Ticket demand remains brisk.`,
+      `The combo continued through the bleachers. The fans are literally diehard.`,
+      `Section ${sec} lost ${n} spectators. Protective netting remains under committee review.`,
+      `Consecutive pachinko contact. The league still has no safety netting.`,
+    ], seed)
+  }
+
+  return pick([
+    `Section ${sec} records a fatality. Protective netting remains under committee review.`,
+    `One skull in the bleachers. The fans are literally diehard.`,
+    `Pachinko contact confirmed in Section ${sec}. Survivors decline to relocate.`,
+    `A paying customer was retired in Section ${sec}. Ticket demand remains brisk.`,
+    `The home run found the stands. This league still has no safety netting.`,
+    `Section ${sec} is down one seat. The fans are literally diehard.`,
+    `Bleacher contact noted. Protective netting remains under committee review.`,
+    `A spectator in Section ${sec} did not relocate in time. Procedure continues.`,
+  ], seed)
+}
+
+export function dragCall(batter: number, destination: 'first' | 'second' | 'third' | 'home', seed: number): string {
+  const id = pad(batter)
+  const bagName = destination === 'home' ? 'home plate' : destination
+  if (destination === 'home') {
+    return pick([
+      `Teammate delivers deceased #${id} across home plate by the wrist. Posthumous run stands.`,
+      `Batter #${id} is hauled across home by the left ankle. Legal advance.`,
+      `A teammate drags #${id} over the plate by the arm. The run is entered.`,
+      `Deceased #${id} crosses home plate by escort. Posthumous run stands.`,
+      `The body of #${id} is delivered home by the wrist. Procedure awards the run.`,
+      `Teammate hauls #${id} across home by the ankle. Legal advance.`,
+      `#${id} is brought home by the arm. The book records the run.`,
+      `Posthumous escort to home plate. Batter #${id} scores by rule.`,
+    ], seed)
+  }
+  return pick([
+    `Batter #${id} is hauled to ${destination} by the left ankle. Legal advance.`,
+    `Teammate delivers deceased #${id} to ${bagName} by the wrist. The advance stands.`,
+    `A teammate drags #${id} to ${destination} by the arm. Legal advance.`,
+    `Deceased #${id} is escorted to ${destination} by the ankle. Procedure holds.`,
+    `The body of #${id} is hauled to ${bagName}. Legal advance.`,
+    `Teammate hauls #${id} to ${destination} by the left ankle. The bag is occupied.`,
+    `#${id} is brought to ${destination} by the wrist. Legal advance.`,
+    `Posthumous escort to ${destination}. Batter #${id} advances by rule.`,
+  ], seed)
+}
+
+export function weightCall(weight: BallWeight, seed: number): string {
+  if (weight === 8) {
+    return pick([
+      'Eight-pound flyer. Light maple, homer hazard.',
+      'The 8 lb ball is a light flyer. Fence risk is elevated.',
+      'Scout read: 8 lb. It carries, and the bleachers notice.',
+      'Light flyer on the mound. Homer hazard, as advertised.',
+      'Eight pounds. The ball leaves the yard more readily.',
+      'An 8 lb offering. Contact tends to travel.',
+      'Light ball, high flight. The fence is in play.',
+      'The 8 lb flyer is noted. Paying customers should sit alert.',
+    ], seed)
+  }
+  if (weight === 16) {
+    return pick([
+      'Sixteen-pound anvil. Heavy maple, rack crusher.',
+      'The 16 lb ball is a heavy anvil. Racks do not enjoy it.',
+      'Scout read: 16 lb. It stays low and finishes timber.',
+      'Heavy anvil on the mound. Rack crusher, as advertised.',
+      'Sixteen pounds. The lane takes the weight.',
+      'A 16 lb offering. Contact tends to punish the rack.',
+      'Heavy ball, short flight. The pins are the target.',
+      'The 16 lb anvil is noted. Conversion odds improve.',
+    ], seed)
+  }
+  return pick([
+    'Twelve-pound regulation. Balanced maple, honest curve.',
+    'The 12 lb ball is the regulation curve ball.',
+    'Scout read: 12 lb. Neither flyer nor anvil.',
+    'Regulation weight on the mound. The book is ordinary.',
+    'Twelve pounds. Curve and carry stay in proportion.',
+    'A 12 lb offering. The league considers this standard.',
+    'Balanced ball, familiar flight. Procedure is unchanged.',
+    'The 12 lb regulation ball is noted. No special hazard.',
+  ], seed)
+}
+
+export function pitchModeCall(result: Result, weight: BallWeight, spin: number, seed: number): string {
+  const curve = Math.abs(Number.isFinite(spin) ? spin : 0) >= 0.45
+  const w = weight === 8 || weight === 16 ? weight : 12
+
+  if (result === 'whiff' && curve) {
+    return pick([
+      'Nasty curveball. The batter cut air. Strike.',
+      'The curve bent past the lumber. Whiff recorded.',
+      'A spinning offering. The swing arrived late to the facts.',
+      'Curveball, no contact. The count advances.',
+      'The break defeated the cut. Strike.',
+      'Spin took the lane. The batter found none of it.',
+      'A professional curve. Empty lumber.',
+      'The ball turned. The bat did not. Strike.',
+    ], seed)
+  }
+
+  if (result === 'death') {
+    return pick([
+      'Lethal brushback. The ruling is apology-free.',
+      'Inside and fatal. Procedure applies without comment.',
+      'The pitch found the batter. No apology is entered.',
+      'Brushback completed. First is awarded by rule.',
+      'A lethal inside offering. The league proceeds calmly.',
+      'The batter was retired on the pitch. Apology declined.',
+      'Fatal brushback. The book does not require remorse.',
+      'Inside pitch, permanent result. Procedure follows.',
+    ], seed)
+  }
+
+  if (result === 'homer' && w === 8) {
+    return pick([
+      'The 8 lb meatball left the yard and entered the paying customers.',
+      'Light flyer, poorly located. The bleachers received it.',
+      'An 8 lb mistake. The ball toured the stands.',
+      'The meatball carried. Section seating is now involved.',
+      'Eight pounds, center cut, gone. The fans are literally diehard.',
+      'A light offering was launched into the paying customers.',
+      'The 8 lb ball did not stay in the park. Netting remains under review.',
+      'Meatball, light weight, bleacher trajectory. Procedure continues.',
+    ], seed)
+  }
+
+  if (result === 'homer') {
+    return pick([
+      `The ${w} lb offering left the park. All score.`,
+      'The pitch was elevated. The fence did not hold it.',
+      'A hittable ball. The yard is cleared.',
+      'Location failed. The home run is entered.',
+      `The ${w} lb pitch carried over the wall.`,
+      'The offering was driven out. Scorekeepers proceed.',
+    ], seed)
+  }
+
+  if (result === 'whiff') {
+    return pick([
+      'The batter missed. Strike, from the mound.',
+      'No contact. The offering did its work.',
+      'A clean miss. The pitcher keeps the count.',
+      'Empty lumber. The pitch is entered as a strike.',
+      'The swing found air. Advantage, pitcher.',
+      'Whiff recorded. The ball continued.',
+    ], seed)
+  }
+
+  if (result === 'taken') {
+    return pick([
+      'Taken for a strike. The batter declined.',
+      'Called strike. The offering stood.',
+      'No swing. The pitcher is credited.',
+      'The pitch was accepted. Strike.',
+      'Stillness at the plate. Strike recorded.',
+      'A called strike, entered without argument.',
+    ], seed)
+  }
+
+  if (result === 'clear') {
+    return pick([
+      w === 16 ? 'The 16 lb anvil retired the rack. All ten.' : 'The offering was driven through all ten.',
+      'Contact, then a clean rack. Base secured.',
+      'The pitch was put in play. Ten pins fell.',
+      'All ten on the shot. The pitcher notes the damage.',
+      'A struck ball cleared the rack.',
+      'Ten down from the offering. Hold the bag.',
+    ], seed)
+  }
+
+  if (w === 16) {
+    return pick([
+      `Sixteen pounds, ${result}. The anvil stayed heavy.`,
+      `The 16 lb offering produced a ${result}.`,
+      'Heavy ball, recorded result. Procedure continues.',
+      `A 16 lb pitch ended as ${result}.`,
+    ], seed)
+  }
+
+  if (w === 8) {
+    return pick([
+      `Eight pounds, ${result}. The flyer stayed light.`,
+      `The 8 lb offering produced a ${result}.`,
+      'Light ball, recorded result. Procedure continues.',
+      `An 8 lb pitch ended as ${result}.`,
+    ], seed)
+  }
+
+  if (curve) {
+    return pick([
+      `Curve noted. The result is ${result}.`,
+      `Spin was applied. The book records ${result}.`,
+      `A turning offering. Outcome: ${result}.`,
+      `The curve finished as ${result}.`,
+    ], seed)
+  }
+
+  return pick([
+    `Regulation offering. The result is ${result}.`,
+    `The 12 lb pitch ended as ${result}.`,
+    `Pitch complete. Procedure records ${result}.`,
+    `From the mound: ${result}.`,
   ], seed)
 }
