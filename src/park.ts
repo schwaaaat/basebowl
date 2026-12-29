@@ -299,9 +299,10 @@ export function createPark(low: boolean): Park {
   const scene = new T.Scene()
   const textures = createParkTextures(reg, low)
 
-  const hemi = new T.HemisphereLight(0xfff1de, 0xc18b71, low ? 1.95 : 1.27)
-  const sun = new T.DirectionalLight(0xffd09a, 2.65)
-  sun.position.set(-31, 23, -21)
+  // Cool sky fill, warm near-bank floodlights and a hard edge from center field.
+  const hemi = new T.HemisphereLight(0xb5ceff, 0x685d83, low ? 1.54 : 1.18)
+  const sun = new T.DirectionalLight(0xffeed7, 2.46)
+  sun.position.set(-21, 30, 4)
   sun.target.position.set(0,0,-12)
   scene.add(hemi,sun,sun.target)
   if (!low) {
@@ -313,9 +314,10 @@ export function createPark(low: boolean): Park {
     sun.shadow.normalBias = .018
     sun.shadow.radius = 1.35
   }
-  const rim = new T.DirectionalLight(0x91cbff,low ? .62 : .89)
-  rim.position.set(13,12,6)
-  scene.add(rim)
+  const rim = new T.DirectionalLight(0x83c5ff,low ? 1.7 : 2.15)
+  rim.position.set(18,10,-37)
+  rim.target.position.set(0,0,-12)
+  scene.add(rim,rim.target)
 
   // --- Stadium Architecture ---
   const stadium = buildStadium(scene, reg, textures, low)
@@ -336,6 +338,7 @@ export function createPark(low: boolean): Park {
         }),
   )
   const pinMesh = new T.InstancedMesh(pinGeo, pinMat, MAX_PINS)
+  pinMesh.name = 'Live pins'
   pinMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   if (!low) {
     pinMesh.castShadow = true
@@ -764,14 +767,15 @@ export function createPark(low: boolean): Park {
   }
   ballGeo.setAttribute('color',ballColors)
   ballGeo.computeVertexNormals()
-  const ballParams = {vertexColors:true,map:textures.ball ?? null,color:textures.ball ? 0xffffff : 0x241738}
+  const ballParams = {vertexColors:true,map:textures.ball ?? null,color:textures.ball ? 0xffffff : 0x08724e}
   const ballMat = reg.mat(low ? new T.MeshLambertMaterial(ballParams)
-    : new T.MeshPhysicalMaterial({...ballParams,roughness:.163,metalness:.26,clearcoat:1,clearcoatRoughness:.095}))
+    : new T.MeshPhysicalMaterial({...ballParams,roughness:.23,metalness:.06,clearcoat:1,clearcoatRoughness:.115}))
   const ballMesh = new T.Mesh(ballGeo, ballMat)
+  ballMesh.name = 'Live resin'
   ballMesh.castShadow = !low
   scene.add(ballMesh)
 
-  // Thin brass ferrules follow the three bevels of the Anvil.
+  // Gold eyelets on ivory, copper-red on obsidian. Preserve the stitched diffuse maps.
   const ferrules = new T.InstancedMesh(reg.geo(new T.TorusGeometry(.067,.008,5,20)),
     reg.mat(new T.MeshBasicMaterial({color:0xffc04d})),3)
   const ferrulePose = new T.Object3D()
@@ -790,13 +794,14 @@ export function createPark(low: boolean): Park {
     if (weight === selectedWeight) return
     selectedWeight = weight
     const heavy = weight === 16, flyer = weight === 8
-    ferrules.visible = heavy
+    ferrules.visible = heavy || flyer
+    ferrules.material.color.setHex(heavy ? 0xff4931 : 0xe5a332)
     ballMat.map = (heavy ? textures.anvil : flyer ? textures.flyer : textures.ball) ?? null
-    ballMat.color.setHex(ballMat.map ? 0xffffff : heavy ? 0x212328 : flyer ? 0x17eaff : 0x241738)
+    ballMat.color.setHex(ballMat.map ? 0xffffff : heavy ? 0x211f2d : flyer ? 0xffedc7 : 0x08724e)
     if (ballMat instanceof T.MeshPhysicalMaterial) {
-      ballMat.roughness = heavy ? .54 : flyer ? .105 : .163
-      ballMat.metalness = heavy ? .55 : .26
-      ballMat.clearcoat = heavy ? .16 : 1
+      ballMat.roughness = heavy ? .29 : flyer ? .36 : .23
+      ballMat.metalness = heavy ? .12 : flyer ? .025 : .06
+      ballMat.clearcoatRoughness = heavy ? .085 : flyer ? .18 : .115
     }
   }
   const setPitchPreview = (preview:PitchPreview|null) => {
