@@ -7,7 +7,7 @@ import {CHALLENGES,checkChallenge,createChallengeInning,loadCompletedChallenges,
 import {decide} from '../src/defense'
 import {createSimulation,initEngine,replay,weightForSeed} from '../src/engine'
 import {apply,resolve} from '../src/rules'
-import {SOLUTIONS,challenge,toInput,type Move} from './campaignSolutions'
+import {LOCKS,SOLUTIONS,challenge,toInput,type Move} from './campaignSolutions'
 
 before(initEngine)
 
@@ -42,7 +42,7 @@ for(const {id,moves,window} of SOLUTIONS) test(`${id}: the listed solution wins,
   })
   if(!window) return
   const tap='tap' in Object(moves[0])
-  for(const at of range(window)) for(const lock of tap?[0]:[0,16])
+  for(const at of range(window)) for(const lock of tap?[0]:LOCKS)
     assert.equal(attempt(id,moves.map(()=>tap?{tap:at}:{at,lock})).last,'won',`${id} released ${at} with the lock ${lock} off`)
 })
 
