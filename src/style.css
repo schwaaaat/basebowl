@@ -349,7 +349,7 @@ nav #modes{display:flex;align-items:center}
 #trace b:before{content:'';position:absolute;left:-5px;top:-9px;border:6px solid transparent;border-top:7px solid white}
 #mode-picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 #mode-picker button{padding:4px;font-size:15px}
-#game:is([data-role=rush],[data-role=practice]) :is(#bases,.counts,#status),
+#game:is([data-role=duel],[data-role=rush],[data-role=practice]) :is(#bases,.counts,#status),
 #game[data-role=practice] .record{display:none}
 #target{font:italic 900 clamp(17px,2.1vw,28px)/1 'Barlow Condensed';color:var(--sun);padding:0 .55em;white-space:nowrap}
 #course{display:flex;position:absolute;top:calc(var(--edge) + 65px);left:50%;transform:translateX(-50%);z-index:2;gap:2px;pointer-events:none}
@@ -358,17 +358,20 @@ nav #modes{display:flex;align-items:center}
 #course .lost{color:#ff8d78}
 #course .earned{color:var(--green)}
 #course .future{color:#b7cadc}
-#game:is([data-role=rush],[data-role=practice]) #scout{top:98px}
+#game:is([data-role=duel],[data-role=rush],[data-role=practice]) #scout{top:98px}
+#game[data-role=duel] #course span:nth-child(even){margin-right:4px;border-bottom:2px solid #6acffe}
+#game[data-role=duel] #course span:nth-child(odd){border-bottom:2px solid var(--sun)}
+#game[data-role=duel] .record{color:#6acffe}
 #drill{display:flex;gap:6px;margin-bottom:6px}
 #drill button{flex:1;background:#243d54;border:1px solid #597091;border-radius:4px;padding:7px;color:white;font:700 16px 'Barlow Condensed';text-transform:uppercase}
 #game[data-role=practice][data-mode=result] #verdict{bottom:138px}
 @media(max-width:850px){
  #course{top:calc(var(--edge) + 108px)}
- #game:is([data-role=rush],[data-role=practice]) #scout{top:160px}
+ #game:is([data-role=duel],[data-role=rush],[data-role=practice]) #scout{top:160px}
 }
 @media(max-height:550px){
  #course{top:60px}
- #game:is([data-role=rush],[data-role=practice]) #scout{top:91px;font-size:11px}
+ #game:is([data-role=duel],[data-role=rush],[data-role=practice]) #scout{top:91px;font-size:11px}
  #game[data-role=practice][data-mode=result] #verdict{bottom:126px;max-height:calc(100dvh - 202px)}
  #game[data-role=rush][data-mode=result] #verdict{max-height:calc(100dvh - 182px)}
 }
@@ -379,3 +382,16 @@ nav #modes{display:flex;align-items:center}
 #challenges h3{grid-column:1/-1;color:var(--sun);margin:8px 0 0;text-transform:uppercase;font:italic 900 22px 'Barlow Condensed'}
 #challenges button.cleared b{color:var(--green)}
 dialog button:focus{outline:3px solid var(--sun);outline-offset:2px}
+@media(max-width:850px){
+ #game[data-mode=flight] .dbl-crt{display:none}
+}
+@media(min-width:560px) and (max-height:550px){
+ #game:not([data-role=pitch])[data-mode=result] #verdict:has(#box[hidden]){
+   left:calc(50% - 50vw + var(--edge));width:min(38vw,320px);bottom:76px;
+   text-align:left;max-height:calc(100dvh - 178px)
+ }
+ #game[data-role=practice][data-mode=result] #verdict:has(#box[hidden]){bottom:122px;max-height:calc(100dvh - 186px)}
+ #game[data-mode=result] #headline{font-size:23px}
+ #game[data-mode=result] #trace{margin-top:10px}
+ #game[data-mode=result] #verdict{touch-action:pan-y}
+}

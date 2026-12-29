@@ -9,6 +9,24 @@ export const COURSE:readonly {seed:number,target:Base}[]=[
 export const targetName=(base:Base)=>['','1B · Late','2B · Center','3B · Early'][base]
 export type Rush={points:number,chain:number,calls:number,shots:number[]}
 export const freshRush=():Rush=>({points:0,chain:0,calls:0,shots:[]})
+export type Duel={players:[Rush,Rush],turn:0|1}
+export const freshDuel=():Duel=>({players:[freshRush(),freshRush()],turn:0})
+export const rounds=5
+export function winner(duel:Duel){
+  const [a,b]=duel.players.map(p=>p.points)
+  return a===b?'Dead heat':a>b?'P1 wins':'P2 wins'
+}
+/** Each pair of players gets the same delivery. The ruling belongs to the
+ * outgoing hitter, the next prompt to the incoming hitter. */
+export function scoreTurn(duel:Duel,play:Play){
+  const {turn,players}=duel
+  if(players[turn].shots.length>=rounds)throw Error('Duel has ended')
+  const shot=scoreShot(players[turn],play)
+  const next:Duel={players:[...players],turn:turn===0?1:0}
+  next.players[turn]=shot.next
+  const done=next.players[next.turn].shots.length===rounds
+  return {...shot,done,duel:next,label:'P'+(turn+1)+' · '+shot.label}
+}
 export const multiplier=(rush:Rush)=>Math.min(3,rush.chain+1)
 export function scoreShot(rush:Rush,play:Play){
   const call=COURSE[rush.shots.length]
