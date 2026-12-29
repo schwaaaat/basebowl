@@ -28,7 +28,8 @@ export function broadcastArt(c:CanvasRenderingContext2D) {
   }
   function oval(x:number,y:number,rx:number,ry:number,fill:Ink|null,stroke?:Ink,width=2) {
     c.beginPath()
-    c.ellipse(x,y,rx,ry,0,0,Math.PI*2)
+    // Endpoints of a shrinking ellipse can undershoot zero by an ulp.
+    c.ellipse(x,y,Math.max(0,rx),Math.max(0,ry),0,0,Math.PI*2)
     paint(fill,stroke,width)
   }
   function path(d:string, fill:Ink|null,stroke?:Ink,width=2) {

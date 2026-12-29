@@ -79,7 +79,7 @@ export function renderFactory(c:CanvasRenderingContext2D,index:number,t:number){
       mill()
       belt(173)
       const x=mix(12,180,wind)+after*113
-      pin(x,167,1,t>.31?'shock':'smug',0,'bow',1-hit*.88)
+      pin(x,164-10*after,1,t>.31?'shock':'smug',0,'bow',1-hit*.81)
       const y=18+124*hit-104*after
       box(155,-120,50,y+120,'#8294a8')
       box(110,y-24,140,35,dark)
@@ -91,7 +91,7 @@ export function renderFactory(c:CanvasRenderingContext2D,index:number,t:number){
     case 2:{
       set('#23466d','#68b2ba','#65788c')
       belt(168)
-      const x=-42+t*426
+      const x=-42+431*go(0,.97)
       ball(x,126,40,t*8)
       box(87,28,189,142,dark)
       box(96,52,171,106,'#18535f')
@@ -105,7 +105,9 @@ export function renderFactory(c:CanvasRenderingContext2D,index:number,t:number){
         line(-4,-13,4,-13,white,2)
         end()
       }
-      path('M174 91 Q165 62 192 75',null,gold,2)
+      transform(x,0)
+      path('M-6 91 Q-15 62 12 75',null,gold,2)
+      end()
       for(let i=0;i<13;i++)box(96,53+i*8,171,1,'#ffffff2b')
       end()
       pin(314,180,.82,'smug',0,'cap')
@@ -128,9 +130,9 @@ export function renderFactory(c:CanvasRenderingContext2D,index:number,t:number){
       pin(86,174,.98,'smug',0,'cap')
       box(146,138,118,36,dark)
       for(let i=0;i<6;i++)line(165+i*13,144,182+i*13,113+i%2*14,white,4)
-      const y=145-147*u
+      const y=145-206*u
+      ball(202+u*111,y-124+66*wind,27,t*7,red,'shock')
       crate(202+u*111,y)
-      ball(202+u*111,y-71-73*hit+wind*63,27,t*7,red,'shock')
       blast(206,151,.44,mint)
       sign(84,38,'PRIORITY',18,102)
       break
@@ -218,14 +220,14 @@ export function renderFactory(c:CanvasRenderingContext2D,index:number,t:number){
       city(true)
       const u=go(.43,.18)
       ball(33+274*wind-270*u,91+40*sin(t*20),34,t*23,red,'angry')
-      pin(44,178,.85,u?'dead':'smug',-u*1.57,'cap')
+      pin(44,178,.85,u?'dead':'smug',u*1.57,'cap')
       if(t>.32)sign(186,57,'RECALL',21,119,white)
       blast(52,128,.562)
       break
     }
     case 11:{
       office()
-      pin(108+179*hit,178-55*arc(hit),.91,'shock',hit*1.57,'bow')
+      pin(108+138*hit,178-55*arc(hit),.91,'shock',hit*1.57,'bow')
       box(158,127,168,56,'#793a29')
       box(190,65,92,57,dark)
       box(196,71,80,43,mint)
@@ -254,11 +256,14 @@ export function renderFactory(c:CanvasRenderingContext2D,index:number,t:number){
     case 13:{
       office()
       const x=85+173*wind
-      pin(x,168-32*wind-53*hit,.97-.71*hit,'smug',wind*1.45+after*PI*3,'bow')
+      if(t<.42)pin(x,168-32*wind-53*hit,.97-.71*hit,'smug',wind*1.45+after*PI*3,'bow')
       box(24,131,144,51,'#5a3030')
       sign(90,142,'I QUIT',19,85,white)
       blast(260,68,.39,'#a6eefd',43)
-      if(t>.42)path('M208 61 L238 63 L242 31 L268 58 L302 41 L278 73 L318 93 L280 88 L263 116 L247 93 L216 105 L237 77Z',dark)
+      if(t>.42){
+        path('M208 61 L238 63 L242 31 L268 58 L302 41 L278 73 L318 93 L280 88 L263 116 L247 93 L216 105 L237 77Z',dark)
+        pin(260,74+14*after,.32*(1-go(.5,.27))+.02,'smug',after*PI*2)
+      }
       break
     }
     case 14:{
