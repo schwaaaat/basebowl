@@ -34,7 +34,8 @@ button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid 
 #library{display:flex;flex-direction:column;min-height:0;height:min(79svh,720px)}
 #library .strip{margin:0 0 10px}
 #list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;overflow:auto;padding:5px 10px 6px 5px;scrollbar-color:var(--rim) transparent}
-#list button{position:relative;margin:0;padding:0;overflow:hidden;border-radius:8px;border-width:2px}
+#list{grid-auto-rows:max-content;align-content:start}
+#list button{position:relative;margin:0;padding:0;overflow:hidden;border-radius:8px;border-width:2px;aspect-ratio:4/3;width:100%}
 #list button[aria-current=true]{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold)}
 .tag{position:absolute;bottom:0;left:0;background:#091213ed;padding:4px 8px;font-size:12px;border-radius:0 6px 0 0}
 @media(min-width:850px){section{max-width:calc(122svh - 230px);width:100%;margin:auto}}

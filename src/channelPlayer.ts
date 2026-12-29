@@ -51,8 +51,8 @@ function start(i:number,at=0,run=true){
   const active=list.children[index] as HTMLElement
   list.querySelector('[aria-current]')?.removeAttribute('aria-current')
   active.setAttribute('aria-current','true')
-  if(active.offsetTop-list.offsetTop<list.scrollTop||active.offsetTop-list.offsetTop+active.offsetHeight>list.scrollTop+list.clientHeight)
-    list.scrollTop=active.offsetTop-list.offsetTop
+  if(active.offsetTop<list.scrollTop||active.offsetTop+active.offsetHeight>list.scrollTop+list.clientHeight)
+    list.scrollTop=Math.max(0,active.offsetTop-5)
   draw()
   if(!run)return
   running=true
