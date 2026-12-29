@@ -7,7 +7,7 @@ body{margin:0;background:#020906}
 #title canvas,#still,#shade,#burst{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 #still{object-fit:cover;object-position:70% 50%}
 #shade{background:linear-gradient(90deg,#020d0bf7,rgba(2,13,11,.76) 42%,transparent 54%),radial-gradient(ellipse at 60% 44%,transparent 47%,#0007 107%)}
-#board{position:absolute;left:6.5%;top:48%;transform:translateY(-50%);width:min(43vw,90vh)}
+#title-board{position:absolute;left:6.5%;top:48%;transform:translateY(-50%);width:min(43vw,90vh)}
 #brand{transform:rotate(-5deg);margin:0 0 7% -1%}
 #brand img{width:100%;display:block;filter:drop-shadow(0 .05em 0 #000)}
 #league{display:flex;gap:1em;align-items:center;text-transform:uppercase;letter-spacing:.24em;font:700 clamp(12px,1.36vw,3vh) 'Barlow Condensed',sans-serif;margin:0 6% 2% 5%}
@@ -21,10 +21,10 @@ body{margin:0;background:#020906}
 #title :focus{outline:3px solid var(--cream);outline-offset:5px}
 #title button:hover,#title button:focus-visible{color:white;text-shadow:0 0 .65em #ffdbad66}
 #choices button:not(#play):is(:hover,:focus-visible),#title #back{background:#ac291a}
-#panel{background:#041512f5;padding:1em 1.4em;border-left:4px solid var(--red);line-height:1.36;max-height:75dvh;overflow:auto;user-select:text}
-#panel h2{font:italic 900 1.9em 'Barlow Condensed';margin:0;text-transform:uppercase}
-#panel label{display:flex;justify-content:space-between;margin:1em 0;align-items:center}
-#panel input{accent-color:var(--red);width:48%}
+#title-panel{background:#041512f5;padding:1em 1.4em;border-left:4px solid var(--red);line-height:1.36;max-height:75dvh;overflow:auto;user-select:text}
+#title-panel h2{font:italic 900 1.9em 'Barlow Condensed';margin:0;text-transform:uppercase}
+#title-panel label{display:flex;justify-content:space-between;margin:1em 0;align-items:center}
+#title-panel input{accent-color:var(--red);width:48%}
 #title select{font-size:1.1em;background:#17302b;padding:.25em}
 #title small{position:absolute;bottom:4%;left:8%;letter-spacing:.15em;text-transform:uppercase;font:700 clamp(11px,1vw,19px) 'Barlow Condensed';opacity:.76}
 #title #skip{position:absolute;right:5%;bottom:5%;font:700 16px 'Barlow Condensed';letter-spacing:.14em}
@@ -39,7 +39,7 @@ body{margin:0;background:#020906}
 #title #watch{font-size:1em;padding:0 0 1em}
 @media(max-aspect-ratio: 1/1){
  #shade{background:linear-gradient(0deg,#020d0b 3%,#020d0bdf 26%,transparent 63%)}
- #board{left:50%;top:auto;bottom:6%;transform:translateX(-50%);width:min(83vw,56vh)}
+ #title-board{left:50%;top:auto;bottom:6%;transform:translateX(-50%);width:min(83vw,56vh)}
  #choices{margin:0;justify-items:center;gap:1vh}
  #choices button,#title #back{font-size:clamp(20px,3.2vh,36px)}
  #choices #play{font-size:5vh;width:75%}
@@ -48,7 +48,7 @@ body{margin:0;background:#020906}
  #still{object-position:69% center;height:64%}
 }
 @media(max-height:520px) and (orientation:landscape){
- #board{width:min(43vw,79vh)}
+ #title-board{width:min(43vw,79vh)}
  #title small{display:none}
  #choices button{min-height:36px}
 }

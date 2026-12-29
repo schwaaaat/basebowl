@@ -19,10 +19,10 @@ const pins=Array.from({length:10},(_,i)=>`<svg aria-hidden="true" viewBox="0 0 4
 export function mount(root:HTMLElement){
  root.id='title'
  root.innerHTML=`<img hidden id="still" alt=""><canvas aria-hidden="true"></canvas><div id="burst"></div><div id="shade"></div>
- <div id="board" hidden>
+ <div id="title-board" hidden>
    <h1 id="brand"><span id="league"><b>★</b> Dead Ball League <b>★</b></span><img src="./brand/basebowl.svg" alt="Basebowl"></h1>
    <div id="choices" hidden><button id="play">Play</button><button id="how">How to Play</button><button id="options">Settings</button></div>
-   <section id="panel" hidden>
+   <section id="title-panel" hidden>
     <div id="rules"><h2>How to play</h2>
      <p>Hold Space or press and hold the field to lean in. Release in the colored zone to swing.</p>
      <p>Bat the ball into a rack. Knock down all ten or beat the defense to the last pin.</p>
@@ -39,8 +39,8 @@ export function mount(root:HTMLElement){
  <div id="load" role="progressbar" aria-label="Loading Basebowl"><div id="rack">${pins}</div><span>LOADING</span></div>`
  const get=<T extends HTMLElement=HTMLElement>(s:string)=>root.querySelector<T>(s)!
  const canvas=get<HTMLCanvasElement>('canvas'), still=get<HTMLImageElement>('#still')
- const load=get('#load'), rack=get('#rack'), burst=get('#burst'), board=get('#board'), brand=get('#brand')
- const choices=get('#choices'),panel=get('#panel'),skip=get('#skip'),shade=get('#shade')
+ const load=get('#load'), rack=get('#rack'), burst=get('#burst'), board=get('#title-board'), brand=get('#brand')
+ const choices=get('#choices'),panel=get('#title-panel'),skip=get('#skip'),shade=get('#shade')
  const vol=get<HTMLInputElement>('#volume'),mute=get<HTMLInputElement>('#mute'),quality=get<HTMLSelectElement>('#quality')
  const audio=soundtrack(), events=new AbortController(), signal=events.signal
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
