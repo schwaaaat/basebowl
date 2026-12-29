@@ -37,16 +37,21 @@ export class ArtRegistry {
 }
 
 export type ParkTextures = {
+  falloff: T.Texture
   shadow: T.Texture
   turf?: T.Texture
   clay?: T.Texture
+  oil?: T.Texture
   maple?: T.Texture
+  trim?: T.Texture
   pin?: T.Texture
   ball?: T.Texture
   wall?: T.Texture
   scoreboard?: T.Texture
   scoreboardSurface?: ScoreboardSurface
   sky?: T.Texture
+  sunset?: T.Texture
+  canopy?: T.Texture
 }
 
 function makeCanvas(width: number, height: number): [HTMLCanvasElement, CanvasRenderingContext2D] | null {
@@ -79,7 +84,7 @@ function finishCanvasTexture(
 }
 
 /** Smooth radial contact-shadow alpha map using DataTexture so it works in browser and headless Node. */
-function createContactShadowTexture(reg: ArtRegistry, size = 64): T.DataTexture {
+function createContactShadowTexture(reg: ArtRegistry, size = 64, mask = false): T.DataTexture {
   const data = new Uint8Array(size * size * 4)
   const half = (size - 1) * 0.5
   for (let y = 0; y < size; y++) {
@@ -92,7 +97,7 @@ function createContactShadowTexture(reg: ArtRegistry, size = 64): T.DataTexture 
       const alpha = Math.round(Math.min(1, falloff * 0.88) * 255)
       const i = (y * size + x) * 4
       data[i] = 10
-      data[i + 1] = 18
+      data[i + 1] = mask ? alpha : 18
       data[i + 2] = 24
       data[i + 3] = alpha
     }
@@ -104,20 +109,24 @@ function createContactShadowTexture(reg: ArtRegistry, size = 64): T.DataTexture 
   return reg.tex(tex)
 }
 
+function randomStream(seed: number) {
+  return () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646
+}
+
 function createTurfTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
   const pair = makeCanvas(512, 512)
   if (!pair) return undefined
   const [canvas, ctx] = pair
 
   // Sunlit emerald mowed ballpark stripes (alternating 64px bands)
-  const bands = 8
+  const bands = 4
   const bw = canvas.width / bands
   for (let i = 0; i < bands; i++) {
-    ctx.fillStyle = i % 2 === 0 ? '#2b8648' : '#349852'
+    ctx.fillStyle = i % 2 === 0 ? '#197549' : '#2a9053'
     ctx.fillRect(i * bw, 0, bw, canvas.height)
   }
   // Subtle perpendicular cross-mow sheen
-  ctx.fillStyle = 'rgba(255, 255, 220, 0.045)'
+  ctx.fillStyle = 'rgba(215, 245, 113, 0.105)'
   for (let i = 0; i < bands; i += 2) {
     ctx.fillRect(0, i * bw, canvas.width, bw)
   }
@@ -127,13 +136,21 @@ function createTurfTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
     seed = (seed * 16807) % 2147483647
     return (seed - 1) / 2147483646
   }
-  for (let i = 0; i < 4200; i++) {
+  for (let i = 0; i < 18500; i++) {
     const x = rand() * canvas.width
     const y = rand() * canvas.height
     ctx.fillStyle = rand() > 0.5 ? 'rgba(220,255,190,0.09)' : 'rgba(12,56,28,0.11)'
-    ctx.fillRect(x, y, 2, 5)
+    ctx.fillRect(x, y, 1, 3)
   }
-  return finishCanvasTexture(reg, canvas, 10, 10)
+  // Quarter circles meet across repeat boundaries.
+  ctx.strokeStyle = 'rgba(8,52,29,.068)'
+  ctx.lineWidth = 26
+  for (let r = 54; r < 355; r += 64) {
+    ctx.beginPath()
+    ctx.arc(256, 256, r, 0, 2 * Math.PI)
+    ctx.stroke()
+  }
+  return finishCanvasTexture(reg, canvas, 1 / 12, 1 / 12)
 }
 
 function createClayTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
@@ -141,16 +158,16 @@ function createClayTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
   if (!pair) return undefined
   const [canvas, ctx] = pair
 
-  ctx.fillStyle = '#c88c56'
+  ctx.fillStyle = '#bf6941'
   ctx.fillRect(0, 0, 256, 256)
 
   // Raked infield groom lines
-  ctx.strokeStyle = 'rgba(148, 92, 46, 0.18)'
+  ctx.strokeStyle = 'rgba(114, 47, 24, 0.17)'
   ctx.lineWidth = 2
-  for (let y = 4; y < 256; y += 8) {
+  for (let y = 4; y < 256; y += 6) {
     ctx.beginPath()
     ctx.moveTo(0, y)
-    ctx.lineTo(256, y)
+    ctx.bezierCurveTo(96, y + 12, 160, y - 12, 256, y)
     ctx.stroke()
   }
 
@@ -159,23 +176,24 @@ function createClayTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
     seed = (seed * 16807) % 2147483647
     return (seed - 1) / 2147483646
   }
-  for (let i = 0; i < 2400; i++) {
+  for (let i = 0; i < 8200; i++) {
     const x = rand() * 256
     const y = rand() * 256
     ctx.fillStyle = rand() > 0.45 ? 'rgba(245,212,170,0.14)' : 'rgba(110,64,30,0.15)'
     ctx.fillRect(x, y, 2, 2)
   }
-  return finishCanvasTexture(reg, canvas, 6, 6)
+  return finishCanvasTexture(reg, canvas, 1 / 4, 1 / 4)
 }
 
 function createMapleLaneTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
-  const pair = makeCanvas(256, 512)
+  const pair = makeCanvas(768, 1536)
   if (!pair) return undefined
   const [canvas, ctx] = pair
 
-  // 39 classic maple bowling alley boards across width
+  ctx.scale(3, 3)
+  // Classic maple bowling alley boards across width
   const boards = 24
-  const bw = canvas.width / boards
+  const bw = 256 / boards
   let seed = 7919
   const rand = () => {
     seed = (seed * 16807) % 2147483647
@@ -193,12 +211,22 @@ function createMapleLaneTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
     // Board splice joints
     ctx.fillStyle = 'rgba(120, 74, 30, 0.22)'
     ctx.fillRect(i * bw, 0, 1, canvas.height)
-    const spliceY = rand() * canvas.height
-    ctx.fillRect(i * bw, spliceY, bw, 1.5)
+    const spliceY = rand() * 512
+    ctx.fillRect(i * bw, spliceY, bw, .6)
+    for (let j = 0; j < 25; j++) {
+      const x = (i + .1 + .8 * rand()) * bw
+      const y = rand() * 550 - 60
+      ctx.strokeStyle = j % 2 ? 'rgba(255,248,197,.21)' : 'rgba(122,54,12,.18)'
+      ctx.lineWidth = .15 + rand() * .32
+      ctx.beginPath()
+      ctx.moveTo(x, y)
+      ctx.quadraticCurveTo(x + rand() * 2 - 1, y + 43, x, y + 55 + rand() * 83)
+      ctx.stroke()
+    }
   }
 
   // Subtle longitudinal wood grain & glossy oil-pattern sheen down center
-  const sheen = ctx.createLinearGradient(0, 0, canvas.width, 0)
+  const sheen = ctx.createLinearGradient(0, 0, 256, 0)
   sheen.addColorStop(0, 'rgba(90, 50, 15, 0.14)')
   sheen.addColorStop(0.25, 'rgba(255, 246, 220, 0.14)')
   sheen.addColorStop(0.5, 'rgba(255, 252, 238, 0.22)')
@@ -209,7 +237,7 @@ function createMapleLaneTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
 
   // Classic walnut bowling arrows (7-arrow V pattern pointing toward pins / home)
   ctx.fillStyle = '#3a2210'
-  const cx = canvas.width * 0.5
+  const cx = 128
   for (let k = -3; k <= 3; k++) {
     const ax = cx + k * 28
     const ay = 348 + Math.abs(k) * 14
@@ -229,6 +257,35 @@ function createMapleLaneTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
   }
 
   return finishCanvasTexture(reg, canvas, 1, 1)
+}
+
+function createOil(reg: ArtRegistry) {
+  const pair = makeCanvas(384, 512)
+  if (!pair) return
+  const [canvas, ctx] = pair
+  const sheen = ctx.createLinearGradient(0, 0, 384, 0)
+  sheen.addColorStop(0, '#777')
+  sheen.addColorStop(.25, '#383838')
+  sheen.addColorStop(.64, '#282828')
+  sheen.addColorStop(1, '#666')
+  ctx.fillStyle = sheen
+  ctx.fillRect(0, 0, 384, 512)
+  const rand = randomStream(812)
+  ctx.fillStyle = 'rgba(255,255,255,.11)'
+  for (let i = 0; i < 500; i++) ctx.fillRect(rand() * 384, rand() * 512, 1, rand() * 90)
+  return finishCanvasTexture(reg, canvas, 1, 1, false)
+}
+
+function createGoldMask(reg: ArtRegistry) {
+  const pair = makeCanvas(4, 256)
+  if (!pair) return
+  const [canvas, ctx] = pair
+  ctx.fillStyle = '#090909'
+  ctx.fillRect(0, 0, 4, 256)
+  ctx.fillStyle = '#ddd'
+  ctx.fillRect(0, 66, 4, 3)
+  ctx.fillRect(0, 87, 4, 2)
+  return finishCanvasTexture(reg, canvas, 1, 1, false)
 }
 
 function createPinTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
@@ -258,7 +315,13 @@ function createPinTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
 
   // Thin gold hairline accent on upper stripe
   ctx.fillStyle = '#eab64a'
-  ctx.fillRect(0, 66, 256, 2.5)
+  ctx.fillRect(0, 66, 256, 3)
+  ctx.fillRect(0, 87, 256, 2)
+  const rand = randomStream(375)
+  ctx.fillStyle = 'rgba(99,55,24,.12)'
+  for (let i = 0; i < 160; i++) {
+    ctx.fillRect(rand() * 256, (i % 2 ? 196 : 235) + rand() * 14, rand() * 13, .75)
+  }
 
   // Tiny authentic league crest on the belly (front & back so visible from all sides)
   ctx.fillStyle = '#1f2b3a'
@@ -271,51 +334,88 @@ function createPinTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
 }
 
 function createBallTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
-  const pair = makeCanvas(256, 128)
-  if (!pair) return undefined
+  const pair = makeCanvas(512, 256)
+  if (!pair) return
   const [canvas, ctx] = pair
-
-  // Deep glossy crimson-obsidian swirl so the ball pops against both maple and emerald turf
-  const bg = ctx.createLinearGradient(0, 0, 256, 128)
-  bg.addColorStop(0, '#141926')
-  bg.addColorStop(0.35, '#26142e')
-  bg.addColorStop(0.7, '#1a243b')
-  bg.addColorStop(1, '#141926')
-  ctx.fillStyle = bg
-  ctx.fillRect(0, 0, 256, 128)
-
-  // High-contrast gold-amber spin-tracking bands (makes roll speed & spin instantly legible)
-  ctx.strokeStyle = '#ff9e2c'
-  ctx.lineWidth = 7
-  ctx.beginPath()
-  ctx.moveTo(0, 64)
-  ctx.bezierCurveTo(64, 34, 192, 94, 256, 64)
-  ctx.stroke()
-
-  ctx.strokeStyle = '#ffdf7a'
-  ctx.lineWidth = 3
-  ctx.beginPath()
-  ctx.moveTo(0, 64)
-  ctx.bezierCurveTo(64, 34, 192, 94, 256, 64)
-  ctx.stroke()
-
-  // Three authentic bowling finger holes
-  const holes: [number, number, number][] = [
-    [120, 32, 6.5],
-    [138, 32, 6.5],
-    [129, 52, 8],
-  ]
-  for (const [hx, hy, hr] of holes) {
-    ctx.fillStyle = '#06070c'
-    ctx.beginPath()
-    ctx.arc(hx, hy, hr, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.strokeStyle = 'rgba(255, 224, 160, 0.35)'
-    ctx.lineWidth = 1.5
-    ctx.stroke()
+  // Stir the resin on a sphere so both the seam and poles close.
+  const image = ctx.createImageData(512, 256)
+  const rand = randomStream(216)
+  for (let j = 0; j < 256; j++) {
+    const t = Math.PI * j / 255
+    const y = Math.cos(t)
+    for (let i = 0; i < 512; i++) {
+      const a = Math.PI * 2 * i / 511
+      const x = Math.sin(t) * Math.cos(a), z = Math.sin(t) * Math.sin(a)
+      const wave = y * 6 + 2 * Math.sin(4 * x + 2 * z + Math.sin(5 * y)) + .5 * Math.cos(7 * z)
+      const gold = Math.pow(Math.max(0, Math.cos(wave)), 46)
+      const red = Math.pow(Math.max(0, Math.cos(wave - .77)), 5)
+      const pearl = 8 * Math.sin(wave * 5) + Math.pow(rand(), 12) * 68
+      const k = (j * 512 + i) * 4
+      image.data[k] = 16 + pearl + 242 * gold + 169 * red
+      image.data[k + 1] = 14 + pearl + 171 * gold
+      image.data[k + 2] = 41 + pearl + 32 * gold + 13 * red
+      image.data[k + 3] = 255
+    }
   }
+  ctx.putImageData(image, 0, 0)
+  return finishCanvasTexture(reg, canvas)
+}
 
-  return finishCanvasTexture(reg, canvas, 1, 1)
+function createCanopy(reg: ArtRegistry) {
+  const pair = makeCanvas(1024, 320)
+  if (!pair) return
+  const [canvas, ctx] = pair
+  ctx.fillStyle = '#103544'
+  ctx.fillRect(0,0,1024,320)
+  for(let x=0;x<1024;x+=42) {
+    ctx.fillStyle = '#204654'
+    ctx.fillRect(x,0,3,320)
+    ctx.fillStyle = '#092938'
+    ctx.fillRect(x+3,0,3,320)
+  }
+  ctx.strokeStyle = '#e6bf68'
+  ctx.lineWidth = 5
+  ctx.strokeRect(19,19,986,282)
+  ctx.fillStyle = '#f3d88e'
+  ctx.textAlign = 'center'
+  ctx.font = 'bold 128px Impact, sans-serif'
+  ctx.fillText('BASEBOWL',512,199,696)
+  for (const x of [34,841]) {
+    ctx.fillStyle = '#d44438'
+    ctx.fillRect(x,148,149,24)
+    ctx.fillStyle = '#ffcd7a'
+    ctx.fillRect(x,126,149,9)
+    ctx.fillRect(x,185,149,9)
+  }
+  return finishCanvasTexture(reg,canvas)
+}
+
+function createSunset(reg: ArtRegistry) {
+  const pair = makeCanvas(1024,512)
+  if (!pair) return
+  const [canvas, ctx] = pair
+  const sky = ctx.createLinearGradient(0,0,0,512)
+  sky.addColorStop(0,'#325a91')
+  sky.addColorStop(.31,'#82b2cd')
+  sky.addColorStop(.43,'#f9ac7e')
+  sky.addColorStop(.5,'#ffe4aa')
+  sky.addColorStop(1,'#b36642')
+  ctx.fillStyle = sky
+  ctx.fillRect(0,0,1024,512)
+  const rand = randomStream(934)
+  for(let i=0;i<36;i++) {
+    const x = rand()*940+42, y = 144+rand()*83
+    const w = 12+rand()*31
+    const cloud = ctx.createLinearGradient(0,y-6,0,y+6)
+    cloud.addColorStop(0,'rgba(255,250,211,0)')
+    cloud.addColorStop(.63,'rgba(255,245,210,.33)')
+    cloud.addColorStop(1,'rgba(255,196,157,.04)')
+    ctx.fillStyle = cloud
+    ctx.beginPath()
+    ctx.ellipse(x,y,w,5,0,0,Math.PI*2)
+    ctx.fill()
+  }
+  return finishCanvasTexture(reg,canvas)
 }
 
 function createWallTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
@@ -359,7 +459,7 @@ function createWallTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
     ctx.fillStyle = p.fg
     ctx.textAlign = 'center'
     ctx.font = 'bold 24px Impact, "Arial Narrow", sans-serif'
-    ctx.fillText(p.title, p.x + p.w / 2, 62)
+    ctx.fillText(p.title, p.x + p.w / 2, 62, p.w-10)
     ctx.font = 'bold 11px system-ui, sans-serif'
     ctx.fillStyle = '#e7d5a8'
     ctx.fillText(p.sub, p.x + p.w / 2, 84)
@@ -555,39 +655,50 @@ function createScoreboardSurface(reg: ArtRegistry): ScoreboardSurface {
   return { texture, draw }
 }
 
-function createSkyDomeTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
-  const pair = makeCanvas(64, 256)
-  if (!pair) return undefined
-  const [canvas, ctx] = pair
-
-  const grad = ctx.createLinearGradient(0, 0, 0, 256)
-  grad.addColorStop(0.0, '#1e64b8')
-  grad.addColorStop(0.28, '#4a98dc')
-  grad.addColorStop(0.46, '#9fd4f5')
-  grad.addColorStop(0.52, '#e4eff4')
-  grad.addColorStop(0.58, '#c5d6cc')
-  grad.addColorStop(1.0, '#4f6c56')
-  ctx.fillStyle = grad
-  ctx.fillRect(0, 0, 64, 256)
-
-  return finishCanvasTexture(reg, canvas, 1, 1)
+/** Linear radiance panorama. Three prefilters this once for all glossy surfaces. */
+function stadiumSky(reg: ArtRegistry) {
+  const w = 512, h = w / 2
+  const pixels = new Uint16Array(w * h * 4)
+  const color = new T.Color()
+  const horizon = new T.Color(0xffc890), zenith = new T.Color(0x4482bd)
+  const ground = new T.Color(0x594532)
+  const half = T.DataUtils.toHalfFloat
+  for (let j = 0; j < h; j++) {
+    const el = Math.PI * ((j + .5) / h - .5)
+    for (let i = 0; i < w; i++) {
+      const az = Math.PI * 2 * ((i + .5) / w - .5)
+      if (el < .11) {
+        color.copy(ground).multiplyScalar(el < 0 ? .8 : .45 + .24 * Math.sin(az * 58))
+      } else {
+        color.copy(horizon).lerp(zenith, 1 - Math.exp(-2.7 * (el - .11)))
+      }
+      const dx = az + 2.87, dy = el - .48
+      const r2 = dx * dx + dy * dy
+      const sun = 2.5 * Math.exp(-r2 * 9) + 42 * Math.exp(-r2 * 1250)
+      const u = Math.abs(az * 8 / Math.PI - Math.round(az * 8 / Math.PI))
+      const bank = u < .16 && Math.abs(el - .405) < .035 ? (j % 3 && i % 3 ? 14 : 3) : 0
+      const k = (j * w + i) * 4
+      pixels[k] = half(color.r + sun + bank)
+      pixels[k + 1] = half(color.g + .64 * sun + bank)
+      pixels[k + 2] = half(color.b + .26 * sun + 1.15 * bank)
+      pixels[k + 3] = half(1)
+    }
+  }
+  const sky = new T.DataTexture(pixels, w, h, T.RGBAFormat, T.HalfFloatType)
+  sky.mapping = T.EquirectangularReflectionMapping
+  sky.minFilter = sky.magFilter = T.LinearFilter
+  sky.needsUpdate = true
+  return reg.tex(sky)
 }
 
 export function createParkTextures(reg: ArtRegistry, low: boolean): ParkTextures {
   const shadow = createContactShadowTexture(reg, low ? 32 : 64)
   const scoreboardSurface = createScoreboardSurface(reg)
-  if (low) {
-    return {
-      shadow,
-      maple: createMapleLaneTexture(reg),
-      wall: createWallTexture(reg),
-      scoreboard: scoreboardSurface.texture,
-      scoreboardSurface,
-      turf: createTurfTexture(reg),
-    }
-  }
   return {
     shadow,
+    falloff: createContactShadowTexture(reg,64,true),
+    oil: low ? undefined : createOil(reg),
+    trim: low ? undefined : createGoldMask(reg),
     turf: createTurfTexture(reg),
     clay: createClayTexture(reg),
     maple: createMapleLaneTexture(reg),
@@ -596,6 +707,8 @@ export function createParkTextures(reg: ArtRegistry, low: boolean): ParkTextures
     wall: createWallTexture(reg),
     scoreboard: scoreboardSurface.texture,
     scoreboardSurface,
-    sky: createSkyDomeTexture(reg),
+    sunset: low ? undefined : createSunset(reg),
+    canopy: createCanopy(reg),
+    sky: low ? undefined : stadiumSky(reg),
   }
 }
