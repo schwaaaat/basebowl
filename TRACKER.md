@@ -168,3 +168,13 @@ Merged all three batting-focused branches (`dbl/grok` `61c2038`, `dbl/claude-ux`
 - `npm run e2e`: **29/29 passed** in Chrome
 - Live Chrome frame rate (Claude #2 verification at `1280×800`): **58–59 fps**, 0 console/page errors.
 - Remaining unverified: physical phones, Safari, Firefox, screen readers, and live human listening of the new batting audio mix.
+
+## Playtest Follow-up: Separate Pitch/Swing Keys & Fairer Live Fielders • 2026-12-28
+
+Addressed Justin's post-Pass-7 playtest feedback directly on `main`:
+
+- **Separate `Enter` (Next Pitch) & `Space` (Swing) Controls** (`551ac84` — `index.html`, `src/style.css`, `src/main.ts`, `browser/*.spec.ts`): Separated keyboard pitch delivery (`Enter` / `N`) from swinging/diving (`Space`) with inline `<kbd>` hints on `#pitch-btn` and `#swing`. Pressing `Space` in `ready` or `result` never advances to the next pitch (instead nudging the gold Pitch button), and pressing `Space` during an instant replay exits cleanly without delivering a new pitch.
+- **Humanized Live Fielder Spare Tuning** (`src/defense.ts`, `tests/defense.test.ts`): Live-game fielders (`seed > 1000`) previously converted **73%** of all spare races (**78% at 3B, 80% at 2B, 64% at 1B**, including **91%** on 2-pin leaves and **73%** on 3–4 pin leaves) due to robotic zero-error `24 m/s` throws after as little as `12` ticks (`0.10 s`) of windup. Tuned live defense to `LIVE_THROW_SPEED = 15 m/s`, `LIVE_WINDUPS = [42, 32, 24]`, and deterministic triangular human aim variance scaled by rush pressure and remaining pin count (`±0.06 rad` calm, `±0.12 rad` hurried, `+0.02 rad` per extra pin up to 4), while preserving deterministic `seed <= 1000` showcase and challenge puzzles intact.
+  - Live spare out rate (`seed 1001..1080`, 563 races): **73% → 42%** overall (**1B: 64% → 24%**, **2B: 80% → 48%**, **3B: 78% → 56%**).
+  - By leave size: 1-pin **60%**, 2-pin **91% → 60%**, 3–4 pins **73% → 32%**, 5+ pins **57% → 27%**.
+  - Shift reward preserved: hitting **into** the shift is **74% out** vs **32% out** hitting away from it; 1B clutch dives now rescue **33%** of close outs.

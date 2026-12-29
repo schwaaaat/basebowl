@@ -1,9 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {BASES,center,rack,type Base,type Pickup,type Pin,type Vec} from '../src/contracts'
-import {chooseShift,THROW_SPEED,WINDUPS,bridges,decide,estimate,plan} from '../src/defense'
+import {chooseShift,LIVE_THROW_SPEED,LIVE_WINDUPS,THROW_SPEED,WINDUPS,bridges,decide,estimate,plan} from '../src/defense'
 import {benchThrow} from '../src/balance'
-import {initEngine,replay} from '../src/engine'
+import {arrowTickFor,contactTickFor,initEngine,replay,weightForSeed} from '../src/engine'
 import {fresh,resolve} from '../src/rules'
 
 await initEngine()
@@ -212,4 +212,31 @@ test('pickups from the shaded and deep positions still get a full-speed throw in
     worst=Math.max(worst,Math.min(...[0,1,2].map(()=>{const a=performance.now();plan(s);return performance.now()-a})))
   }
   assert.ok(worst<5,`${worst.toFixed(2)} ms`)
+})
+test('live seeds use human throw speed, longer windups and repeatable aim variance',()=>{
+  const base=at(2,around(2,60,7),[4,7,10]), angles=new Set<number>()
+  for(const seed of [1001,1002,1003,1004,1005]){
+    const s={...base,seed}, copy=structuredClone(s), t=decide(s), p=plan(s)
+    assert.ok(Math.abs(Math.hypot(t.velocity.x,t.velocity.z)-LIVE_THROW_SPEED)<1e-9)
+    assert.ok(Math.abs(Math.hypot(p.velocity.x,p.velocity.z)-LIVE_THROW_SPEED)<1e-9)
+    assert.equal(t.velocity.y,0)
+    assert.ok(t.releaseTick>=s.tick+LIVE_WINDUPS.at(-1)!&&t.releaseTick<=s.tick+LIVE_WINDUPS[0])
+    assert.deepEqual(decide(s),t)
+    assert.deepEqual(s,copy)
+    angles.add(Math.round(Math.atan2(t.velocity.x,t.velocity.z)*1000))
+  }
+  assert.ok(angles.size>=4,'different live seeds vary human release aim')
+})
+test('live fielders convert spares at a fair human rate instead of locking down every partial hit',()=>{
+  let outs=0, races=0
+  for(let seed=1001;seed<=1030;seed++){
+    if(seed%5===0) continue
+    const ct=contactTickFor(weightForSeed(seed)), atTick=arrowTickFor(ct)
+    for(const off of [-18,0,18]){
+      const {play}=replay({seed,holdTick:0,powerTick:atTick,releaseTick:ct+off+2},{decide,resolve})
+      if(play.result==='out') outs++
+      if(play.result==='out'||play.result==='safe') races++
+    }
+  }
+  assert.ok(races>=35 && outs/races>=.2 && outs/races<=.58,`${outs} of ${races} live spare races`)
 })

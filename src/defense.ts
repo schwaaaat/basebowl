@@ -1,8 +1,14 @@
 import {BALL_RADIUS,HZ,center,rack,type Base,type Decide,type Inning,type Pickup,type Pin,type Play,type Shift,type Throw,type Vec} from './contracts'
 
 export const THROW_SPEED=24
+/** Live-game throw speed (m/s). Showcase/challenge seeds (<= 1000) keep THROW_SPEED for deterministic puzzles. */
+export const LIVE_THROW_SPEED=15
 /** Ticks from pickup to release, calm to hurried. The calmest one that still beats the runner is used. */
 export const WINDUPS=[30,20,12]
+/** Live-game windup ticks, giving fielders a readable delivery and runners a fairer spare race. */
+export const LIVE_WINDUPS=[42,32,24]
+/** Live-game human throw aim spread (radians, triangular [-1,1] max): calmer on single pins, wider when hurried or threading clusters. */
+const HUMAN_AIM={calm:.06,hurried:.12,perPin:.02}
 // Measured from the engine: pin radius, ball/pin mass, bounce between ball and pin, shared speed loss per second.
 const PIN_RADIUS=.235, MASS_RATIO=4, DAMPING=.5
 /** Planning guesses with no engine equivalent, fitted to real throws in reports/balance-pass4.md. The solver alone decides what falls. */
@@ -40,12 +46,12 @@ let solidCount=0
 const owner=new Int32Array(MOST)
 
 /** Put every pin where it should be when a throw released `wait` seconds from now gets to it. */
-function load(ball:Flat,standing:Pin[],fallen:Pin[]=[],wait=0){
+function load(ball:Flat,standing:Pin[],fallen:Pin[]=[],wait=0,throwSpeed=THROW_SPEED){
   const place=(pin:Pin,i:number,along=0,ax=0,az=0)=>{
     const {pos,vel}=pin, dx=pos.x-ball.x, dz=pos.z-ball.z, d=Math.hypot(dx,dz)||1, gap=Math.max(0,d-BALL_RADIUS-PIN_RADIUS)
     let sx=0, sz=0
     if(vel){
-      const time=(1-Math.exp(-MODEL.slide*(wait+gap/THROW_SPEED)))/MODEL.slide
+      const time=(1-Math.exp(-MODEL.slide*(wait+gap/throwSpeed)))/MODEL.slide
       sx=vel.x*time; sz=vel.z*time
     }else if(!pin.down){
       // No velocity given. Pins beside the ball were usually just hit, so expect them a little further out.
@@ -80,9 +86,9 @@ function seek(m:number){
 }
 /** Rough top-down guess at which loaded pins a line would reach. Returns how many.
  * Ball and pins lose speed at nearly the same rate, so paths are solved undamped and the clock is stretched at the end. */
-function trace(ballX:number,ballZ:number,dirX:number,dirZ:number):number{
+function trace(ballX:number,ballZ:number,dirX:number,dirZ:number,throwSpeed=THROW_SPEED):number{
   standingUp.fill(1,0,solidCount)
-  x[0]=ballX; z[0]=ballZ; vx[0]=dirX*THROW_SPEED; vz[0]=dirZ*THROW_SPEED; from[0]=0; until[0]=LOOKAHEAD; wide[0]=BALL_RADIUS
+  x[0]=ballX; z[0]=ballZ; vx[0]=dirX*throwSpeed; vz[0]=dirZ*throwSpeed; from[0]=0; until[0]=LOOKAHEAD; wide[0]=BALL_RADIUS
   let movers=1, hits=0
   seek(0)
   while(hits<pinCount){
@@ -127,8 +133,8 @@ let reached=0, ticks=Infinity
 
 // The two busy loops stand alone and touch only the arrays above. Inside plan(), V8 recompiled them on the first real pickup.
 /** Trace one line. Leaves the wanted pins it reaches in `reached`, and the ticks until the last one counts in `ticks`. */
-function look(ball:Flat,angle:number,total:number){
-  const hits=trace(ball.x,ball.z,Math.sin(angle),Math.cos(angle))
+function look(ball:Flat,angle:number,total:number,throwSpeed=THROW_SPEED){
+  const hits=trace(ball.x,ball.z,Math.sin(angle),Math.cos(angle),throwSpeed)
   let last=0
   reached=0
   for(let i=0;i<hits;i++) if(wanted[hitPin[i]]){reached++;last=hitTime[i]}
@@ -168,10 +174,11 @@ export function bridges(ball:Flat,pins:Pin[]):number[]{
 /** Pick a line from where the ball really is. `expected` is the fielder's opinion, for logs only. */
 export function plan(p:Pickup):Plan{
   const ball=p.ball, start=Math.ceil(p.tick)
+  const live=p.seed>1000, throwSpeed=live?LIVE_THROW_SPEED:THROW_SPEED, windups=live?LIVE_WINDUPS:WINDUPS
   // Upright pins from other racks stay in the estimate as obstacles but earn nothing.
   const up=p.standing.filter(pin=>!pin.down).slice(0,30), fallen=p.fallen??[], total=up.filter(pin=>pin.base===p.base).length
   const finish=(angle:number,windup:number,expected:number,ticks:number):Plan=>({
-    releaseTick:start+windup,velocity:{x:Math.sin(angle)*THROW_SPEED,y:0,z:Math.cos(angle)*THROW_SPEED},
+    releaseTick:start+windup,velocity:{x:Math.sin(angle)*throwSpeed,y:0,z:Math.cos(angle)*throwSpeed},
     expected,targets:total,finishTick:ticks<Infinity?start+windup+ticks:null})
 
   const resting=(pin:Pin)=>!pin.vel||pin.vel.x**2+pin.vel.z**2<4e-4
@@ -181,7 +188,7 @@ export function plan(p:Pickup):Plan{
   let extra:{angle:number,share:Float64Array,ticks:Float64Array}[]=[]
   /** Try every line against the rack as it should be `windup` ticks from now. False if there is nothing to aim at. */
   const survey=(windup:number):boolean=>{
-    load(ball,up,fallen,windup/HZ)
+    load(ball,up,fallen,windup/HZ,throwSpeed)
     // Every line starts at the ball, so a line is just an angle. Measure them from one pin to avoid the wrap at 180 degrees.
     let middle=0, high=-Infinity, near=Infinity, far=0
     low=Infinity
@@ -200,7 +207,7 @@ export function plan(p:Pickup):Plan{
     const pad=Math.min(.9,.65/Math.max(.65,near))
     low+=middle-pad; high+=middle+pad
     count=Math.min(FAN,Math.ceil((high-low)*far/SPACING)); step=(high-low)/count
-    for(let i=0;i<count;i++){look(ball,low+(i+.5)*step,total);share[i]=reached/total;clearTicks[i]=ticks}
+    for(let i=0;i<count;i++){look(ball,low+(i+.5)*step,total,throwSpeed);share[i]=reached/total;clearTicks[i]=ticks}
     const spread=Math.max(.5,MODEL.wobble/far/step)
     width=Math.min(count-1,Math.ceil(2.5*spread))
     for(let k=0;k<=width;k++) kernel[k]=Math.exp(-k*k/(2*spread*spread))
@@ -208,18 +215,18 @@ export function plan(p:Pickup):Plan{
     const moved=total===2||total===3?up.flatMap((pin,i)=>pin.base===p.base?[{...pin,pos:{x:pinX[i],y:pin.pos.y,z:pinZ[i]}}]:[]):[]
     extra=bridges(ball,moved).map(angle=>{
       const near={angle,share:new Float64Array(2*width+1),ticks:new Float64Array(2*width+1)}
-      for(let k=-width;k<=width;k++){look(ball,angle+k*step,total);near.share[k+width]=reached/total;near.ticks[k+width]=ticks}
+      for(let k=-width;k<=width;k++){look(ball,angle+k*step,total,throwSpeed);near.share[k+width]=reached/total;near.ticks[k+width]=ticks}
       return near
     })
     return true
   }
 
   let result:Plan|undefined
-  for(const windup of WINDUPS){
+  for(const windup of windups){
     // A rack at rest looks the same whenever the throw goes.
     if((!result||!still)&&!survey(windup)){
       const c=center(p.base), dx=c.x-ball.x, dz=c.z-ball.z
-      return finish(Math.hypot(dx,dz)>1e-6?Math.atan2(dx,dz):Math.PI,WINDUPS[0],0,Infinity)
+      return finish(Math.hypot(dx,dz)>1e-6?Math.atan2(dx,dz):Math.PI,windups[0],0,Infinity)
     }
     const time=p.arrivalTick-start-windup
     let best=-1, angle=0, part=0, cleared=Infinity
@@ -237,9 +244,20 @@ export function plan(p:Pickup):Plan{
   return result!
 }
 
+/** Deterministic triangular aim error in [-1, 1] for live throws so fielders feel human under pressure. */
+function aimJitter(seed:number,tick:number,base:Base){
+  const h=Math.imul((seed*0x9e3779b1)^(Math.round(tick)*0x85ebca6b)^(base*0x27d4eb2d),0x27d4eb2f)>>>0
+  return (h&0xffff)/65535+(h>>>16)/65535-1
+}
+
 export const decide:Decide=p=>{
-  const {releaseTick,velocity}=plan(p)
-  return {releaseTick,velocity}
+  const planned=plan(p)
+  if(p.seed<=1000) return {releaseTick:planned.releaseTick,velocity:planned.velocity}
+  const hurried=planned.releaseTick-Math.ceil(p.tick)<=LIVE_WINDUPS[1]
+  const extra=Math.max(0,Math.min(4,planned.targets-1))*HUMAN_AIM.perPin
+  const spread=(hurried?HUMAN_AIM.hurried:HUMAN_AIM.calm)+extra
+  const angle=Math.atan2(planned.velocity.x,planned.velocity.z)+aimJitter(p.seed,p.tick,p.base)*spread
+  return {releaseTick:planned.releaseTick,velocity:{x:Math.sin(angle)*LIVE_THROW_SPEED,y:0,z:Math.cos(angle)*LIVE_THROW_SPEED}}
 }
 
 /** Where the fielder stands for the next pitch. The player can see it, so it is a bluff they are meant to call.
@@ -268,6 +286,6 @@ export function chooseShift(history:readonly {result:Play['result'],base?:Base}[
   for(let i=0;i<12;i++){
     const down=i%4*2+i%2, fallen=pins.slice(0,down).map(pin=>({...pin,down:true,rot:{...lying}}))
     // A clock too short to win makes it look at the rack for every windup.
-    plan({tick:0,ball,standing:pins.slice(down),fallen,arrivalTick:i<8?20:4*HZ,base:2,seed:0})
+    plan({tick:0,ball,standing:pins.slice(down),fallen,arrivalTick:i<8?20:4*HZ,base:2,seed:i%2?1001:0})
   }
 }
