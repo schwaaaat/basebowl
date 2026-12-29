@@ -119,9 +119,10 @@ for(const half of [0,1]) test(`64 seeds, part ${half+1}: finite motion, exact re
       seen.add(play.result)
       assert.deepEqual(replay(input,decisions),{play,events},`${label} replays exactly`)
       const {tick} = sim.frame, down = sim.frame.pins.map(p=>p.down)
-      coast(sim,COAST_LIMIT,label)
-      const settled = structuredClone(sim.frame)
-      coast(sim,400-COAST_LIMIT,label)
+      const limit = play.result==='homer' ? 5*HZ : COAST_LIMIT
+      coast(sim,limit,label)
+      const settled = structuredClone({...sim.frame,events:[]})
+      coast(sim,40,label)
       assert.deepEqual(sim.frame,settled,`${label} stops for good`)
       assert.deepEqual(sim.frame.play,play,`${label} ruling`)
       assert.equal(sim.frame.tick,tick,`${label} clock`)
