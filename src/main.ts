@@ -3,6 +3,9 @@ document.head.appendChild(document.createElement('style')).textContent=css
 import { CONTACT,HZ,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
 import { decideAiSwing } from './aiBatter'
 import { COURSE, freshRush, multiplier, scoreShot, targetName } from './rush'
+import { CAMPAIGN } from './campaign'
+import { nextChallenge } from './challenges'
+import { controller } from './pad'
 import { decodeSwipe,type SwipeSample } from './swipe'
 import { formatReelSummary,freshReel,recordHighlight } from './highlights'
 import { CHALLENGES,challengeSeed,checkChallenge,createChallengeInning,loadCompletedChallenges,markChallengeComplete,type Challenge,type ChallengeProgress } from './challenges'
@@ -235,7 +238,7 @@ async function start(){
     const idle=next==='ready'||next==='result'
     pitchBtn.hidden=pitching || next==='pitch'
     pitchBtn.disabled=!idle
-    $('#pitch-btn span').textContent=progress!=='continue'?'Retry':state.over?(rush?'Run again':'New inning'):next==='result'?(practice?'Repeat':'Next pitch'):'Pitch'
+    $('#pitch-btn span').textContent=progress==='won'?'Next goal':progress==='lost'?'Retry':state.over?(rush?'Run again':'New inning'):next==='result'?(practice?'Repeat':'Next pitch'):'Pitch'
     drill.hidden=!practice||!idle
     weights.hidden=!pitching
     for(const el of weights.querySelectorAll('button'))el.disabled=!idle
@@ -429,7 +432,9 @@ async function start(){
     $('#coaching').textContent=diveTag?tel.primary+' · '+diveTag:tel.primary
     if(challenge && progress!=='continue'){
       $('#headline').textContent=progress==='won'?'Challenge complete!':'Try again'
-      $('#coaching').textContent=progress==='won'?challenge.title:challenge.hint
+      const next=nextChallenge(challenge.id,completed)
+      $('#coaching').textContent=progress==='won'?(next?'Next · '+next.title:'All '+CHALLENGES.length+' complete!'):challenge.hint
+      if(progress==='won'&&!next)$('#pitch-btn span').textContent='Goals'
       game.dataset.tone=progress==='won'?'win':'out'
     }
     if(pitching)$('#coaching').textContent=title+' · '+(state.runs-beforeState.runs)+' runs allowed'
@@ -479,7 +484,6 @@ async function start(){
     const f=sim.frame
     if(!f.base || !f.arrivalTick || f.play || f.tick<=contactTick+35 || input.diveTick!==undefined)return false
     if(f.arrivalTick-f.tick>90)return false
-    if(returnTick && f.tick-returnTick>160)return false
     input.diveTick=f.tick+1
     return true
   }
@@ -544,18 +548,33 @@ async function start(){
   const challenges=$('#challenges')
   function showChallenges(){
     challenges.hidden=false
-    challenges.replaceChildren(...CHALLENGES.map((c,i)=>{
+    const section=(title:string)=>{
+      const h=document.createElement('h3')
+      h.textContent=title
+      challenges.append(h)
+    }
+    challenges.replaceChildren()
+    const part=CHALLENGES.length-CAMPAIGN.length
+    section('Clutch challenges · '+completed.length+' / '+CHALLENGES.length+' complete')
+    CHALLENGES.forEach((c,i)=>{
+      if(i===part)section('The Long Ninth')
       const button=document.createElement('button')
       button.dataset.challenge=c.id
+      button.classList.toggle('cleared',completed.includes(c.id))
       button.innerHTML='<b>'+(completed.includes(c.id)?'✓ ':i+1+' · ')+escapeHtml(c.title)+'</b>'+escapeHtml(c.brief)
       button.onclick=()=>switchMode('challenges',c)
-      return button
-    }))
+      challenges.append(button)
+    })
   }
   for(const button of document.querySelectorAll<HTMLButtonElement>('#mode-picker button')){
     button.onclick=()=>{
       const role=button.dataset.mode!
-      if(role==='challenges'){showChallenges();return}
+      if(role==='challenges'){
+        showChallenges()
+        const choice=nextChallenge(undefined,completed)
+        challenges.querySelector<HTMLButtonElement>(choice?'[data-challenge="'+choice.id+'"]':'button')?.focus()
+        return
+      }
       if(role===game.dataset.role && !dailyMode){dialog.close();return}
       switchMode(role)
     }
@@ -634,6 +653,13 @@ async function start(){
     audio.unlock()
     if(mode==='result'){
       if(!bowl && rest<.24 && contactTick>0)return false
+      if(challenge && progress==='won'){
+        const next=nextChallenge(challenge.id,completed)
+        if(!next){openHelp();return false}
+        challenge=next
+        resetToNewInning()
+        return false
+      }
       if(state.over || progress!=='continue'){
         resetToNewInning()
       }else{
@@ -777,29 +803,33 @@ async function start(){
   window.addEventListener('blur',cancelInput)
   window.onkeydown=e=>{
     if(dialog.open)return
-    if(e.code==='KeyM' && !e.repeat){toggleMute();return}
-    if(e.code==='KeyR' && !e.repeat && mode==='result'){startReplay();return}
-    if(e.code==='Escape'){cancelInput();return}
+    if(!e.repeat)keyAction(e.code,()=>e.preventDefault())
+  }
+  function keyAction(code:string,prevent=()=>{}){
+    if(dialog.open)return
+    if(code==='KeyM'){toggleMute();return}
+    if(code==='KeyR' && mode==='result'){startReplay();return}
+    if(code==='Escape'){cancelInput();return}
     if(canBowl() && pointer===null){
-      const key=e.code
+      const key=code
       if(key==='ArrowLeft'||key==='ArrowRight'){
-        e.preventDefault()
+        prevent()
         adjust({aimX:Math.max(-.78,Math.min(.52,delivery.aimX+(key==='ArrowLeft'?.1:-.1)))})
       }
       if(key==='KeyQ'||key==='KeyE')adjust({spin:Math.max(-1,Math.min(1,delivery.spin+(key==='KeyQ'?.2:-.2)))})
       if(/^Digit[123]$/.test(key))adjust({weight:([8,12,16] as const)[Number(key[5])-1]})
     }
-    if((e.code==='Enter'||e.code==='KeyN') && !e.repeat){
+    if(code==='Enter'||code==='KeyN'){
       if(document.activeElement?.matches('nav button:focus-visible,#drill button:focus-visible,#verdict-actions button:focus-visible'))return
       if(!pitching && (mode==='ready'||mode==='result'||replaying)){
-        e.preventDefault()
+        prevent()
         if(pointer===null)begin(true)
       }
       return
     }
-    if(e.code!=='Space'||e.repeat)return
+    if(code!=='Space')return
     if(document.activeElement?.matches('nav button:focus-visible,#pitch-btn:focus-visible,#drill button:focus-visible,#verdict-actions button:focus-visible'))return
-    e.preventDefault()
+    prevent()
     if(pointer!==null)return
     if(pitching){bowl(delivery);return}
     if(replaying){
@@ -817,11 +847,61 @@ async function start(){
     begin()
   }
   window.onkeyup=e=>{if(e.code==='Space' && pointer===null)release()}
+  const samplePad=controller()
+  let padSwing=false
+  function playPad(){
+    const pad=samplePad()
+    if(!pad)return
+    const {pressed}=pad
+    if(pad.disconnected){
+      if(padSwing)bail()
+      padSwing=false
+      return
+    }
+    if(pad.released&&padSwing){
+      padSwing=false
+      if(!dialog.open)release()
+    }
+    if(dialog.open){
+      if(pressed(1)||pressed(9)){dialog.close();return}
+      const items=Array.from(dialog.querySelectorAll('button')).filter(b=>!b.disabled&&b.offsetWidth)
+      const i=items.findIndex(b=>b===document.activeElement)
+      const delta=pressed(12)||pressed(14)?-1:pressed(13)||pressed(15)?1:0
+      if(delta)items[(i+delta+items.length)%items.length]?.focus()
+      if(pressed(0))items[i]?.click()
+      return
+    }
+    if(pressed(9)){openHelp();return}
+    if(pointer!==null)return
+    if(document.activeElement instanceof HTMLButtonElement)document.activeElement.blur()
+    if(pressed(0)){
+      padSwing=mode==='pitch'&&!pitching&&!replaying
+      keyAction('Space')
+    }else if(pressed(1))keyAction(replaying?'Space':'Escape')
+    else if(pressed(2))keyAction('Enter')
+    else if(pressed(3))keyAction('KeyR')
+    else if(practice&&(mode==='ready'||mode==='result')){
+      if(pressed(4))$('#tempo').click()
+      if(pressed(5))$('#vary').click()
+    }else if(canBowl()){
+      if(pressed(4)||pressed(5))keyAction(pressed(4)?'KeyQ':'KeyE')
+      if(pressed(14)||pressed(15))keyAction(pressed(14)?'ArrowLeft':'ArrowRight')
+      if(pressed(12)||pressed(13)){
+        const options:BallWeight[]=[8,12,16]
+        adjust({weight:options[(options.indexOf(delivery.weight)+(pressed(12)?1:2))%3]})
+      }
+    }
+  }
   function batCue(f:Frame){
     if(replaying || pitching || mode!=='pitch' || input.releaseTick!==null || input.bailTick!==undefined){setCue();return}
     const locked=input.powerTick!==undefined
     const pct=Math.round((input.power??0)*100)
-    if(f.inside && f.tick>=44)setCue('danger','Bail!')
+    if(f.inside && f.tick>=44){
+      if(challenge?.id==='team-player')setCue('danger','Hold on!')
+      else if(challenge?.id==='first-alive')setCue('danger','Tap on 1B!')
+      else if(challenge?.id==='last-standing')setCue('danger','Swing early!')
+      else setCue('danger','Bail!')
+    }
     else if(locked){
       const offset=f.tick+1-(f.contactTick??CONTACT)
       const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE)))
@@ -848,7 +928,7 @@ async function start(){
     if(!replaying && f.inside && f.tick>=44 && !input.bailTick && input.releaseTick===null){
       game.classList.add('danger')
       $('#swing span').textContent='Inside pitch!'
-      $('#hint').textContent='Release early or bail • Swipe up / Esc'
+      $('#hint').textContent=challenge?.id==='team-player'?'Hold through impact':challenge?.id==='first-alive'?'Skip the lock · Tap late':'Release early or bail • Swipe up / Esc'
     }
   }
   function advance(){
@@ -903,8 +983,7 @@ async function start(){
       const fraction=(f.tick-contactTick)/total
       $('#race i').style.width=Math.min(100,100*fraction)+'%'
       const rem=(f.arrivalTick??f.tick)-f.tick
-      const fastForward=Boolean(returnTick && f.tick-returnTick>160)
-      const showZone=!pitching && !replaying && !f.dive && !fastForward && f.arrivalTick!==undefined && f.tick>contactTick+35
+      const showZone=!pitching && !replaying && !f.dive && f.arrivalTick!==undefined && f.tick>contactTick+35
       diveZone.hidden=!showZone
       if(showZone){
         diveZone.style.width=(100*(DIVE_MAX-DIVE_MIN)/total)+'%'
@@ -937,6 +1016,8 @@ async function start(){
     }
     if(t-contactTick<13)return replaying?.45:.7
     if(replaying)return returnTick?.72:.95
+    // Don't fast-forward through the only actionable part of a long race.
+    if(!pitching && sim.frame.arrivalTick && !sim.frame.dive && sim.frame.arrivalTick-t<=90)return .86
     if(returnTick)return t-returnTick>165?4:1.1
     return 1.65
   }
@@ -974,6 +1055,7 @@ async function start(){
   }
   let rest=0,lastW=0,lastH=0
   function render(now:number){
+    if(!document.hidden)playPad()
     const dt=Math.max(0,Math.min(.1,(now-previous)/1000))
     previous=now
     if(field.clientWidth!==lastW || field.clientHeight!==lastH){

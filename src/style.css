@@ -375,3 +375,7 @@ nav #modes{display:flex;align-items:center}
 @media(max-width:650px) and (max-height:550px){
  #course{left:var(--edge);transform:none}
 }
+#game[data-mode=flight] #course{display:none}
+#challenges h3{grid-column:1/-1;color:var(--sun);margin:8px 0 0;text-transform:uppercase;font:italic 900 22px 'Barlow Condensed'}
+#challenges button.cleared b{color:var(--green)}
+dialog button:focus{outline:3px solid var(--sun);outline-offset:2px}
