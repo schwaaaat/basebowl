@@ -16,7 +16,7 @@ export type HighlightEntry = {
   runsScored:number,
   /** Seconds between the last pin and the runner. Absent when no last pin fell, so there was nothing to measure. */
   marginSeconds?:number,
-  /** Pin IDs standing when the fielder threw. */
+  /** Pin IDs: the split if one was survived, otherwise what stood when the fielder threw. */
   leave?:number[]
 }
 /** Best first. `top` is `entries[0]`. */
@@ -28,6 +28,8 @@ export type DramaContext = {
   arrivalTick?:number,
   /** Pin IDs, not a count. */
   leaveAtThrow?:number[],
+  /** Pin IDs still up when the play was ruled. Most real splits only appear here: the throw itself makes them. */
+  leaveAtRuling?:number[],
   turkeysBefore?:number,turkeysAfter?:number
 }
 export type HighlightParams = DramaContext&{input:Swing,seed:number}
@@ -44,6 +46,10 @@ const TURKEY_BONUS = 45
 const pick = (lines:string[],seed:number)=>lines[Math.abs(seed|0)%lines.length]
 const at = (base?:Base)=>base?` at ${NAMES[base]}`:''
 const pinIds = (leave:number[]=[])=>[...new Set(leave)].sort((a,b)=>a-b)
+/** The better of the two leaves, or undefined when neither is a famous split. */
+const splitOf = ({leaveAtThrow,leaveAtRuling}:DramaContext)=>
+  [pinIds(leaveAtThrow),pinIds(leaveAtRuling)].filter(ids=>FAMOUS_SPLITS[ids.join('–')])
+    .sort((a,b)=>FAMOUS_SPLITS[b.join('–')]-FAMOUS_SPLITS[a.join('–')])[0]
 const isTurkey = ({play,turkeysBefore,turkeysAfter}:DramaContext)=>
   (play.result==='clear'||play.result==='homer')
   &&turkeysBefore!==undefined&&turkeysAfter!==undefined&&turkeysAfter>turkeysBefore
@@ -83,12 +89,12 @@ export function scoreDrama(ctx:DramaContext):Drama|null{
       if(runs>0) return {kind:'death',score:70,title:'Posthumous Forced Run'}
       return {kind:'death',score:45,title:'First Base, Posthumously'}
     case 'safe': {
-      const split=pinIds(ctx.leaveAtThrow).join('–')
+      const split=splitOf(ctx)?.join('–')
       const feats:Drama[]=[]
       if(isClutch(ctx)) feats.push({kind:'dive',score:84,title:`Clutch Dive${where}`})
       if(isDeadHeat(play)) feats.push({kind:'close',score:82,title:`Dead Heat${where}`})
       // A dead heat felled the split, only too late. Nothing survived it.
-      else if(FAMOUS_SPLITS[split]) feats.push({kind:'split',score:FAMOUS_SPLITS[split],title:`${split} Split Survived`})
+      else if(split) feats.push({kind:'split',score:FAMOUS_SPLITS[split],title:`${split} Split Survived`})
       // Feats are listed best first. The headline goes to the best, and each other one adds a little.
       if(feats.length) return {...feats[0],score:feats[0].score+3*(feats.length-1)+2*runs}
       return {kind:'close',score:20+3*base+9*runs,title:`Safe${where}${scored}`}
@@ -105,15 +111,15 @@ export function scoreDrama(ctx:DramaContext):Drama|null{
 function captionFor(ctx:DramaContext,{kind}:Drama,seed:number):string{
   const {play,before,after}=ctx
   if(isTurkey(ctx)) return pick([
-    'Three consecutive racks. The bird is ceremonial.',
+    'Three consecutive successes. The bird is ceremonial.',
     'A turkey. The league does not provide one.',
     'Three in a row. The pinsetter has filed a complaint.',
   ],seed)
   if(kind==='split') return pick([
     'The spare was attempted. Geometry testified for the runner.',
-    'The defense had one throw and two addresses.',
+    'Two pins, two addresses. The runner needed one.',
     'The pins kept their distance. The runner did not.',
-    'An unhelpful leave, for the people who had to bowl at it.',
+    'An unhelpful leave, depending on who is asking.',
   ],seed)
   if(kind==='death'){
     if(after.deaths.length>=ROSTER) return pick([
@@ -139,16 +145,17 @@ export const freshReel = ():HighlightReel=>({entries:[],top:null})
 /** Pure. Call once per finished play, with the inning on both sides of `apply`. Keeps the best three.
  * On equal scores the later play ranks higher. */
 export function recordHighlight(reel:HighlightReel,params:HighlightParams):HighlightReel{
-  const {input,before,after,play,leaveAtThrow,seed}=params
+  const {input,before,after,play,seed}=params
   const drama=scoreDrama(params)
   if(!drama) return reel
   const marginSeconds=marginOf(params)
+  const leave=(play.result==='safe'&&play.down<10&&splitOf(params))||pinIds(params.leaveAtThrow)
   const entry:HighlightEntry={
     input:structuredClone(input),before:structuredClone(before),play:structuredClone(play),
     ...drama,caption:captionFor(params,drama,seed),
     batter:before.batter,runsScored:after.runs-before.runs,
     ...(marginSeconds!==undefined&&{marginSeconds}),
-    ...(leaveAtThrow?.length&&{leave:pinIds(leaveAtThrow)}),
+    ...(leave.length&&{leave}),
   }
   // The sort is stable, so putting the new play first settles ties in its favor.
   const entries=[entry,...reel.entries].sort((a,b)=>b.score-a.score).slice(0,REEL_SIZE)
@@ -158,7 +165,8 @@ export function recordHighlight(reel:HighlightReel,params:HighlightParams):Highl
 /** Plain text for the end-of-inning card. Null when the inning had nothing worth showing. */
 export function formatReelSummary(reel:HighlightReel):{badge:string,title:string,caption:string}|null{
   const {top}=reel
-  // An obituary already names the batter.
-  return top&&{badge:'Play of the Game',title:top.title,
-    caption:top.kind==='death'?top.caption:`Batter ${top.batter}. ${top.caption}`}
+  if(!top) return null
+  // Most obituaries already name the batter, as #04.
+  const named=top.caption.includes(`#${String(top.batter).padStart(2,'0')}`)
+  return {badge:'Play of the Game',title:top.title,caption:named?top.caption:`Batter ${top.batter}. ${top.caption}`}
 }

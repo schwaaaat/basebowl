@@ -137,6 +137,8 @@ test('every caption is one finished line for every seed',()=>{
     const reel = record(freshReel(),play,before,extra,seed), card = formatReelSummary(reel)!
     assert.equal(card.title,reel.top!.title)
     assert.ok(card.caption.endsWith(reel.top!.caption))
+    const {batter} = reel.top!
+    assert.equal(card.caption.match(new RegExp(`Batter ${batter}\\.|#0${batter}`,'g'))?.length,1,`names the batter once: ${card.caption}`)
     for(const line of [card.badge,card.title,reel.top!.caption]){
       assert.ok(line.trim())
       assert.doesNotMatch(line,/undefined|null|NaN|Infinity|[{}\n]/)
@@ -149,6 +151,7 @@ function live(seed:number,release:number,diveBefore?:number){
   const sim = createSimulation(seed,decisions), input:Swing = {seed,holdTick:0,releaseTick:null}
   const events:GameEvent[] = []
   let leaveAtThrow:number[]|undefined
+  const standing = ()=>sim.frame.pins.filter(p=>p.base===sim.frame.base && !p.down).map(p=>p.id)
   try {
     while(!sim.frame.play){
       const {tick,arrivalTick} = sim.frame
@@ -157,12 +160,24 @@ function live(seed:number,release:number,diveBefore?:number){
       if(diveBefore && arrivalTick && input.diveTick===undefined && arrivalTick-tick<=diveBefore) input.diveTick = tick+1
       const f = sim.step(input)
       events.push(...structuredClone(f.events))
-      if(f.events.some(e=>e.kind==='return')) leaveAtThrow = f.pins.filter(p=>p.base===f.base && !p.down).map(p=>p.id)
+      if(f.events.some(e=>e.kind==='return')) leaveAtThrow = standing()
     }
     const {play,dive,arrivalTick} = structuredClone(sim.frame)
-    return {input,events,play:play!,dive,arrivalTick,leaveAtThrow}
+    return {input,events,play:play!,dive,arrivalTick,leaveAtThrow,leaveAtRuling:standing()}
   } finally { sim.dispose() }
 }
+
+test('a split the throw created counts, as in the 2–10 at seed 1',()=>{
+  const leaves = {leaveAtThrow:[1,2,5,10],leaveAtRuling:[10,2]}
+  const {top} = record(freshReel(),safe(),undefined,leaves)
+  assert.equal(top!.title,'2–10 Split Survived')
+  assert.deepEqual(top!.leave,[2,10])
+  assert.deepEqual(record(freshReel(),out(3),undefined,leaves).top!.leave,[1,2,5,10])
+  const {input,events,...shot} = live(1,178)
+  const real = scoreDrama({...shot,before:fresh(),after:apply(fresh(),shot.play)})
+  assert.equal(shot.leaveAtRuling.join(),'2,10')
+  assert.equal(real?.title,'2–10 Split Survived')
+})
 
 test('stored inputs replay through the real engine to the same play and events',()=>{
   let recorded = 0, dives = 0
