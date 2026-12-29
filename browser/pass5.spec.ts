@@ -405,6 +405,36 @@ test('a Long Ninth win offers the next situation without immediately throwing it
   await expect(page.locator('#mission')).toContainText('Standing Room Only')
 })
 
+test('sprint reverses an out and instant replay keeps the earned base',async({page})=>{
+  for(const sprint of [false,true]){
+    if(!sprint)await open(page,'?seed=1002')
+    else{await page.reload();await expect(page.locator('#swing')).toBeEnabled()}
+    await page.keyboard.press('Enter')
+    await advance(page,1000*(70/114+37.5/66))
+    await page.keyboard.down('Space')
+    await advance(page,1000*(27.5/66+32.5/55.2))
+    await page.keyboard.up('Space')
+    if(sprint){
+      await page.evaluate(()=>{
+        for(let i=0;i<150;i++){
+          window.framesBy(20)
+          const cue=document.querySelector<HTMLElement>('#dive-cue')!
+          if(!cue.hidden && cue.textContent?.startsWith('Tap to sprint!'))return
+        }
+        throw Error('No sprint window')
+      })
+      await advance(page,220)
+      await page.keyboard.press('Space')
+    }
+    await untilRuled(page)
+    await expect(page.locator('#headline')).toHaveText(sprint?'Safe!':'Bowled out')
+  }
+  await expect(page.locator('#coaching')).toContainText('Sprint')
+  await page.keyboard.press('KeyR')
+  await untilRuled(page)
+  await expect(page.locator('#bases i').nth(1)).toHaveClass('occupied')
+})
+
 test('standard controller separates pitch, lock and release, then opens modes',async({page})=>{
   await page.addInitScript(()=>{
     Object.defineProperty(navigator,'getGamepads',{value:()=>[{

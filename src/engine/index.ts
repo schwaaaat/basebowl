@@ -77,9 +77,10 @@ export function dashWindow(f:Frame){
   const elapsed=f.tick+1-f.rackTick
   if(elapsed<=DASH_CLOSE)return elapsed<DASH_OPEN?'ready':'go'
 }
-function runningDistance(elapsed:number,burst:number){
+function runningDistance(ticks:number,burst:number){
   const ramped=Math.min(ramp,burst)
-  return elapsed*runnerSpeed+(sprintSpeed-runnerSpeed)*(ramped*ramped/(2*ramp)+burst-ramped)
+  // Keep the original arithmetic order for the replay's exact foot positions.
+  return ticks*runnerSpeed/HZ+(sprintSpeed-runnerSpeed)*(ramped*ramped/(2*ramp)+burst-ramped)
 }
 const zero = {x:0,y:0,z:0}
 
@@ -395,7 +396,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         frame.arrivalTick=tick+Math.ceil(HZ*(ramp+(left-rampMeters)/sprintSpeed))
       }
     }
-    const travel=runningDistance(elapsed,frame.dashTick?(tick-frame.dashTick)/HZ:0)
+    const travel=runningDistance(tick-hit,frame.dashTick?(tick-frame.dashTick)/HZ:0)
     const leg = Math.min((base??3)-1,Math.floor(travel/path))
     frame.runner = advance(leg ? center(leg as Base) : home,center((leg+1) as Base),travel-leg*path)
     const range = distance(home,p)

@@ -925,7 +925,7 @@ async function start(){
     if(f.inside && f.tick>=44){
       if(challenge?.id==='team-player')setCue('danger','Hold on!')
       else if(challenge?.id==='first-alive')setCue('danger','Tap on 1B!')
-      else if(challenge?.id==='last-standing')setCue('danger','Swing early!')
+      else if(challenge?.id==='last-standing'||(challenge?.id==='inside-survivor'&&state.strikes===2))setCue('danger','Swing early!')
       else setCue('danger','Bail!')
     }
     else if(locked){
@@ -951,7 +951,7 @@ async function start(){
     if(!replaying && f.inside && f.tick>=44 && !input.bailTick && input.releaseTick===null){
       game.classList.add('danger')
       $('#swing span').textContent='Inside pitch!'
-      $('#hint').textContent=challenge?.id==='team-player'?'Hold through impact':challenge?.id==='first-alive'?'Skip the lock · Tap late':'Release early or bail • Swipe up / Esc'
+      $('#hint').textContent=challenge?.id==='team-player'?'Hold through impact':challenge?.id==='first-alive'?'Skip the lock · Tap late':state.strikes===2?'Last strike · Release before the ball hits you':'Release early or bail • Swipe up / Esc'
     }
   }
   function advance(){

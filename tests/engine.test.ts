@@ -30,7 +30,7 @@ test('unshifted seeds 1–25 preserve every legacy frame from 09deb49',()=>{
     try {
       assert.deepEqual(sim.frame.fielder,{x:0,y:0,z:-18})
       do {
-        const {pitchZone,originalArrivalTick,weight,spin,contactTick,...legacy} = sim.frame
+        const {pitchZone,originalArrivalTick,weight,spin,contactTick,rackTick,...legacy} = sim.frame
         // Strip only additive telemetry. Keep the original pre-Pass-5 digest.
         legacy.events = legacy.events.map(({weight,...event})=>event)
         hash.update(JSON.stringify(legacy))

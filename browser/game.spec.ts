@@ -108,15 +108,19 @@ test('full contact, a physical split and a return in the 3D park',async({page})=
   await page.mouse.up()
   const seen=await page.evaluate(()=>{
     const calls=new Set<string>()
-    for(let i=0;i<95;i++){
+    // Include the two real-time input windows during a long race.
+    for(let i=0;i<130 && document.querySelector<HTMLElement>('#game')!.dataset.mode!=='result';i++){
       window.framesBy(40)
       calls.add(document.querySelector('#call')!.textContent!)
       calls.add(document.querySelector('#detail')!.textContent!)
+      const cue=document.querySelector<HTMLElement>('#dive-cue')!
+      if(!cue.hidden)calls.add(cue.textContent!)
     }
     return [...calls]
   })
   expect(seen).toContain('2–10 split')
   expect(seen).toContain('Spare attempt')
+  expect(seen.some(c=>c.startsWith('Tap to sprint!'))).toBe(true)
   await expect(page.locator('#headline')).toHaveText('Safe!')
   await page.reload()
   await expect(page.locator('#swing')).toBeEnabled()

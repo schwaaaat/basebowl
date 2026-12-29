@@ -4,11 +4,25 @@
 
 Run `npm run dev` for the local server. The first visit plays the opening shot when WebGPU is available and reduced motion is off. Use Settings → Replay intro to watch with sound after interacting. A URL with an explicit `?seed=…` goes straight to the game for reproducible gameplay tests.
 
-Hold Space, the mouse or a finger on the field. Release as the white marker reaches the middle of a colored zone. Early sends the ball toward third, on time toward second and late toward first. Tap briefly and hold again to try a softer shot. Short holds are less accurate. Escape or a swipe up bails out for a strike.
+Press Enter or tap Pitch. Hold Space or Swing as the ball crosses the seven arrows to lock power. Release in a colored band on the lane. Early aims for third, center for second and late for first. At full power the gold diamonds give you a shot at the fence. Missed the arrows? Tap a band for a 65% quick swing. The white pointer on the result shows where you released.
 
 All ten pins on offense secure the base. Otherwise the fielder gets one roll from the pickup point. The dots show pins left standing and the bar tracks the runner. If the last pin falls before the runner arrives, the batter is out. Ties go to the runner. A fair miss is an out and a foul is a strike.
 
-Inside pitch? Release early or take the strike. A hit batter gets first posthumously, advances forced runners and retires permanently from the lineup. The red base marker tracks a deceased runner. Every runner crossing home scores. Three outs or nine deaths end the inning. Hold again to restart. Sound and best score are local to the browser.
+On a double or triple, tap the field or press Space when the sprint cue lights. On any race, tap in the gold zone to dive. An early dive costs time. Both actions are optional and recorded in instant replay.
+
+Inside pitch? Release early or bail with Escape or a swipe up. A hit batter gets first posthumously, advances forced runners and retires permanently from the lineup. Every runner crossing home scores. Three outs or nine deaths end the inning. Press Enter to start another. Sound and records stay in the browser.
+
+## Ways to play
+
+Use the mode button at the top right in the park. Switching modes starts a new game.
+
+- **Practice** repeats the delivery at slow or live speed. Change pitch cycles through three weights and an inside pitch.
+- **Rack Rush** gives you ten balls. Safe scores 10, clearing the rack scores 20 and a homer scores 15. Reaching the called base adds 10 before multiplying the shot by up to three for consecutive calls. An off-target result breaks the chain.
+- **2P Duel** alternates players on one device. Both face the same five deliveries with separate Rack Rush scores and streaks.
+- **Challenges** has eight drills and seven situations in The Long Ninth. A win offers the next unfinished goal.
+- **Pitch** puts you on the mound against an AI batter. Swipe to bowl or use left and right to aim, Q and E for spin, 1–3 for weight and Space to deliver.
+
+On a standard controller use X to pitch, A to swing, sprint, dive or bowl, B to bail, Y to replay, and Start for modes. In Pitch, use the directional pad for aim and weight and the bumpers for spin.
 
 ## Develop and verify
 
