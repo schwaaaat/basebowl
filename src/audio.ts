@@ -1,4 +1,4 @@
-import type {Frame, GameEvent, Vec} from './contracts'
+import type {BallWeight, Frame, GameEvent, Vec} from './contracts'
 
 const MAX_VOICES = 24
 const PIN_GAP = 0.014
@@ -43,7 +43,18 @@ export function createAudio() {
   let lastTick = -1
   let lastBall: Vec | null = null
   let deathTimer = 0
+  let ballWeight: BallWeight = 12
+  let lastFanHitAt = -1
   const timers = new Set<number>()
+
+  function asWeight(value: BallWeight | undefined): BallWeight | null {
+    return value === 8 || value === 12 || value === 16 ? value : null
+  }
+
+  function takeWeight(value: BallWeight | undefined) {
+    const next = asWeight(value)
+    if (next) ballWeight = next
+  }
 
   function later(fn: () => void, ms: number) {
     const id = window.setTimeout(() => {
@@ -86,11 +97,16 @@ export function createAudio() {
       return
     }
     const n = Math.min(1, Math.max(0, speed / 18))
-    const peak = 0.018 + n * 0.062
+    const light = ballWeight === 8
+    const heavy = ballWeight === 16
+    const peak = (light ? 0.014 : heavy ? 0.028 : 0.018) + n * (light ? 0.05 : heavy ? 0.078 : 0.062)
+    const filter = (light ? 172 : heavy ? 96 : 140) + n * (light ? 124 : heavy ? 82 : 110)
+    const wood = (light ? 146 : heavy ? 76 : 118) + n * (light ? 50 : heavy ? 26 : 42)
+    const body = (light ? 232 : heavy ? 138 : 196) + n * (light ? 54 : heavy ? 32 : 48)
     bus.roll.gain.setTargetAtTime(peak, t, 0.03)
-    bus.rollFilter.frequency.setTargetAtTime(140 + n * 110, t, 0.04)
-    bus.rollWood.frequency.setTargetAtTime(118 + n * 42, t, 0.05)
-    bus.rollBody.frequency.setTargetAtTime(196 + n * 48, t, 0.05)
+    bus.rollFilter.frequency.setTargetAtTime(filter, t, 0.04)
+    bus.rollWood.frequency.setTargetAtTime(wood, t, 0.05)
+    bus.rollBody.frequency.setTargetAtTime(body, t, 0.05)
   }
 
   function hushRoll() {
@@ -335,21 +351,23 @@ export function createAudio() {
     return returning ? 14 : pitching ? 9 : 0
   }
 
-  function contact(next: Bus, t: number, power = 0.7, quality = 0.78) {
+  function contact(next: Bus, t: number, power = 0.7, quality = 0.78, weight: BallWeight = ballWeight) {
     const p = Math.min(1, Math.max(0.18, power))
     const q = Math.min(1, Math.max(0, quality))
     const punch = p * (0.38 + 0.62 * q)
     const wood = 1 - q
+    const light = weight === 8
+    const heavy = weight === 16
     const cannon = q >= 0.8 && p >= 0.9
     if (cannon) {
-      tone(next, t, 54, 'sine', 0.7, 0.002, 0.14)
-      tone(next, t, 86, 'sine', 0.42, 0.002, 0.11)
-      tone(next, t, 162, 'triangle', 0.2, 0.002, 0.07)
-      tone(next, t, 1880, 'triangle', 0.28, 0.0012, 0.045)
-      tone(next, t, 2740, 'sine', 0.16, 0.001, 0.032)
-      tone(next, t, 4120, 'sine', 0.07, 0.001, 0.022)
-      burst(next, t, 0.34, 0.026, 2600, 1.8)
-      burst(next, t, 0.2, 0.04, 140, 0.65, 'lowpass')
+      tone(next, t, heavy ? 42 : light ? 64 : 54, 'sine', heavy ? 0.78 : light ? 0.58 : 0.7, 0.002, heavy ? 0.18 : light ? 0.1 : 0.14)
+      tone(next, t, heavy ? 68 : light ? 104 : 86, 'sine', heavy ? 0.5 : light ? 0.32 : 0.42, 0.002, heavy ? 0.14 : 0.11)
+      tone(next, t, heavy ? 128 : light ? 196 : 162, 'triangle', heavy ? 0.24 : light ? 0.16 : 0.2, 0.002, 0.07)
+      tone(next, t, light ? 2140 : heavy ? 1540 : 1880, 'triangle', light ? 0.32 : 0.28, 0.0012, light ? 0.032 : 0.045)
+      tone(next, t, light ? 3120 : heavy ? 2280 : 2740, 'sine', light ? 0.2 : 0.16, 0.001, light ? 0.024 : 0.032)
+      tone(next, t, light ? 4680 : 4120, 'sine', light ? 0.09 : 0.07, 0.001, 0.022)
+      burst(next, t, light ? 0.38 : 0.34, light ? 0.02 : 0.026, light ? 3200 : heavy ? 2100 : 2600, light ? 2.2 : 1.8)
+      burst(next, t, heavy ? 0.28 : light ? 0.12 : 0.2, heavy ? 0.055 : 0.04, heavy ? 96 : light ? 190 : 140, 0.65, 'lowpass')
       next.slapWet.gain.setTargetAtTime(0.34, t, 0.008)
       later(() => {
         if (!bus) return
@@ -357,12 +375,15 @@ export function createAudio() {
       }, 240)
       return
     }
-    tone(next, t, 68 + punch * 28, 'sine', 0.5 * punch, 0.002, 0.1 + wood * 0.05)
-    tone(next, t, 148 + wood * 40, 'triangle', 0.2 * p * (0.5 + wood), 0.003, 0.09)
-    tone(next, t, 1480 + punch * 280, 'triangle', 0.05 + 0.14 * punch * q, 0.002, 0.06 + wood * 0.07)
-    if (q > 0.45) tone(next, t, 2300 + q * 280, 'sine', 0.03 + 0.08 * punch * q, 0.001, 0.035)
-    burst(next, t, 0.08 + 0.14 * punch, 0.032 + wood * 0.04, 1400 + q * 700, 0.9 + q)
-    burst(next, t, 0.18 * p * (0.55 + wood), 0.055 + wood * 0.04, 150 + wood * 50, 0.65, 'lowpass')
+    const fund = (heavy ? 52 : light ? 84 : 68) + punch * 28
+    const maple = (heavy ? 118 : light ? 176 : 148) + wood * 40
+    const crack = (heavy ? 1180 : light ? 1780 : 1480) + punch * 280
+    tone(next, t, fund, 'sine', (heavy ? 0.58 : light ? 0.4 : 0.5) * punch, 0.002, (heavy ? 0.13 : light ? 0.07 : 0.1) + wood * 0.05)
+    tone(next, t, maple, 'triangle', 0.2 * p * (0.5 + wood), 0.003, 0.09)
+    tone(next, t, crack, 'triangle', (light ? 0.07 : 0.05) + 0.14 * punch * q, 0.002, (light ? 0.04 : 0.06) + wood * 0.07)
+    if (q > 0.45) tone(next, t, (light ? 2680 : heavy ? 1960 : 2300) + q * 280, 'sine', 0.03 + 0.08 * punch * q, 0.001, 0.035)
+    burst(next, t, 0.08 + 0.14 * punch, (light ? 0.022 : 0.032) + wood * 0.04, (light ? 1760 : heavy ? 1120 : 1400) + q * 700, 0.9 + q)
+    burst(next, t, (heavy ? 0.26 : light ? 0.12 : 0.18) * p * (0.55 + wood), (heavy ? 0.07 : 0.055) + wood * 0.04, (heavy ? 108 : light ? 190 : 150) + wood * 50, 0.65, 'lowpass')
     if (punch > 0.72 && q > 0.7) {
       next.slapWet.gain.setTargetAtTime(0.22, t, 0.01)
       later(() => {
@@ -454,6 +475,55 @@ export function createAudio() {
     burst(next, t + 0.02, 0.022, 0.05, 900, 0.8, 'lowpass')
   }
 
+  function dragMarch(next: Bus, t: number) {
+    burst(next, t, 0.07, 0.2, 340, 0.65, 'bandpass', 150)
+    burst(next, t + 0.03, 0.04, 0.14, 180, 0.55, 'lowpass')
+    tone(next, t + 0.05, 73.4, 'sine', 0.15, 0.022, 0.22)
+    tone(next, t + 0.05, 146.8, 'triangle', 0.045, 0.018, 0.16)
+    tone(next, t + 0.3, 87.3, 'sine', 0.14, 0.02, 0.26)
+    tone(next, t + 0.3, 174.6, 'triangle', 0.04, 0.016, 0.18)
+  }
+
+  function swipeSwoosh(next: Bus, t: number) {
+    burst(next, t, 0.13, 0.24, 2600, 0.5, 'bandpass', 380)
+    burst(next, t + 0.018, 0.07, 0.18, 820, 0.48, 'lowpass')
+    tone(next, t + 0.02, 168, 'sine', 0.035, 0.018, 0.12)
+  }
+
+  function fanHitSound(next: Bus, t: number, combo = 1) {
+    const n = Math.max(1, combo | 0)
+    const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.7, 1318.5]
+    const ding = scale[Math.min(scale.length - 1, n - 1)]!
+    const rapid = lastFanHitAt >= 0 && t - lastFanHitAt < 0.15
+    const at = rapid ? Math.max(t, lastFanHitAt + 0.042) : t
+    const duck = rapid ? 0.74 : 1
+    lastFanHitAt = at
+    const bonk = Math.min(420, 292 + Math.min(5, n - 1) * 24)
+    tone(next, at, bonk, 'triangle', 0.24 * duck, 0.0014, 0.048)
+    burst(next, at, 0.16 * duck, 0.024, 480 + bonk * 0.4, 2.6)
+    const dingAt = at + 0.028
+    tone(next, dingAt, ding, 'triangle', 0.16 * duck, 0.0018, 0.09)
+    tone(next, dingAt, ding * 2, 'sine', 0.07 * duck, 0.0014, 0.07)
+    burst(next, at + 0.018, 0.055 * duck, 0.14, 980, 0.48)
+    if (!muted && !silenced) {
+      const now = next.ctx.currentTime
+      next.crowd.gain.cancelScheduledValues(now)
+      next.crowd.gain.setTargetAtTime(0.11, now, 0.03)
+      next.crowd.gain.setTargetAtTime(STADIUM, now + 0.16, 0.12)
+    }
+  }
+
+  function powerLockSound(next: Bus, t: number, power = 0.7) {
+    const p = Math.min(1, Math.max(0.45, power))
+    burst(next, t, 0.1 + 0.08 * p, 0.02, 820, 2.8)
+    tone(next, t, 198 + p * 36, 'triangle', 0.09 + 0.05 * p, 0.0014, 0.036)
+    tone(next, t + 0.01, 1420 + p * 560, 'sine', 0.05 + 0.1 * p, 0.0016, 0.06 + p * 0.03)
+    if (p >= 0.95) {
+      tone(next, t + 0.038, 1318.5, 'sine', 0.085, 0.003, 0.13)
+      tone(next, t + 0.052, 1975.5, 'triangle', 0.065, 0.003, 0.15)
+    }
+  }
+
   function roar(next: Bus, t: number) {
     burst(next, t, 0.2, 0.62, 720, 0.5)
     burst(next, t + 0.04, 0.16, 0.55, 1100, 0.55)
@@ -527,6 +597,7 @@ export function createAudio() {
     lastBall = null
     fallen = 0
     fallenIds.clear()
+    lastFanHitAt = -1
   }
 
   function markResult() {
@@ -560,6 +631,7 @@ export function createAudio() {
   }
 
   function event(e: GameEvent) {
+    takeWeight(e.weight)
     track(e)
     if (e.kind === 'pitch' && bus) {
       if (deathTimer) {
@@ -592,11 +664,17 @@ export function createAudio() {
       case 'swing':
         whoosh(next, t, 0.16, 900)
         break
+      case 'powerLock':
+        powerLockSound(next, t, e.power ?? 0.7)
+        break
+      case 'fanHit':
+        fanHitSound(next, t, e.combo ?? 1)
+        break
       case 'contact':
         contacted = true
         pitching = false
         applyRoll(0, false)
-        contact(next, t, power, quality)
+        contact(next, t, power, quality, asWeight(e.weight) ?? ballWeight)
         break
       case 'pin': {
         if (e.tick !== lastPinTick) {
@@ -655,7 +733,7 @@ export function createAudio() {
         contacted = true
         pitching = false
         applyRoll(0, false)
-        contact(next, t, Math.min(power, 0.55), Math.min(quality, 0.45))
+        contact(next, t, Math.min(power, 0.55), Math.min(quality, 0.45), asWeight(e.weight) ?? ballWeight)
         burst(next, t + 0.04, 0.1, 0.06, 700, 1.1)
         break
       case 'miss':
@@ -727,6 +805,7 @@ export function createAudio() {
   function sync(frame: Frame) {
     const next = bus
     if (!next) return
+    takeWeight(frame.weight)
     if (frame.tick < lastTick || frame.tick <= 1) {
       if (frame.tick <= 1) resetPitch()
       else {
@@ -821,15 +900,19 @@ export function createAudio() {
     lastBall = null
     fallen = 0
     fallenIds.clear()
+    ballWeight = 12
+    lastFanHitAt = -1
   }
 
-  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift') {
+  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe') {
     const next = ready()
     if (!next || silenced) return
     const t = next.ctx.currentTime
     if (kind === 'turkey') charge(next, t)
     else if (kind === 'record') chime(next, t)
     else if (kind === 'highlight') bumper(next, t)
+    else if (kind === 'drag') dragMarch(next, t)
+    else if (kind === 'swipe') swipeSwoosh(next, t)
     else shiftCue(next, t)
   }
 
