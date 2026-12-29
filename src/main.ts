@@ -26,7 +26,7 @@ import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,forma
 
 const $ = <T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!
 const game=$('#game'), dialog=$<HTMLDialogElement>('dialog'), swing=$<HTMLButtonElement>('#swing')
-const sound=$('#sound'),audio=createAudio()
+const sound=$('#sound'),audio=createAudio(raidTrack)
 const verdict=$('#verdict'), live=$('#live'), meterEl=$('#meter'), powerBar=$('#power i'), lastMark=$('#last')
 const boxEl=$('#box'), streakEl=$('#streak'), replayTag=$('#replay-tag'), replayBtn=$<HTMLButtonElement>('#replay')
 const diveCue=$('#dive-cue'), diveZone=$('#dive-zone'), telemetryEl=$('#telemetry')
@@ -123,7 +123,7 @@ async function start(){
     }
     review.reset()
   }
-  const crt=createBowlingScreen(game,()=>audio.broadcast(raidTrack))
+  const crt=createBowlingScreen(game,()=>audio.fanfare('raid'))
   let pendingClip:BowlingClip|undefined, splitLabel='', clipAge=0
   function dismissClip(){
     endReview()

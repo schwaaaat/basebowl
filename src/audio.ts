@@ -27,7 +27,7 @@ type Bus = {
   rollSrc: AudioBufferSourceNode
 }
 
-export function createAudio() {
+export function createAudio(raidTrack?: string) {
   let bus: Bus | null = null
   let muted = false
   let level = 1
@@ -1221,9 +1221,7 @@ export function createAudio() {
 
   // The offline build inlines the clip. Decode on demand and seek past
   // decode time so the TV and the consonant in "strike" stay together.
-  function broadcast(dataUrl: string) {
-    const next = ready()
-    if (!next) return
+  function broadcast(next: Bus, dataUrl: string) {
     const {ctx, sfx} = next
     const start = ctx.currentTime
     let stopped = false
@@ -1301,10 +1299,11 @@ export function createAudio() {
     raceSwell = false
   }
 
-  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail' | 'smashPing') {
+  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail' | 'smashPing' | 'raid') {
     const next = ready()
     if (!next || silenced) return
     const t = next.ctx.currentTime
+    if (kind === 'raid') return raidTrack ? broadcast(next, raidTrack) : undefined
     if (kind === 'turkey') charge(next, t)
     else if (kind === 'record') chime(next, t)
     else if (kind === 'highlight') bumper(next, t)
@@ -1315,5 +1314,5 @@ export function createAudio() {
     else shiftCue(next, t)
   }
 
-  return {unlock, mute, pause, event, sync, fanfare, broadcast, dispose}
+  return {unlock, mute, pause, event, sync, fanfare, dispose}
 }
