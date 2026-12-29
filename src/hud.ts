@@ -1,4 +1,4 @@
-import {CONTACT,HZ,type Base,type Frame,type Play} from './contracts'
+import {CONTACT,HZ,type Base,type Frame,type PitchZone,type Play,type Shift} from './contracts'
 import {DIVE_GAIN,SIDE} from './engine'
 import type {CareerStats} from './stats'
 
@@ -77,6 +77,16 @@ export function formatSwingTelemetry(params:SwingTelemetry):{primary:string,deta
   return {primary:join(base,call),detail:join(slide,...contact,left||undefined)}
 }
 
+const SHIFTS:Record<Shift,string>={
+  left:'Fielder shaded left · 1st & 2nd open',
+  center:'Deep center · All lanes live',
+  right:'Fielder shaded right · 2nd & 3rd open',
+}
+/** Plain text, one line. First is on the right. No shift reads as center, and a pitch down the middle adds nothing. */
+export function formatShiftRead(shift?:Shift,pitchZone?:PitchZone):string{
+  return join(SHIFTS[shift??'center'],pitchZone==='inside'&&'Pitch inside',pitchZone==='outside'&&'Pitch outside')
+}
+
 /** Log an entry when the at-bat ends: a lone strike has no chip of its own, so every strike reads K. */
 export function formatPlayChip(entry:{batter:number,result:Play['result'],base?:Base,runs:number,down:number}):
   {label:string,tone:'win'|'out'|'death'|'neutral'}{
@@ -103,10 +113,13 @@ export function formatCareerLedger(career:CareerStats,today:{date:string,seed:nu
     stat('Runs',r.runs),stat('Hits',r.hits),stat('Clears',r.clears),
     r.homers>0&&stat('Homers',r.homers),r.deaths>0&&stat('Dead',r.deaths),r.daily&&'Daily',
   )}</li>`).join('')
+  const spray=(label:string,[first,second,third]:CareerStats['baseHits'])=>
+    stats(stat('1B '+label,first),stat('2B '+label,second),stat('3B '+label,third))
   return `<section class="ledger"><h3>Official Almanac</h3>`
     +stats(stat('Lifetime runs',career.totalRuns),stat('Innings',career.innings),stat('Best inning',career.bestRuns),
       stat('Hits',career.totalHits),stat('Clears',career.totalClears),stat('Homers',career.totalHomers),
       stat('Turkeys',career.totalTurkeys),stat('Saved by dive',career.totalDivesSaved),stat('Best streak',career.bestStreak))
+    +`<h4>Spray chart</h4>`+spray('hits',career.baseHits)+spray('clears',career.baseClears)
     +`<div class="memorial">Lifetime memorial toll: <b>${escapeHtml(career.totalDeaths)}</b></div>`
     +`<h4>Daily challenge ${escapeHtml(today.date)}</h4>`
     +(played?stats(stat('Best',played.bestRuns),stat('Attempts',played.attempts)):'<p>No attempt on file.</p>')

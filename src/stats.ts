@@ -1,25 +1,31 @@
-import type {Inning} from './contracts'
+import type {Base,Inning,Result} from './contracts'
 
 /** One completed inning. Newest first in `CareerStats.recent`. */
 export type RecentInning = {runs:number,hits:number,clears:number,homers:number,deaths:number,daily?:boolean}
 export type DailyRecord = {date:string,seed:number,bestRuns:number,attempts:number}
+/** First, second, third. */
+export type PerBase = [number,number,number]
 export type CareerStats = {
   innings:number, bestRuns:number, totalRuns:number, totalHits:number, totalClears:number, totalHomers:number,
   totalTurkeys:number, totalDivesSaved:number,
   /** The lifetime memorial toll. */
   totalDeaths:number,
   bestStreak:number,
+  /** The spray chart. Hits include clears. Homers have no base, and innings from before the chart are not in it,
+   * so these can sum to less than `totalHits`. */
+  baseHits:PerBase, baseClears:PerBase,
   recent:RecentInning[],
   daily:DailyRecord|null
 }
-/** A `BoxScore` fits as is. Turkeys and saving dives are counted by the caller. */
-export type InningSummary = {hits:number,clears:number,homers:number,turkeys?:number,divesSaved?:number,bestStreak:number}
+/** A `BoxScore` fits as is. Turkeys and saving dives are counted by the caller. The spray chart is read from `history`. */
+export type InningSummary = {hits:number,clears:number,homers:number,turkeys?:number,divesSaved?:number,bestStreak:number,
+  history?:readonly {result:Result,base?:Base}[]}
 
 const KEY='dbl.career', LEGACY='dbl.best', RECENT=5
 
 export function freshCareer():CareerStats{
   return {innings:0,bestRuns:0,totalRuns:0,totalHits:0,totalClears:0,totalHomers:0,totalTurkeys:0,totalDivesSaved:0,
-    totalDeaths:0,bestStreak:0,recent:[],daily:null}
+    totalDeaths:0,bestStreak:0,baseHits:[0,0,0],baseClears:[0,0,0],recent:[],daily:null}
 }
 
 /** Hashed, because pitches run seed, seed+1, seed+2: raw dates would share pitches with the next day.
@@ -42,6 +48,11 @@ export function dailySeed(now=new Date()):{date:string,seed:number}{
 const count=(v:unknown)=>typeof v==='number'&&Number.isFinite(v)&&v>0?Math.min(Number.MAX_SAFE_INTEGER,Math.floor(v)):0
 const record=(v:unknown):Record<string,unknown>|null=>
   typeof v==='object'&&v!==null&&!Array.isArray(v)?v as Record<string,unknown>:null
+
+function readBases(v:unknown):PerBase{
+  const at=(i:number)=>Array.isArray(v)?count(v[i]):0
+  return [at(0),at(1),at(2)]
+}
 
 function readRecent(v:unknown):RecentInning[]{
   if(!Array.isArray(v)) return []
@@ -75,6 +86,7 @@ export function loadCareer(storage?:Pick<Storage,'getItem'>|null):CareerStats{
     totalRuns:count(s.totalRuns),totalHits:count(s.totalHits),totalClears:count(s.totalClears),
     totalHomers:count(s.totalHomers),totalTurkeys:count(s.totalTurkeys),totalDivesSaved:count(s.totalDivesSaved),
     totalDeaths:count(s.totalDeaths),bestStreak:count(s.bestStreak),
+    baseHits:readBases(s.baseHits),baseClears:readBases(s.baseClears),
     recent:readRecent(s.recent),daily:readDaily(s.daily),
   }
 }
@@ -116,6 +128,12 @@ export function recordInning(career:CareerStats,inning:Inning,summary:InningSumm
     isNewDailyBest=runs>prior.bestRuns
     daily={...prior,bestRuns:Math.max(prior.bestRuns,runs),attempts:prior.attempts+1}
   }
+  const baseHits:PerBase=[...career.baseHits], baseClears:PerBase=[...career.baseClears]
+  for(const {result,base} of summary.history??[]){
+    if(!base||(result!=='safe'&&result!=='clear')) continue
+    baseHits[base-1]++
+    if(result==='clear') baseClears[base-1]++
+  }
   const isNewBest=runs>career.bestRuns
   const next:CareerStats={
     innings:career.innings+1,
@@ -128,6 +146,7 @@ export function recordInning(career:CareerStats,inning:Inning,summary:InningSumm
     totalDivesSaved:career.totalDivesSaved+(summary.divesSaved??0),
     totalDeaths:career.totalDeaths+deaths,
     bestStreak:Math.max(career.bestStreak,summary.bestStreak),
+    baseHits,baseClears,
     recent:[{runs,hits,clears,homers,deaths,...(opts.dailyDate&&{daily:true})},...career.recent.map(r=>({...r}))].slice(0,RECENT),
     daily,
   }
