@@ -1,6 +1,6 @@
 import css from './style.css?inline'
 document.head.appendChild(document.createElement('style')).textContent=css
-import { CONTACT,HZ,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
+import { CONTACT,HZ,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
 import { decideAiSwing } from './aiBatter'
 import { COURSE, freshDuel, freshRush, multiplier, rounds, scoreShot, scoreTurn, targetName, winner } from './rush'
 import { CAMPAIGN } from './campaign'
@@ -18,6 +18,7 @@ import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
 import { createAudio } from './audio'
 import { createBowlingScreen, sideBySide, type BowlingClip } from './bowlingScreen'
+import { BUILD_VERSION } from './version'
 import { battingCall,closeFinishCall,diveCall,dragCall,highlightCall,inningSummary,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
 import { dailySeed,loadCareer,recordInning,saveCareer } from './stats'
 import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,formatWeightBadge } from './hud'
@@ -183,6 +184,11 @@ async function start(){
   let previous=performance.now(),remaining=0,freeze=0,returnTick=0
   let contactTick=0,contactQuality:number|undefined,exitSpeed:number|undefined
   let leaveAtThrow:number[]=[],coastRemaining=0,boardFlash=''
+  let fielderKnocked=false,corpseHitBase:Base|undefined
+  let smoothFlightRate=1
+  const deadBases=():Base[]=>([1,2,3] as Base[]).filter(b=>{const id=state.bases[b-1];return id!==null && state.deaths.includes(id)})
+  const buildMeta=document.querySelector<HTMLElement>('#build-meta')
+  if(buildMeta)buildMeta.textContent=BUILD_VERSION
   let lastBoardTitle='',lastBoardDetail='',lastTelemetry='',lastMilestones:string[]=[]
   let needsRedraw=false,nextShift:Shift='center'
   const leave=$('#leave')
@@ -456,7 +462,7 @@ async function start(){
       :['clear','homer','death','foul','out'].includes(play.result)?play.result as BowlingClip:undefined
     const runs=state.runs-beforeState.runs
     const title=state.outs>beforeState.outs && beforeState.strikes===2 && ['whiff','taken','foul'].includes(play.result)
-      ? 'Strikeout' : headlines[play.result]
+      ? 'Strikeout' : play.result==='homer' && sim.frame.cleanExit ? 'Out of the park!' : headlines[play.result]
     change('result')
     game.dataset.tone=state.outs>beforeState.outs?(pitching?'win':'out'):['safe','clear','homer'].includes(play.result)?(pitching?'out':'win'):'neutral'
     $('#headline').textContent=state.over?'Inning over • '+state.runs+(state.runs===1?' run':' runs'):title+(runs?' +'+runs:'')
@@ -485,7 +491,9 @@ async function start(){
       weight:currentWeight(),
     })
     const diveTag=sim.frame.dive?(sim.frame.dive.quality==='early'?'Early dive':play.result==='safe'?'Clutch dive':'Dive'):''
-    $('#coaching').textContent=[tel.primary,f.dashTick&&'Sprint',diveTag].filter(Boolean).join(' · ')
+    const chaosTag=fielderKnocked?'Fielder KO':corpseHitBase?'Corpse bounce':''
+    const cleanTip=play.result==='homer' && sim.frame.cleanExit?'Clean exit · Dial to 78–92% for Bleacher Pachinko bonus':''
+    $('#coaching').textContent=[cleanTip||tel.primary,f.dashTick&&'Sprint',diveTag,chaosTag].filter(Boolean).join(' · ')
     if(challenge && progress!=='continue'){
       $('#headline').textContent=progress==='won'?'Challenge complete!':'Try again'
       const next=nextChallenge(challenge.id,completed)
@@ -751,12 +759,17 @@ async function start(){
     input=bowl?decideAiSwing(bowl,seed,state):{seed,holdTick:deliverOnly?Infinity:0,releaseTick:null,weight:currentWeight()}
     input.shift=shift()
     input.deadFans=[...fallenFans()]
+    if(seed>1000 && !challenge && !arcade()){
+      const db=deadBases()
+      if(db.length)input.deadBases=db
+    }
     view.setDeadFans(fallenFans())
     game.dataset.batStep=deliverOnly?'arrows':'aim'
     change('pitch',deliverOnly?'Step 1 · Hold at arrows':'Release to swing!',deliverOnly?'Press & hold as the ball crosses the 7 arrows':'Release on 3B · ◆ HR · 2B · ◆ HR · 1B')
     previous=performance.now();remaining=0;freeze=0;returnTick=0
     contactTick=0;contactQuality=undefined;exitSpeed=undefined
     leaveAtThrow=[];coastRemaining=0;boardFlash=''
+    fielderKnocked=false;corpseHitBase=undefined;smoothFlightRate=1
     view.update(sim.frame)
     if(!pitching)meter(sim.frame)
     syncJumbotron()
@@ -1042,14 +1055,29 @@ async function start(){
       }
       if(e.kind==='contact'){
         change('flight','','');contactTick=e.tick;contactQuality=e.quality
+        smoothFlightRate=replaying?.45:.7
         const {clean,hold,force}=strike(e)
-        freeze=reduced.matches?.035:hold
-        if(!replaying && !reduced.matches)motor.pulse(force,.28+clean*.65,55+force*102,true)
-        if(clean>=.85){
+        freeze=reduced.matches?.035:e.cleanExit?Math.min(.115,hold*1.25):hold
+        if(!replaying && !reduced.matches)motor.pulse(Math.min(1,force*(e.cleanExit?1.2:1)),.28+clean*.65,55+force*102,true)
+        if(e.cleanExit){
+          punch('Out of the park!')
+          light((releaseRead()??CONTACT)-CONTACT)
+        }else if(clean>=.85){
           punch('Squared up!')
           light((releaseRead()??CONTACT)-CONTACT)
         }
         if(f.ballVel)exitSpeed=Math.hypot(f.ballVel.x,f.ballVel.y,f.ballVel.z)
+      }
+      if(e.kind==='fielderHit'){
+        fielderKnocked=true
+        if(!replaying && !reduced.matches)motor.pulse(.88,.6,135,true)
+        punch('Fielder down!')
+        syncJumbotron('FIELDER DOWN!','NO SPARE ATTEMPT')
+      }
+      if(e.kind==='corpseHit'){
+        corpseHitBase=e.base
+        if(!replaying && !reduced.matches)motor.pulse(.44,.32,70)
+        punch('Corpse ricochet!')
       }
       if(e.kind==='return'){
         returnTick=e.tick
@@ -1135,7 +1163,9 @@ async function start(){
       return left<19?.43:.69
     }
     if(replaying)return returnTick?.72:.95
-    if(!pitching && dashWindow(sim.frame))return 1
+    // Keep the clock steady during both the sprint window and the sprint burst
+    // so tapping Sprint visibly accelerates the runner without speeding up the fielder.
+    if(!pitching && (dashWindow(sim.frame) || (sim.frame.dashTick!==undefined && t-sim.frame.dashTick<=150)))return 1
     // Don't fast-forward through the only actionable part of a long race.
     if(!pitching && sim.frame.arrivalTick && !sim.frame.dive && sim.frame.arrivalTick-t<=90)return .86
     if(returnTick)return t-returnTick>165?4:1.1
@@ -1194,7 +1224,9 @@ async function start(){
         remaining+=dt
         while(!sim.frame.play){
           const t=sim.frame.tick
-          const speed=playbackRate(t)
+          const targetRate=playbackRate(t)
+          // Keep pitch timing tick-exact; glide flight playback-rate transitions smoothly.
+          const speed=mode==='flight'?(smoothFlightRate+=(targetRate-smoothFlightRate)*Math.min(1,.18),smoothFlightRate):targetRate
           const cost=1/(HZ*speed)+freeze
           if(remaining<cost)break
           remaining-=cost

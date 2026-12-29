@@ -1,6 +1,7 @@
 import './title.css'
 import {createScene,type Scene} from './gpu'
 import {soundtrack} from './sound'
+import {BUILD_VERSION} from '../version'
 
 const clamp=(x:number)=>Math.max(0,Math.min(x,1))
 function ease(t:number){const x=clamp(t);return x*x*(3-2*x)}
@@ -39,7 +40,7 @@ export function mount(root:HTMLElement){
     <button id="back">Back</button>
    </section>
  </div>
- <small hidden>Hit by pitch is fatal.</small><button hidden id="skip">Skip intro ›</button>
+ <small hidden>Hit by pitch is fatal.</small><span hidden id="build-ver">${BUILD_VERSION}</span><button hidden id="skip">Skip intro ›</button>
  <div id="load" role="progressbar" aria-label="Loading Basebowl"><div id="rack">${pins}</div><span>LOADING</span></div>`
  const get=<T extends HTMLElement=HTMLElement>(s:string)=>root.querySelector<T>(s)!
  const canvas=get<HTMLCanvasElement>('canvas'), still=get<HTMLImageElement>('#still')
@@ -78,7 +79,7 @@ export function mount(root:HTMLElement){
    board.inert=false;brand.hidden=false
    panel.hidden=true
    get('#watch').hidden=!scene||reduced.matches
-   board.hidden=choices.hidden=get('small').hidden=false
+   board.hidden=choices.hidden=get('small').hidden=get('#build-ver').hidden=false
    brand.style.opacity='1';brand.style.transform=''
    canvas.style.opacity=shade.style.opacity='1'
    burst.hidden=true
@@ -86,7 +87,7 @@ export function mount(root:HTMLElement){
  }
  function intro(){
    state='intro';last=t=time=0
-   board.hidden=panel.hidden=load.hidden=get('small').hidden=true
+   board.hidden=panel.hidden=load.hidden=get('small').hidden=get('#build-ver').hidden=true
    shade.style.opacity=canvas.style.opacity='0'
    choices.style.opacity='0'
    choices.hidden=brand.hidden=skip.hidden=false
@@ -110,7 +111,7 @@ export function mount(root:HTMLElement){
    if(state!=='menu')return
    document.body.dataset.playMode=mode
    state='play';t=0
-   board.hidden=get('small').hidden=true
+   board.hidden=get('small').hidden=get('#build-ver').hidden=true
    shade.style.opacity='0'
  }
  function close(){

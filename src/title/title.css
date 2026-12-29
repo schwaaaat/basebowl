@@ -28,6 +28,7 @@ body{margin:0;background:#020906}
 #title-panel input{accent-color:var(--red);width:48%}
 #title select{font-size:1.1em;background:#17302b;padding:.25em}
 #title small{position:absolute;bottom:4%;left:8%;letter-spacing:.15em;text-transform:uppercase;font:700 clamp(11px,1vw,19px) 'Barlow Condensed';opacity:.76}
+#title #build-ver{position:absolute;bottom:3.6%;right:4%;letter-spacing:.08em;text-transform:uppercase;font:700 12px/1 'Barlow Condensed',sans-serif;color:#fff2cf99;pointer-events:none}
 #title #skip{position:absolute;right:5%;bottom:5%;font:700 16px 'Barlow Condensed';letter-spacing:.14em}
 #load{position:absolute;inset:0;background:radial-gradient(ellipse,#102c26,#020906);display:grid;place-content:center;text-align:center;gap:24px;letter-spacing:.18em;font:700 16px 'Barlow Condensed'}
 #rack{display:grid;grid-template-columns:repeat(8,24px);gap:2px}

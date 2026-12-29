@@ -48,7 +48,7 @@ export function createView(host:HTMLElement){
   let lane:Base=2,loft=false
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   const offset=new T.Vector3()
-  let force=0, direction=0, reviewAngle=false
+  let force=0, direction=0, reviewAngle=false, jolt=0, sprintFov=0
   const recoil=new T.Vector3()
   return {
     setPlayMode(mode:'bat'|'pitch'){
@@ -71,7 +71,7 @@ export function createView(host:HTMLElement){
     },
     update(f:Frame){
       follow.update(f)
-      if(f.tick===0){force=0;lastTick=-1;aftermath=fovKick=push=0;loft=false}
+      if(f.tick===0){force=0;jolt=0;sprintFov=0;lastTick=-1;aftermath=fovKick=push=0;loft=false}
       const contact=f.events.find(e=>e.kind==='contact')
       if(contact){
         const v=f.ballVel
@@ -79,9 +79,15 @@ export function createView(host:HTMLElement){
         // Lock the initial line of sight. Nearest rack changes halfway to second.
         lane=!v||Math.abs(v.x)<Math.abs(v.z)*.42?2:v.x>0?1:3
         if(!reduced){
-          force=strike(contact).force
+          force=strike(contact).force*(contact.cleanExit?1.25:1)
           direction=(v?.x??0)/Math.max(1,Math.hypot(v?.x??0,v?.z??0))
-          fovKick=-force*3.6
+          fovKick=contact.cleanExit?-5.4:-force*3.8
+        }
+      }
+      if(!reduced){
+        for(const e of f.events){
+          if(e.kind==='fielderHit'){jolt=1;fovKick=-3.6}
+          else if(e.kind==='corpseHit'){jolt=Math.max(jolt,.6);fovKick=Math.min(fovKick,-1.8)}
         }
       }
       park.update(f)
@@ -124,18 +130,27 @@ export function createView(host:HTMLElement){
         if(lane===1)yaw=narrow?-.26:.34
         if(lane===3)yaw=thirdSide?T.MathUtils.lerp(.45,-.27,approach):-.16
         if(!f.base && (loft || f.play?.result==='homer')){
-          // Lead by roughly one smoothing interval. Follow the arc before the fence ruling.
-          const v=f.ballVel,lead=f.play?.055:.15
-          target.set(b.x+(v?.x??0)*lead,Math.max(1,b.y+(v?.y??0)*lead),b.z+(v?.z??0)*lead)
-          const rise=T.MathUtils.smoothstep(b.y,1,9)
-          const stands=f.play?.result==='homer'?T.MathUtils.smoothstep(aftermath,0,.55):0
-          // Stay tight on each bounce, then reveal the trail across the rows.
-          const lastHit=f.fanHits?.at(-1)
-          const reveal=lastHit && !reduced && v && Math.hypot(v.x,v.y,v.z)<.85
-            ? T.MathUtils.smoothstep((f.coastTick??f.tick)-lastHit.tick,65,225) : 0
-          offset.set(-target.x/38,.78-.42*rise+stands,1).normalize()
-            .multiplyScalar(14+rise*2-(narrow?7.6:9)*stands+reveal*(narrow?3:2.4))
-          position.copy(target).add(offset)
+          if(f.cleanExit){
+            // Clean out-of-the-park moonshot: low dramatic hero angle looking up over
+            // the centerfield scoreboard & floodlights as the blazing ball leaves the stadium.
+            const v=f.ballVel,lead=.08
+            target.set(b.x+(v?.x??0)*lead,Math.max(4,b.y+(v?.y??0)*lead),b.z+(v?.z??0)*lead)
+            const soar=T.MathUtils.smoothstep(Math.hypot(b.x,b.z),12,56)
+            position.set(T.MathUtils.lerp(-2.4,b.x*.16,soar),T.MathUtils.lerp(4.2,6.6,soar),T.MathUtils.lerp(6.8,-4.5,soar))
+          } else {
+            // Lead by roughly one smoothing interval. Follow the arc before the fence ruling.
+            const v=f.ballVel,lead=f.play?.055:.15
+            target.set(b.x+(v?.x??0)*lead,Math.max(1,b.y+(v?.y??0)*lead),b.z+(v?.z??0)*lead)
+            const rise=T.MathUtils.smoothstep(b.y,1,9)
+            const stands=f.play?.result==='homer'?T.MathUtils.smoothstep(aftermath,0,.55):0
+            // Stay tight on each bounce, then reveal the trail across the rows.
+            const lastHit=f.fanHits?.at(-1)
+            const reveal=lastHit && !reduced && v && Math.hypot(v.x,v.y,v.z)<.85
+              ? T.MathUtils.smoothstep((f.coastTick??f.tick)-lastHit.tick,65,225) : 0
+            offset.set(-target.x/38,.78-.42*rise+stands,1).normalize()
+              .multiplyScalar(14+rise*2-(narrow?7.6:9)*stands+reveal*(narrow?3:2.4))
+            position.copy(target).add(offset)
+          }
         } else if(f.base){
           const tight=review || (!reduced && !narrow && closeRace(f))
           if(review)yaw=lane===1?-.66:lane===3?.44:.59
@@ -165,7 +180,7 @@ export function createView(host:HTMLElement){
       // orbit through the action. Otherwise keep the optical axis continuous.
       const cut=reviewAngle!==review || pitching && travel && lastTick<=follow.contactTick
       reviewAngle=review
-      const speed=f.base?10:loft?11:13
+      const speed=f.cleanExit?6.5:f.base?8.5:loft?9.5:11.5
       const k=lastTick<0 || cut || behind || (!travel && !f.play) ? 1 : 1-Math.exp(-Math.min(dt,.08)*speed)
       // Bounded, one-way kick opposite the hit. Remove the previous offset
       // before following so camera motion never accumulates across frames.
@@ -175,12 +190,18 @@ export function createView(host:HTMLElement){
       camera.position.lerp(position,k)
       if(force && !review && !f.play){
         const t=(f.tick-follow.contactTick)/120
-        if(t>=0 && t<.21){
-          const impulse=force*Math.exp(-t*16)
+        if(t>=0 && t<.24){
+          const impulse=force*Math.exp(-t*15)
           recoil.set(-direction*.48,.19,.38).multiplyScalar(impulse)
           camera.position.add(recoil)
         }else force=0
       }
+      if(jolt>.01 && !review){
+        jolt*=Math.exp(-Math.min(dt,.08)*16)
+        recoil.x+=Math.sin(f.tick*1.9)*.22*jolt
+        recoil.y+=.14*jolt
+        camera.position.add(recoil)
+      }else jolt=0
       camera.lookAt(focus)
       // On short phones the two fixed score rows and live card can occupy
       // nearly half the viewport. A homer stays between the TV and verdict.
@@ -200,8 +221,11 @@ export function createView(host:HTMLElement){
       const lean=!reduced && f.powerLocked!==undefined && !travel && !f.play && !pitching ? 1 : 0
       push+=(lean-push)*(1-Math.exp(-Math.min(dt,.08)*(lean?7:13)))
       if(Math.abs(push-lean)<.004)push=lean
+      const sprinting=!reduced && !review && f.dashTick!==undefined && !f.play && !f.dive && f.tick-f.dashTick<84 ? 1 : 0
+      sprintFov+=(sprinting-sprintFov)*(1-Math.exp(-Math.min(dt,.08)*(sprinting?12:5)))
+      if(Math.abs(sprintFov-sprinting)<.004)sprintFov=sprinting
       fovKick=Math.abs(fovKick)>.02?fovKick*Math.exp(-Math.min(dt,.08)*11):0
-      const fov=baseFov+fovKick-push*2.6
+      const fov=baseFov+fovKick-push*2.6+sprintFov*3.8
       if(camera.fov!==fov){
         camera.fov=fov
         camera.updateProjectionMatrix()

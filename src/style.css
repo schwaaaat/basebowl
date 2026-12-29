@@ -403,5 +403,6 @@ dialog button:focus{outline:3px solid var(--sun);outline-offset:2px}
  text-transform:uppercase;letter-spacing:.055em;pointer-events:none
 }
 #game:has(#finish-review:not([hidden])) :is(#status,#impact,#verdict,#mission,#course){visibility:hidden}
+#build-meta{margin-top:10px;text-align:right;font:700 12px/1 'Barlow Condensed',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#93adc488}
 @media(max-width:850px){#finish-review{top:calc(112px + max(10px,env(safe-area-inset-top)));font-size:18px}}
 @media(max-height:550px){#finish-review{top:57px;font-size:16px;padding:5px 12px}}
