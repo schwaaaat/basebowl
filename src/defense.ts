@@ -1,4 +1,4 @@
-import {BALL_RADIUS,HZ,center,rack,type Decide,type Pickup,type Pin,type Throw,type Vec} from './contracts'
+import {BALL_RADIUS,HZ,center,rack,type Base,type Decide,type Inning,type Pickup,type Pin,type Play,type Shift,type Throw,type Vec} from './contracts'
 
 export const THROW_SPEED=24
 /** Ticks from pickup to release, calm to hurried. The calmest one that still beats the runner is used. */
@@ -240,6 +240,24 @@ export function plan(p:Pickup):Plan{
 export const decide:Decide=p=>{
   const {releaseTick,velocity}=plan(p)
   return {releaseTick,velocity}
+}
+
+/** Where the fielder stands for the next pitch. The player can see it, so it is a bluff they are meant to call.
+ * `'right'` guards first, `'left'` guards third, `'center'` guards second.
+ *
+ * Shade toward the base last hit to, safe or out. Two exceptions, both from reports/balance-pass5.md:
+ * a batter going back and forth between first and third gets the middle, because chasing them is always one hit late,
+ * and with nothing at a side to chase, two outs and a runner on third means guarding the quick single.
+ * Pitches that never reached a rack say nothing. */
+export function chooseShift(history:readonly {result:Play['result'],base?:Base}[],inning:Inning):Shift{
+  let last:Base|undefined, before:Base|undefined
+  for(let i=history.length-1;i>=0&&!before;i--){
+    const {base}=history[i]
+    if(base) last?before=base:last=base
+  }
+  if(!last||last===2) return inning.outs===2&&inning.bases[2]!==null?'right':'center'
+  if(before&&before!==2&&before!==last) return 'center'
+  return last===1?'right':'left'
 }
 
 // Run the planner a few times while the page loads. The first calls are several times slower, and that would land on a pickup.
