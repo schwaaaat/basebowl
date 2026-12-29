@@ -4,9 +4,19 @@ All simulated, on a scratch copy of the `09deb49` engine with `SHIFT_POS` added.
 
 ## Justin's question
 
-**Second really was the bad play, and mostly not because of the fielder.** Its rack is 24 m away against 17 m for the others, so the same slip in timing carries the ball further off line. At timing error 4, **39% of swings at second miss the rack completely, and a miss is an out**. Edge balls to first and third often go foul instead, which costs one strike.
+**Short answer: the shift makes first and third take turns being the right swing. A wider lane makes second a fair choice when it is open. Second is still never essential for a player with loose timing, and nothing I tested changes that.**
 
-Two changes make all three bases useful:
+Second really was the bad play, and mostly not because of the fielder. Its rack is 24 m away against 17 m for the others, so the same slip in timing carries the ball further off line. A complete miss is an out, and at timing error 4 second has the most of them (500 swings each, fielder in the centre, today's lane):
+
+| Aim | Misses everything (out) | Thrown out | Foul (one strike) | Reaches |
+|---|---|---|---|---|
+| First | 20% | 15% | 14% | 50% |
+| **Second** | **37%** | 24% | 0% | 39% |
+| Third | 7% | 29% | 9% | 55% |
+
+Once the fielder has the ball, third is thrown out most often, not second.
+
+Two changes help:
 
 1. **The shift**, using `chooseShift` (done, `src/defense.ts`). The guarded base gets hard and the others open up.
 2. **A wider lane to second** (one engine number, not mine to edit). In `launch()` in `src/engine/index.ts`, scale the timing term by .7 for the middle lane. That is the ratio of the two distances.
@@ -15,22 +25,22 @@ Two changes make all three bases useful:
 + (batAngle(frame.tick)-lane*Math.PI/4)*(.55+.05*Math.abs(error))*(lane===0?.7:1) + deflection
 ```
 
-At timing error 4 the complete misses drop from 39% to 20%. Homers were unchanged in 80 swings at each tick from 5 to 11 either side of centre (tested together with a slightly faster middle launch).
+At timing error 4 the complete misses at second drop to 20%. Homers were unchanged in 80 swings at each tick from 5 to 11 either side of centre (tested together with a slightly faster middle launch).
 
 ## Reach by shift
 
-Full swings, 600 a cell at timing error 2 and 500 at error 4. "Lane" is the change above.
+Full swings, 500 to 600 a cell. The lane column has 1,400 to 1,500. "Lane" is the change above.
 
 | Fielder | First | Second today | Second with lane | Third |
 |---|---|---|---|---|
 | **Timing error 2** | | | | |
 | Left, guards third | 90% | 62% | 64% | **32%** |
-| Centre at -21.5, guards second | 71% | 54% | **55%** | 53% |
-| Right, guards first | **40%** | 64% | 66% | 58% |
+| Centre at -21.5, guards second | 71% | 54% | **53%** | 53% |
+| Right, guards first | **40%** | 64% | 65% | 58% |
 | **Timing error 4** | | | | |
-| Left | 64% | 44% | 59% | **45%** |
-| Centre at -21.5 | 50% | 39% | **49%** | 55% |
-| Right | **32%** | 44% | 57% | 59% |
+| Left | 64% | 44% | 54% | **45%** |
+| Centre at -21.5 | 50% | 39% | **46%** | 55% |
+| Right | **32%** | 44% | 54% | 59% |
 
 ## The manager
 
@@ -51,7 +61,7 @@ Full swings, 600 a cell at timing error 2 and 500 at error 4. "Lane" is the chan
 | Alternates first and third | As in the brief | 7.2 ± .8 | 6.5 ± .8 | 6.0 ± .7 |
 | Alternates first and third | `chooseShift` | 4.7 ± .6 | 4.6 ± .5 | 5.1 ± .6 |
 
-A solver for the batter's best reply agreed. Against the brief's rule, second was almost never the right swing (0 to 1%). The two-out row made second a slightly bigger part of the best reply (23% against 14% at timing error 2) at no cost in runs.
+A solver for the batter's best reply agreed. The two-out row made second a slightly bigger part of that reply (23% against 14% at timing error 2) at no cost in runs.
 
 ## Shift against spam
 
@@ -91,7 +101,25 @@ With the fielder always in the centre, only first scored 2.1 / 3.2 / 2.2, only s
 
 1. **Does the shift punish spamming any one base?** First and third, yes: 58 to 95% fewer runs than with a fixed fielder. **Second, no.** Its spammer always faces the centre fielder, with or without the shift, and scores the same 2.5. It is simply the weaker plan.
 2. **Does reading the shift beat spamming?** Yes. In the 90-inning runs the reader scored 1.6 to 2.1 times what the best spam did, and also beat the fixed mix at every error.
-3. **Is second strong now?** When it is open, yes. In those runs the reader reached on 57%, 69% and 67% of swings at second, against 55%, 50% and 57% at third. It is still not an essential base: alternating first and third while ignoring second scored 4.6 to 5.1, level with or a little above the reader.
+3. **Is second strong and exciting now?** Partly.
+   - It is not an automatic out: at -21.5 the runner survives 44% (error 2) to 55% (error 4) of partial hits.
+   - When the reader chose it, it worked more often than third: 57%, 69% and 67% against 55%, 50% and 57%.
+   - It is still optional. Alternating first and third and never using second scored 4.7, 4.6 and 5.1, a little above the reader's 4.0, 4.2 and 3.9 on the same seeds.
+
+### What second is worth
+
+The solver's best possible reply to `chooseShift`, with and without second allowed. It uses the reach table and leaves out strikes and deaths, so compare rows, not absolute runs.
+
+| Timing error | Middle launch boost | Best reply | Without second | How often it uses second | Only second |
+|---|---|---|---|---|---|
+| 2 | 12 (today) | 5.1 | 4.9 | 19% | 2.3 |
+| 2 | 16 | 5.3 | 4.9 | 23% | 3.3 |
+| 2 | 20 | 5.5 | 4.9 | 39% | 5.1 |
+| 4 | 12 (today) | 3.2 | 3.2 | 0% | 1.6 |
+| 4 | 16 | 3.2 | 3.2 | 0% | 2.5 |
+| 4 | 20 | 3.2 | 3.2 | 9% | 2.8 |
+
+All rows include the lane change. More speed does not help the loose player, and at 20 it makes only-second nearly the best plan for the precise one. **Keep the boost at 12.** To matter at error 4, second would need to reach about 64% when open and 54% when guarded, roughly 8 to 10 points more than now. I have not found a clean number that does that.
 
 ## Centre depth
 
@@ -133,9 +161,9 @@ The first plan after a page load still takes longer, as pass 4 reported.
 
 ## Still open
 
-- **The edge swing from pass 4.** A full swing 21 ticks early still scores 8.5 with exact timing and 3.3 at error 2, even against the shift. At error 4 it is a poor 1.6. Moving the foul line to 1.12 ends it (.2 to .3) but drops the reader from 3.9 to 2.5 at error 4. With the shift in, I would hold that change until people have played.
-- **A faster middle launch** (12 to 16) lifts second a little more, but only-second spam rises to 3.1 to 3.3 at errors 2 and 4 and the reader gains nothing clear. Not recommended.
-- Light and medium swings were not tested against the shift.
+- **The edge swing from pass 4.** A full swing 21 ticks early still scores 8.5 with exact timing and 3.3 at error 2, even against the shift. At error 4 it is a poor 1.6. Moving the foul line to 1.12, as I advised in pass 4, ends it (.2 to .3) but drops the reader from 3.9 to 2.5 at error 4. With the shift in, I would hold that change until people have played.
+- **No hidden sweet spot at second.** Only-second with the lane change, exact timing, holds 43 to 150 and every tick from 6 early to 6 late: the best cell was 3.1 runs an inning (16 innings a cell), below the reader.
+- Light and medium swings to first and third were not tested against the shift.
 
 ## Rerunning
 
