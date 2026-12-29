@@ -16,6 +16,8 @@ const LINES: Record<Result, string[]> = {
     'Strike recorded. The ball continued.',
     'An honest miss. Procedure notes the strike.',
     'The cut was late to the facts.',
+    'Air only. Adjust the release, not the alibi.',
+    'The barrel missed the window. Strike.',
   ],
   taken: [
     'Taken. Strike.',
@@ -30,6 +32,8 @@ const LINES: Record<Result, string[]> = {
     'Taken as thrown. Strike.',
     'The league records a called strike.',
     'Stillness at the plate. Strike.',
+    'Watched, not offered. The count still moves.',
+    'A called strike. The bat remained a spectator.',
   ],
   foul: [
     'Foul. Strike.',
@@ -44,6 +48,8 @@ const LINES: Record<Result, string[]> = {
     'Foul ground. The book is unmoved.',
     'The ball chose the gutter. Strike.',
     'Illegal geography. Strike.',
+    'Guttered. Aim the next one back into the lane.',
+    'The shot left fair ground. Strike, as written.',
   ],
   miss: [
     'Fair ball. No rack. Out.',
@@ -58,6 +64,8 @@ const LINES: Record<Result, string[]> = {
     'In play, out of work. Out.',
     'The defense was not required. Out.',
     'Fair ball, empty result. Out.',
+    'Fair, and unemployed. Find a rack next time.',
+    'No timber. The out is administrative.',
   ],
   death: [
     'Batter deceased. First awarded.',
@@ -72,6 +80,8 @@ const LINES: Record<Result, string[]> = {
     'Hit batter. The league proceeds calmly.',
     'Deceased on the pitch. Award stands.',
     'The cap is collected. Procedure holds.',
+    'Inside and fatal. Bail was available.',
+    'The pitch collected a batter. First is awarded.',
   ],
   homer: [
     'Over the fence. All score.',
@@ -86,6 +96,8 @@ const LINES: Record<Result, string[]> = {
     'The park could not hold it. All score.',
     'Home run. The league notes the distance.',
     'Departed the yard. Scorekeepers proceed.',
+    'Over the fence. The bleachers will file a report.',
+    'Gone. All runners score, including the quiet ones.',
   ],
   clear: [
     'All ten. Base secured.',
@@ -100,6 +112,8 @@ const LINES: Record<Result, string[]> = {
     'No spare remains. The runner stays.',
     'The rack has been retired. Hold.',
     'Cleared on the shot. Defense sits.',
+    'All ten on contact. No spare required.',
+    'The rack is retired. Hold the bag.',
   ],
   safe: [
     'Runner beat the last pin.',
@@ -114,6 +128,8 @@ const LINES: Record<Result, string[]> = {
     'The bag was taken before the pin.',
     'A late conversion. Runner is safe.',
     'Safe by arrival. The book agrees.',
+    'Runner first. The last pin filed a late report.',
+    'Occupied in time. The spare arrived unemployed.',
   ],
   out: [
     'Last pin first. Out.',
@@ -128,6 +144,8 @@ const LINES: Record<Result, string[]> = {
     'The runner was late to the bag.',
     'Pin down, then arrival. Out.',
     'The throw closed the account. Out.',
+    'Last pin first. The runner arrived second.',
+    'Defense finished the rack. Out, by a margin.',
   ],
 }
 
@@ -415,6 +433,8 @@ export function splitCall(pins: number[], seed: number): string {
       'Split of the back corners. The league has seen this.',
       'Seven and ten, unacquainted. Spare attempt follows.',
       'The 7–10 is noted. The throw must choose.',
+      'Seven-ten standing. One ball, two corners.',
+      'The back corners remain. Conversion is a choice.',
     ], seed)
   }
 
@@ -677,6 +697,7 @@ export function pitchZoneCall(zone: PitchZone, seed: number): string {
       'Inner half. Bail remains available.',
       'Tight inside. Procedure favors caution.',
       'The offering crowds the plate. Hazard noted.',
+      'Inside lane. Release early or bail. Both are legal.',
     ], seed)
   }
   if (zone === 'outside') {
@@ -695,8 +716,9 @@ export function pitchZoneCall(zone: PitchZone, seed: number): string {
     'The pitch takes the heart. Second is available.',
     'Center cut. The pocket remains open.',
     'Down the middle. Timing decides the bag.',
-    'Heart of the lane. The book is ordinary.',
-  ], seed)
+      'Heart of the lane. The book is ordinary.',
+      'Center cut. On-time lumber is the assignment.',
+    ], seed)
 }
 
 export function highlightCall(kind: 'homer' | 'clear' | 'dive' | 'split' | 'close' | 'death', seed: number): string {
@@ -861,6 +883,7 @@ export function weightCall(weight: BallWeight, seed: number): string {
       'An 8 lb offering. Contact tends to travel.',
       'Light ball, high flight. The fence is in play.',
       'The 8 lb flyer is noted. Paying customers should sit alert.',
+      'Eight pounds. Drive it, and the yard gets short.',
     ], seed)
   }
   if (weight === 16) {
@@ -873,6 +896,7 @@ export function weightCall(weight: BallWeight, seed: number): string {
       'A 16 lb offering. Contact tends to punish the rack.',
       'Heavy ball, short flight. The pins are the target.',
       'The 16 lb anvil is noted. Conversion odds improve.',
+      'Sixteen pounds. Square it up and finish the rack.',
     ], seed)
   }
   return pick([
@@ -1030,6 +1054,7 @@ export function battingCall(power: number | undefined, quality: number | undefin
       'Locked at the mark. The ball departed as scheduled.',
       'A full lock at the arrows. Procedure accepts the result.',
       'Crush confirmed. Lumber and maple agreed completely.',
+      'Full lock, full result. The arrows did their job.',
     ], seed)
   }
 
@@ -1043,6 +1068,7 @@ export function battingCall(power: number | undefined, quality: number | undefin
       'Full arrows. The miss is entered without ceremony.',
       'The lock was complete. The contact was not.',
       'Maximum crush. The foul or miss stands as called.',
+      'The lock was perfect. The window was not. Adjust release.',
     ], seed)
   }
 
@@ -1056,6 +1082,7 @@ export function battingCall(power: number | undefined, quality: number | undefin
       'Glancing wood. Procedure awards the same bag.',
       'Handle contact. Ugly, legal, and counted.',
       'The shot left the handle. The league counts it in full.',
+      'Handle hit, full value. Square the next one.',
     ], seed)
   }
 
@@ -1069,6 +1096,7 @@ export function battingCall(power: number | undefined, quality: number | undefin
       'A hurried offering of lumber. The arrows were available.',
       'Short of the lock. The out or foul is entered.',
       'Quick hands, incomplete power. The book is unmoved.',
+      'Short of the arrows. Hold longer for the lock.',
     ], seed)
   }
 
@@ -1082,6 +1110,7 @@ export function battingCall(power: number | undefined, quality: number | undefin
       'Barrel on maple. The result follows cleanly.',
       'Dead-center lumber. Procedure proceeds.',
       'Squared contact. The ball took the intended line.',
+      'Barrel found maple. Repeat that window.',
     ], seed)
   }
 
