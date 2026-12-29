@@ -9,7 +9,7 @@ export function createView(host:HTMLElement){
   host.append(canvas)
   const low = matchMedia('(pointer: coarse)').matches || navigator.hardwareConcurrency<=4
   const gl=canvas.getContext('webgl2',{antialias:true,alpha:false})
-  if(!gl) return {...overhead(canvas),setPlayMode(){},setDeadFans(){},setPitchPreview(){}}
+  if(!gl) return overhead(canvas)
   const renderer=new T.WebGLRenderer({canvas,context:gl,antialias:true})
   renderer.shadowMap.enabled=!low
   renderer.shadowMap.type=T.PCFShadowMap
@@ -25,7 +25,7 @@ export function createView(host:HTMLElement){
     if(!w||!h)return
     lastW=w;lastH=h
     camera.aspect=w/h
-    baseFov=camera.aspect<.85?62:camera.aspect>1.9?60:53
+    baseFov=camera.aspect<.85?62:53
     camera.fov=baseFov
     camera.updateProjectionMatrix()
     renderer.setPixelRatio(Math.min(scale,Math.sqrt(2300000/(w*h))))
@@ -82,7 +82,7 @@ export function createView(host:HTMLElement){
       target.set(bias,.4,narrow?-6.3:-3.9)
       position.set(bias,narrow?10.6:9,narrow?11.4:9.6)
       if(behind){
-        position.set(0,3.8,-19.2)
+        position.set(0,3.8,-21.2)
         target.set(0,.9,-1.5)
       }else if(f.play?.result==='death'){
         position.set(-3.2,3.4,5.2)
@@ -132,9 +132,13 @@ export function createView(host:HTMLElement){
       focus.lerp(target,k)
       camera.position.lerp(position,k)
       camera.lookAt(focus)
-      const lift=f.play && travel && !behind ? (narrow?.085:0)
-        :f.base && lastW<900 && lastH>550 ? -.1
-        :camera.aspect>1.9 && !travel && !f.play && !pitching ? .05 : 0
+      // On short phones the two fixed score rows and live card can occupy
+      // nearly half the viewport. A homer stays between the TV and verdict.
+      const topCard=lastW<900 && lastH>550
+      const lift=behind ? (lastH<550?.155:.09)
+        :f.play && travel ? (narrow && f.base ? .085 : 0)
+        :f.base && topCard ? -T.MathUtils.clamp(148/lastH-.075,.09,.19)
+        :camera.aspect>1.9 && !travel && !f.play && !pitching ? .067 : 0
       // View offsets store the full viewport dimensions, including on resize.
       if(framing!==lift || camera.view?.enabled && camera.view.fullWidth!==camera.aspect){
         framing=T.MathUtils.lerp(framing,lift,k)
