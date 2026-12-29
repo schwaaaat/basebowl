@@ -1,7 +1,7 @@
 import R from '@dimforge/rapier3d-compat'
-import { stepBleacherPachinko, type PachinkoState } from '../bleachers'
+import { stepBleacherPachinko, stepFlight, type PachinkoState } from '../bleachers'
 import {
-  BALL_RADIUS as radius, BASES, center, CONTACT, FENCE, HZ, PIN_HEIGHT, rack,
+  BALL_RADIUS as radius, BASES, center, CONTACT, deadBodyPose, FENCE, HZ, PIN_HEIGHT, rack,
   type Base, type Decisions, type Frame, type GameEvent, type Pin, type Play,
   type BallWeight, type PitchZone, type Shift, type Simulation, type Swing, type Throw, type Vec,
 } from '../contracts'
@@ -117,11 +117,12 @@ function launch(frame:Frame, variation:number, carryZone?:PitchZone){
 const BAND = 6
 // `drive` is speed along the floor. Kept nearly level, so a heavier ball hits its rack harder.
 const flight = {
-  8: {homer:.8,rise:1.09,drive:1.02},
-  12:{homer:.88,rise:1,drive:1},
-  16:{homer:.9,rise:.985,drive:1},
+  8: {homer:.72,oldHomer:.8,rise:1.09,drive:1.02},
+  12:{homer:.76,oldHomer:.88,rise:1,drive:1},
+  16:{homer:.78,oldHomer:.9,rise:.985,drive:1},
 }
-function liveLaunch(frame:Frame, variation:number, carryZone:PitchZone|undefined, batting:boolean){
+function liveLaunch(frame:Frame, variation:number, carryZone:PitchZone|undefined, batting:boolean,
+                    playerPitch:boolean, legacyLock:boolean){
   const offset = frame.tick-(frame.contactTick??CONTACT)
   const lane = Math.round(offset/SIDE)
   const error = offset-lane*SIDE
@@ -145,7 +146,15 @@ function liveLaunch(frame:Frame, variation:number, carryZone:PitchZone|undefined
   const angle = Math.atan2(target.x-frame.ball.x,frame.ball.z-target.z)+aim+scatter+(frame.spin??0)*.018
   const carry = carryZone==='outside' && lane===1 ? 1.05 : carryZone==='middle' && lane===0 ? 1.03 : 1
   const diamond = Math.abs(Math.abs(offset)-9)<=1
-  const homer = diamond && power>=flight[weight].homer
+  const threshold = playerPitch || legacyLock ? flight[weight].oldHomer : flight[weight].homer
+  const homer = diamond && power>=threshold
+  if(homer && !playerPitch){
+    frame.cleanExit = power>=.94
+    // Equal carry into the middle tiers. The clean shot keeps its weight-specific exit speed.
+    const speed = frame.cleanExit ? 40*profile.exit : 30
+    const y = frame.cleanExit ? flight[weight].rise*(27.5+variation) : 17.6+variation
+    return {x:Math.sin(angle)*speed,y,z:-Math.cos(angle)*speed}
+  }
   const drive = 12+(1-.35*(1-power))*(18+(gap||lane?0:12*Math.max(0,1-Math.abs(offset)/14)))
   const speed = homer ? 30*profile.exit
     : (drive+2.4*square)*(1-.025*Math.abs(error))*carry*flight[weight].drive
@@ -153,12 +162,13 @@ function liveLaunch(frame:Frame, variation:number, carryZone:PitchZone|undefined
   return {x:Math.sin(angle)*speed,y:homer?flight[weight].rise*(21.5+variation):lift,z:-Math.cos(angle)*speed}
 }
 
-type Options = Pick<Swing,'shift'|'pitchZone'|'weight'|'pitch'|'deadFans'>
+type Options = Pick<Swing,'shift'|'pitchZone'|'weight'|'pitch'|'deadFans'|'deadBases'>
 export function createSimulation(seed:number, decisions:Decisions, opts:Options={}):Simulation{
   const random = Math.imul(seed ^ 0x51ac,0x9e3779b1) >>> 0
   const variation = random/2**31-1
   let carryZone:PitchZone|undefined
   let batting = false
+  let playerPitch = false, legacyLock = false
   let pitchX:number, aimX:number, contactTick:number
   let dead = new Set(opts.deadFans)
   let pachinko:PachinkoState|undefined
@@ -168,6 +178,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     fielder:{x:0,y:0,z:-18},runner:{...home},lean:0,inside:false,events:[],
   }
   function configure({shift,pitchZone:override,weight,pitch}:Options){
+    playerPitch = !!pitch
     batting = seed>1000 && !pitch
     if(shift){
       frame.shift = shift
@@ -221,6 +232,17 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
   const initialMass = weights[frame.weight!].mass
   const sphere = world.createCollider(R.ColliderDesc.ball(radius).setMass(initialMass).setFriction(.25)
     .setRestitution(.18).setActiveEvents(R.ActiveEvents.COLLISION_EVENTS),ball)
+  const corpses = new Map<number,Base>()
+  const lastCorpseHit = new Map<Base,number>()
+  function addCorpses(bases:readonly Base[]){
+    for(const base of new Set(bases)){
+      const {pos,yaw,halfExtents:h} = deadBodyPose(base)
+      const collider = world.createCollider(R.ColliderDesc.cuboid(h.x,h.y,h.z)
+        .setTranslation(pos.x,pos.y,pos.z).setRotation({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)})
+        .setRestitution(.58).setFriction(.35).setActiveEvents(R.ActiveEvents.COLLISION_EVENTS))
+      corpses.set(collider.handle,base)
+    }
+  }
   let hit = 0, down = 0
   let swung = false, bailed = false, returned = false, returnContact = false
   let command:Throw|undefined
@@ -234,7 +256,10 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
   function finish(play:Play){
     frame.play = play
     frame.windup = undefined
-    emit(play.result,play.base ? {base:play.base} : {})
+    if(play.result==='homer'){
+      frame.cleanExit ??= false
+      emit('homer',{cleanExit:frame.cleanExit})
+    } else emit(play.result,play.base ? {base:play.base} : {})
     return frame
   }
   function result(kind:Play['result']){
@@ -253,11 +278,16 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         ball.recomputeMassPropertiesFromColliders()
       }
       if(input.deadFans) dead = new Set(input.deadFans)
+      const bases = input.deadBases??opts.deadBases
+      if(bases?.length) addCorpses(bases)
       emit('pitch',{weight:frame.weight})
     }
     if(input.bailTick!=null && input.bailTick<=t) bailed = true
     if(frame.powerLocked==null && (input.power!=null || input.powerTick!=null) && t>=(input.powerTick??1)){
       frame.powerLocked = clamp(input.power??powerAtTick(input.powerTick!,contactTick),.25,1)
+      // Historical balance replays override a perfect arrow tick with a weaker
+      // lock. The playable meter always produces 1 at that tick.
+      legacyLock = input.powerTick===arrowTickFor(contactTick) && frame.powerLocked<1
       emit('powerLock',{power:frame.powerLocked})
     }
     if(!swung) frame.lean = frame.powerLocked??clamp((t-input.holdTick)/144,0,1)
@@ -270,7 +300,9 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       emit('swing',{power:frame.lean})
       if(Math.abs(t-contactTick)<=WINDOW){
         hit = t
-        const velocity = live() ? liveLaunch(frame,variation,carryZone,batting) : launch(frame,variation,carryZone)
+        const velocity = live()
+          ? liveLaunch(frame,variation,carryZone,batting,playerPitch,legacyLock)
+          : launch(frame,variation,carryZone)
         ball.setTranslation(frame.ball,true)
         ball.applyImpulse({x:velocity.x*ball.mass(),y:velocity.y*ball.mass(),z:velocity.z*ball.mass()},true)
         // An optional wrist roll puts the drive on its running surface
@@ -292,7 +324,8 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         // same crack and camera response as a centered shot at a rack.
         const diamondError = Math.abs(Math.abs(offset)-SIDE/2)
         const timing = batting && diamondError<=1 ? diamondError : Math.abs(error)
-        emit('contact',{power:frame.lean,weight:frame.weight,quality:Math.max(0,1-timing/(SIDE/2))})
+        emit('contact',{power:frame.lean,weight:frame.weight,quality:Math.max(0,1-timing/(SIDE/2)),
+          ...(frame.cleanExit!=null && {cleanExit:frame.cleanExit})})
         return frame
       }
     }
@@ -311,7 +344,16 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     }
     queue.drainCollisionEvents((a,b,started)=>{
       if(frame.play || !started || (a!==sphere.handle && b!==sphere.handle)) return
-      const pin = pins.get(a===sphere.handle ? b : a)
+      const other = a===sphere.handle ? b : a
+      const base = corpses.get(other)
+      if(base){
+        if(frame.tick-(lastCorpseHit.get(base)??-Infinity)>=18){
+          lastCorpseHit.set(base,frame.tick)
+          emit('corpseHit',{base,pos:{...frame.ball},weight:frame.weight})
+        }
+        return
+      }
+      const pin = pins.get(other)
       if(!pin) return
       if(!frame.base){
         frame.base = pin.base
@@ -339,6 +381,21 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         emit('pin',{base:pin.base,id:pin.id})
       }
     })
+  }
+
+  function checkFielder(){
+    const {ball:p,fielder,ballVel:v,tick} = frame
+    if(!v || p.y>1.85 || distance(p,fielder)>radius+.44) return
+    const speed = Math.hypot(v.x,v.z)
+    if(speed<13) return
+    const dir = {x:v.x/speed,y:0,z:v.z/speed}
+    frame.fielderDown = {tick,pos:{...fielder},dir}
+    emit('fielderHit',{pos:{...fielder},power:clamp(speed/35,.4,1),weight:frame.weight})
+    // Carom away from the side of the torso that took the hit.
+    const side = (p.x-fielder.x)*dir.z-(p.z-fielder.z)*dir.x
+    const kick = .08*side
+    ball.setLinvel({x:.68*v.x+kick*v.z,y:1.8,z:.68*v.z-kick*v.x},true)
+    frame.ballVel = {...ball.linvel()}
   }
 
   function chase(base:Base,arrivalTick:number){
@@ -400,6 +457,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     if(!hit) return pitch(input)
     integrate()
     const {tick,base,ball:p} = frame
+    if(live() && !legacyLock && !frame.fielderDown && !returned && tick>hit+4) checkFielder()
     const elapsed=(tick-hit)/HZ,top=sprintSpeed(base)
     if(base && base>1 && frame.rackTick && !frame.dashTick && !frame.dive && input.dashTick===tick){
       const sinceRack=tick-frame.rackTick
@@ -417,7 +475,14 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     if(!base || !frame.arrivalTick){
       // Give the fielder a short read on the direction. The ball remains live
       // until the first rack has been contacted, even on a slow roller.
-      if(tick-hit>=48) frame.fielder = advance(frame.fielder,p,10/HZ)
+      if(!frame.fielderDown && tick-hit>=48){
+        // When shaded over second, leave a glancing drive a lane to pass.
+        // A ball straight at the chest gives the fielder no side to pick.
+        const dx = p.x-frame.fielder.x
+        if(live() && !legacyLock && frame.shift==='center' && Math.abs(dx)>.45 && Math.abs(p.x)<3 && p.z>frame.fielder.z-1){
+          frame.fielder = advance(frame.fielder,{...p,x:p.x-Math.sign(dx)},10/HZ)
+        } else frame.fielder = advance(frame.fielder,p,10/HZ)
+      }
       if(Math.abs(p.x)>-p.z*1.24 && range>11){
         emit('bounds')
         return result('foul')
@@ -438,7 +503,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       if(range>=FENCE) reflect(base,p.x/range,p.z/range)
       if(Math.abs(p.x)+p.z>10.5) reflect(base,Math.sign(p.x)*Math.SQRT1_2,Math.SQRT1_2)
       if(p.z>2.5) reflect(base,0,1)
-      chase(base,arrivalTick)
+      if(!frame.fielderDown) chase(base,arrivalTick)
     }
     if(command && !returned && tick>=command.releaseTick){
       returned = true
@@ -459,8 +524,13 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     coastTicks++
     // Keep the ruling clock frozen. Only body poses and visual motion advance.
     if(homer){
-      pachinko ??= {pos:{...frame.ball},vel:{...frame.ballVel!},weight:frame.weight!,seed,combo:0,dead,lastHitTick:-Infinity}
       frame.coastTick = frame.tick + coastTicks
+      if(frame.cleanExit){
+        stepFlight(frame.ball,frame.ballVel!,1/HZ)
+        return frame
+      }
+      pachinko ??= {pos:{...frame.ball},vel:{...frame.ballVel!},weight:frame.weight!,seed,
+        combo:0,dead,lastHitTick:-Infinity,controlled:live() && !playerPitch}
       const fan = stepBleacherPachinko(pachinko,frame.coastTick,1/HZ)
       frame.ball = {...pachinko.pos}
       frame.ballVel = {...pachinko.vel}
