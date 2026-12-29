@@ -42,6 +42,10 @@ export type ParkTextures = {
   turf?: T.Texture
   clay?: T.Texture
   oil?: T.Texture
+  lane?: T.Texture
+  timing?: T.Texture
+  flyer?: T.Texture
+  anvil?: T.Texture
   maple?: T.Texture
   trim?: T.Texture
   pin?: T.Texture
@@ -185,7 +189,7 @@ function createClayTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
   return finishCanvasTexture(reg, canvas, 1 / 4, 1 / 4)
 }
 
-function createMapleLaneTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
+function createMapleLaneTexture(reg: ArtRegistry, deck = true): T.CanvasTexture | undefined {
   const pair = makeCanvas(768, 1536)
   if (!pair) return undefined
   const [canvas, ctx] = pair
@@ -235,6 +239,7 @@ function createMapleLaneTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
   ctx.fillStyle = sheen
   ctx.fillRect(0, 0, canvas.width, canvas.height)
 
+  if (!deck) return finishCanvasTexture(reg,canvas)
   // Classic walnut bowling arrows (7-arrow V pattern pointing toward pins / home)
   ctx.fillStyle = '#3a2210'
   const cx = 128
@@ -333,7 +338,50 @@ function createPinTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
   return finishCanvasTexture(reg, canvas, 1, 1)
 }
 
-function createBallTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
+// The camera sees the plate at a shallow angle. Stretch lettering along the
+// boards and repeat on each shoulder so the ball never covers both labels.
+export const timingStops = [-1.9,-.9,-.45,.45,.9,1.9]
+export const timingColors = [0x12dbff,0xffcd32,0x19ec91,0xffcd32,0xff6652]
+function platePaint(reg: ArtRegistry) {
+  const pair = makeCanvas(720,1230)
+  if (!pair) return
+  const [canvas,c] = pair
+  c.scale(300,300)
+  c.translate(1.2,2.2)
+  c.textAlign = 'center'
+  c.textBaseline = 'middle'
+  for (let i=0;i<5;i++) {
+    const start = timingStops[i], end = timingStops[i+1]
+    const mid = (start+end)/2
+    const gold = i%2 === 1
+    const ink = '#'+timingColors[i].toString(16).padStart(6,'0')
+    c.fillStyle = ink
+    c.globalAlpha = gold ? .62 : .48
+    c.fillRect(-1.17,start+.02,2.34,end-start-.04)
+    c.globalAlpha = 1
+    c.fillRect(-1.17,mid-.036,2.34,.072)
+    for (const side of [-1,1]) {
+      c.save()
+      c.translate(side*.851,mid)
+      c.fillStyle = '#092139'
+      c.beginPath()
+      c.roundRect(-.311,gold ? -.193 : -.30,.622,gold ? .386 : .60,.068)
+      c.fill()
+      c.strokeStyle = ink
+      c.lineWidth = .026
+      c.stroke()
+      c.scale(1,1.22)
+      c.fillStyle = ink
+      c.font = '900 32px Arial'
+      c.scale(.01,.01)
+      c.fillText(gold ? '◆ HR' : i === 0 ? '3B' : i === 2 ? '2B' : '1B',0,1,gold ? 54 : 48)
+      c.restore()
+    }
+  }
+  return finishCanvasTexture(reg,canvas)
+}
+
+function createBallTexture(reg: ArtRegistry, weight: 8|12|16 = 12): T.CanvasTexture | undefined {
   const pair = makeCanvas(512, 256)
   if (!pair) return
   const [canvas, ctx] = pair
@@ -351,9 +399,23 @@ function createBallTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
       const red = Math.pow(Math.max(0, Math.cos(wave - .77)), 5)
       const pearl = 8 * Math.sin(wave * 5) + Math.pow(rand(), 12) * 68
       const k = (j * 512 + i) * 4
-      image.data[k] = 16 + pearl + 242 * gold + 169 * red
-      image.data[k + 1] = 14 + pearl + 171 * gold
-      image.data[k + 2] = 41 + pearl + 32 * gold + 13 * red
+      if (weight === 8) {
+        const coral = Math.pow(Math.max(0,Math.cos(wave-.62)),3)
+        image.data[k] = 6+pearl+240*coral+145*gold
+        image.data[k+1] = 202+pearl-147*coral+98*gold
+        image.data[k+2] = 247+pearl-155*coral+75*gold
+      } else if (weight === 16) {
+        const ring = Math.abs(Math.abs(y+.25*x)-.28)
+        const fleck = rand()*23
+        const band = ring < .085 || (ring > .123 && ring < .146)
+        image.data[k] = band ? 235+fleck : 15+fleck
+        image.data[k+1] = band ? 145+fleck : 17+fleck
+        image.data[k+2] = band ? 33+fleck : 22+fleck
+      } else {
+        image.data[k] = 16 + pearl + 242 * gold + 169 * red
+        image.data[k+1] = 22 + pearl + 171 * gold
+        image.data[k+2] = 71 + pearl + 32 * gold + 13 * red
+      }
       image.data[k + 3] = 255
     }
   }
@@ -503,7 +565,13 @@ function createScoreboardSurface(reg: ArtRegistry): ScoreboardSurface {
     ctx.fillStyle = '#f8efd4'
     ctx.textAlign = 'left'
     ctx.font = 'bold 26px Georgia, serif'
-    ctx.fillText('BASEBOWL PARK', 32, 50)
+    if (board.fanKills != null || board.fanBonus != null || board.weight != null) {
+      ctx.font = 'bold 19px "Courier New", monospace'
+      const load = board.weight == null ? '' : board.weight+' LB   '
+      const fans = board.fanKills == null ? '' : 'FANS '+board.fanKills+'   '
+      const bonus = board.fanBonus == null ? '' : '+'+board.fanBonus+' BONUS'
+      ctx.fillText(load+fans+bonus,31,47,315)
+    } else ctx.fillText('BASEBOWL PARK',32,50)
 
     // Top-right live batter & dead counters
     const batterLabel = 'BATTER #' + String(Math.max(1, board.batter)).padStart(2, '0')
@@ -702,6 +770,10 @@ export function createParkTextures(reg: ArtRegistry, low: boolean): ParkTextures
     turf: createTurfTexture(reg),
     clay: createClayTexture(reg),
     maple: createMapleLaneTexture(reg),
+    lane: createMapleLaneTexture(reg,false),
+    timing: platePaint(reg),
+    flyer: createBallTexture(reg,8),
+    anvil: createBallTexture(reg,16),
     pin: createPinTexture(reg),
     ball: createBallTexture(reg),
     wall: createWallTexture(reg),
