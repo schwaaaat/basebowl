@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {maplePass} from './maple'
+import {strike, closeRace} from './impact'
 import { center,CONTACT,type Base,type BoardState,type Frame,type Inning,type Park,type PitchPreview } from './contracts'
 import { sampleLaneCurve } from './swipe'
 import { createPark } from './park'
@@ -14,6 +16,14 @@ export function createView(host:HTMLElement){
   renderer.shadowMap.enabled=!low
   renderer.shadowMap.type=T.PCFShadowMap
   const park:Park=createPark(low)
+  const maple=low?undefined:maplePass(renderer,park.scene)
+  window.addEventListener('pagehide',e=>{
+    if(e.persisted)return
+    window.removeEventListener('resize',resize)
+    maple?.dispose()
+    park.dispose()
+    renderer.dispose()
+  })
   let pitching=false,previewing=false
   // Older parks have a bare maple lane. Defer to the park once it owns these graphics.
   const guide=park.setPitchPreview?null:laneGuide(park.scene)
@@ -38,6 +48,8 @@ export function createView(host:HTMLElement){
   let lane:Base=2,loft=false
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   const offset=new T.Vector3()
+  let force=0, direction=0, reviewAngle=false
+  const recoil=new T.Vector3()
   return {
     setPlayMode(mode:'bat'|'pitch'){
       pitching=mode==='pitch'
@@ -59,18 +71,22 @@ export function createView(host:HTMLElement){
     },
     update(f:Frame){
       follow.update(f)
-      if(f.tick===0){lastTick=-1;aftermath=fovKick=push=0;loft=false}
+      if(f.tick===0){force=0;lastTick=-1;aftermath=fovKick=push=0;loft=false}
       const contact=f.events.find(e=>e.kind==='contact')
       if(contact){
         const v=f.ballVel
         loft=!!v && v.y>5
         // Lock the initial line of sight. Nearest rack changes halfway to second.
         lane=!v||Math.abs(v.x)<Math.abs(v.z)*.42?2:v.x>0?1:3
-        if(!reduced)fovKick=1+2.8*(contact.power??.7)*(contact.quality??.5)**2
+        if(!reduced){
+          force=strike(contact).force
+          direction=(v?.x??0)/Math.max(1,Math.hypot(v?.x??0,v?.z??0))
+          fovKick=-force*3.6
+        }
       }
       park.update(f)
     },
-    draw(f:Frame,dt:number){
+    draw(f:Frame,dt:number,review=false){
       if(host.clientWidth!==lastW || host.clientHeight!==lastH)resize()
       const narrow=camera.aspect<.85
       const travel=f.tick>follow.contactTick
@@ -81,6 +97,14 @@ export function createView(host:HTMLElement){
       const bias=narrow?Math.max(0,Math.min(.85,(.55-camera.aspect)*4)):0
       target.set(bias,.4,narrow?-6.3:-3.9)
       position.set(bias,narrow?10.6:9,narrow?11.4:9.6)
+      // Ground-level establishing shot. Reach the normal batting camera
+      // before the first warning or timing input and hold it steady.
+      if(!reduced && !behind && !travel && f.tick<44){
+        const rise=T.MathUtils.smootherstep(f.tick,0,44)
+        const lowX=narrow?-1.8:-2.36
+        position.lerpVectors(offset.set(lowX,2.52,narrow?8.1:6.1),position,rise)
+        target.lerpVectors(offset.set(.35,.91,-7.5),target,rise)
+      }
       if(behind){
         position.set(0,3.8,-21.2)
         target.set(0,.9,-1.5)
@@ -113,12 +137,14 @@ export function createView(host:HTMLElement){
             .multiplyScalar(14+rise*2-(narrow?7.6:9)*stands+reveal*(narrow?3:2.4))
           position.copy(target).add(offset)
         } else if(f.base){
+          const tight=review || (!reduced && !narrow && closeRace(f))
+          if(review)yaw=lane===1?-.66:lane===3?.44:.59
           const box=follow.race(f,yaw)
-          const tilt=narrow?.88+.06*approach:.76
+          const tilt=review?(narrow?.71:.44):narrow?.88+.06*approach:tight?.56:.76
           const sin=Math.sin(tilt),cos=Math.cos(tilt)
           // Fit the near edge too. Reserve the top of a phone for the live
           // leave/race card and enough depth for a head-first finish.
-          const span=Math.max((box.width+.5)/camera.aspect,(box.depth*sin+1.8)/(narrow?.62:.78))
+          const span=Math.max((box.width+.5)/camera.aspect,(box.depth*sin+1.8)/(narrow?.62:review?.91:.78))
           const range=span/(2*Math.tan(baseFov*Math.PI/360))+box.depth*cos*.38
           target.set(box.x,.65,box.z)
           offset.set(Math.sin(yaw)*cos,sin,Math.cos(yaw)*cos)
@@ -137,11 +163,24 @@ export function createView(host:HTMLElement){
       }
       // Pitch mode cuts across the diamond on the hit, avoiding a 180-degree
       // orbit through the action. Otherwise keep the optical axis continuous.
-      const cut=pitching && travel && lastTick<=follow.contactTick
+      const cut=reviewAngle!==review || pitching && travel && lastTick<=follow.contactTick
+      reviewAngle=review
       const speed=f.base?10:loft?11:13
       const k=lastTick<0 || cut || behind || (!travel && !f.play) ? 1 : 1-Math.exp(-Math.min(dt,.08)*speed)
+      // Bounded, one-way kick opposite the hit. Remove the previous offset
+      // before following so camera motion never accumulates across frames.
+      camera.position.sub(recoil)
+      recoil.set(0,0,0)
       focus.lerp(target,k)
       camera.position.lerp(position,k)
+      if(force && !review && !f.play){
+        const t=(f.tick-follow.contactTick)/120
+        if(t>=0 && t<.21){
+          const impulse=force*Math.exp(-t*16)
+          recoil.set(-direction*.48,.19,.38).multiplyScalar(impulse)
+          camera.position.add(recoil)
+        }else force=0
+      }
       camera.lookAt(focus)
       // On short phones the two fixed score rows and live card can occupy
       // nearly half the viewport. A homer stays between the TV and verdict.
@@ -161,7 +200,7 @@ export function createView(host:HTMLElement){
       const lean=!reduced && f.powerLocked!==undefined && !travel && !f.play && !pitching ? 1 : 0
       push+=(lean-push)*(1-Math.exp(-Math.min(dt,.08)*(lean?7:13)))
       if(Math.abs(push-lean)<.004)push=lean
-      fovKick=fovKick>.02?fovKick*Math.exp(-Math.min(dt,.08)*11):0
+      fovKick=Math.abs(fovKick)>.02?fovKick*Math.exp(-Math.min(dt,.08)*11):0
       const fov=baseFov+fovKick-push*2.6
       if(camera.fov!==fov){
         camera.fov=fov
@@ -171,6 +210,7 @@ export function createView(host:HTMLElement){
       if(dt>.032 && dt<.25)slow++;else slow=Math.max(0,slow-1)
       if(slow>22 && scale>.71){scale=Math.max(.7,scale*.78);resize();slow=0}
       if(f.play)park.aftermath(f,aftermath+=dt)
+      maple?.draw(f,camera)
       renderer.render(park.scene,camera)
     }
   }

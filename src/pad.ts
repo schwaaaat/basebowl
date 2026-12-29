@@ -20,3 +20,28 @@ export function controller(){
     return {disconnected,released:!!(old&1)&&!(bits&1),pressed:(i:number)=>!!((bits&~old)&(1<<i))}
   }
 }
+
+/** Only pulse a controller used for this play. Some browsers expose a pad
+ * with no actuator, or reject effects when the tab loses focus. */
+export function feedbackMotor(){
+  let pad:Gamepad|undefined, priorityUntil=0
+  function stop(){
+    try{void pad?.vibrationActuator?.reset()?.catch(()=>{})}catch{}
+    pad=undefined
+    priorityUntil=0
+  }
+  return {
+    arm(){pad=navigator.getGamepads?.().find(p=>p?.connected && p.buttons.some(b=>b.pressed))??undefined},
+    stop,
+    pulse(heavy:number,light:number,duration:number,priority=false){
+      const now=performance.now()
+      if(!pad || !pad.connected || document.hidden || (!priority && now<priorityUntil))return
+      const motor=pad.vibrationActuator
+      if(!motor?.playEffect)return
+      priorityUntil=now+duration*.8
+      try{
+        void motor.playEffect('dual-rumble',{duration,strongMagnitude:heavy,weakMagnitude:light})?.catch(()=>{})
+      }catch{stop()}
+    },
+  }
+}

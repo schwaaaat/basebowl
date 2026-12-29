@@ -157,7 +157,12 @@ test('the alley TV waits for the last pin, cancels on advance and lets the homer
   }
   await open(page,true,1002)
   await release(184)
-  await advance(page,400)
+  // Wait out any close-play photo-finish cutaway before the alley TV enters.
+  await page.evaluate(()=>{
+    const review=document.querySelector<HTMLElement>('#finish-review')
+    for(let n=0;n<80 && review && !review.hidden;n++)window.framesBy(40)
+  })
+  await advance(page,1100)
   await expect(tv).toHaveAttribute('data-clip','twin')
   const scoreBottom=await page.locator('#board').evaluate(el=>el.getBoundingClientRect().bottom)
   const screenTop=await tv.evaluate(el=>el.getBoundingClientRect().top)
