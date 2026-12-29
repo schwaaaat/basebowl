@@ -232,11 +232,17 @@ export function createAudio() {
   function pause(value: boolean) {
     paused = value
     if (!bus) return
+    const t = bus.ctx.currentTime
     if (paused) {
       applyRoll(0, false)
-      if (bus.ctx.state === 'running') void bus.ctx.suspend()
-    } else if (!muted && bus.ctx.state === 'suspended') {
-      void bus.ctx.resume()
+      bus.master.gain.cancelScheduledValues(t)
+      bus.master.gain.setValueAtTime(0, t)
+      later(() => {
+        if (paused && bus?.ctx.state === 'running') void bus.ctx.suspend()
+      }, 80)
+    } else {
+      applyMaster()
+      if (!muted && bus.ctx.state === 'suspended') void bus.ctx.resume()
     }
   }
 
@@ -334,15 +340,31 @@ export function createAudio() {
     const q = Math.min(1, Math.max(0, quality))
     const punch = p * (0.38 + 0.62 * q)
     const wood = 1 - q
-    tone(next, t, 68 + punch * 28, 'sine', 0.62 * punch, 0.002, 0.11 + wood * 0.04)
-    tone(next, t, 148 + wood * 40, 'triangle', 0.18 * p * (0.45 + wood), 0.003, 0.08)
-    tone(next, t, 1680 + punch * 420, 'triangle', 0.08 + 0.22 * punch, 0.0015, 0.05 + wood * 0.06)
-    tone(next, t, 2460 + q * 380, 'sine', 0.04 + 0.14 * punch * q, 0.001, 0.04 + wood * 0.03)
-    if (q > 0.55) tone(next, t, 3920 + q * 240, 'sine', 0.05 * punch * q, 0.001, 0.028)
-    burst(next, t, 0.12 + 0.22 * punch, 0.028 + wood * 0.03, 1800 + q * 900, 1.1 + q)
-    burst(next, t, 0.16 * p, 0.045 + wood * 0.03, 160 + wood * 40, 0.7, 'lowpass')
+    const cannon = q >= 0.8 && p >= 0.9
+    if (cannon) {
+      tone(next, t, 54, 'sine', 0.7, 0.002, 0.14)
+      tone(next, t, 86, 'sine', 0.42, 0.002, 0.11)
+      tone(next, t, 162, 'triangle', 0.2, 0.002, 0.07)
+      tone(next, t, 1880, 'triangle', 0.28, 0.0012, 0.045)
+      tone(next, t, 2740, 'sine', 0.16, 0.001, 0.032)
+      tone(next, t, 4120, 'sine', 0.07, 0.001, 0.022)
+      burst(next, t, 0.34, 0.026, 2600, 1.8)
+      burst(next, t, 0.2, 0.04, 140, 0.65, 'lowpass')
+      next.slapWet.gain.setTargetAtTime(0.34, t, 0.008)
+      later(() => {
+        if (!bus) return
+        bus.slapWet.gain.setTargetAtTime(0.07, bus.ctx.currentTime, 0.08)
+      }, 240)
+      return
+    }
+    tone(next, t, 68 + punch * 28, 'sine', 0.5 * punch, 0.002, 0.1 + wood * 0.05)
+    tone(next, t, 148 + wood * 40, 'triangle', 0.2 * p * (0.5 + wood), 0.003, 0.09)
+    tone(next, t, 1480 + punch * 280, 'triangle', 0.05 + 0.14 * punch * q, 0.002, 0.06 + wood * 0.07)
+    if (q > 0.45) tone(next, t, 2300 + q * 280, 'sine', 0.03 + 0.08 * punch * q, 0.001, 0.035)
+    burst(next, t, 0.08 + 0.14 * punch, 0.032 + wood * 0.04, 1400 + q * 700, 0.9 + q)
+    burst(next, t, 0.18 * p * (0.55 + wood), 0.055 + wood * 0.04, 150 + wood * 50, 0.65, 'lowpass')
     if (punch > 0.72 && q > 0.7) {
-      next.slapWet.gain.setTargetAtTime(0.28, t, 0.01)
+      next.slapWet.gain.setTargetAtTime(0.22, t, 0.01)
       later(() => {
         if (!bus) return
         bus.slapWet.gain.setTargetAtTime(0.07, bus.ctx.currentTime, 0.08)
@@ -417,6 +439,38 @@ export function createAudio() {
       tone(next, at, f * 2, 'triangle', 0.04, 0.014, 0.28)
       tone(next, at, f * 3, 'sine', 0.018, 0.012, 0.18)
     }
+  }
+
+  function bumper(next: Bus, t: number) {
+    tone(next, t, 523.25, 'triangle', 0.09, 0.006, 0.09)
+    tone(next, t, 1046.5, 'sine', 0.03, 0.004, 0.06)
+    tone(next, t + 0.11, 783.99, 'triangle', 0.1, 0.005, 0.12)
+    tone(next, t + 0.11, 1568, 'sine', 0.028, 0.004, 0.07)
+  }
+
+  function shiftCue(next: Bus, t: number) {
+    tone(next, t, 1760, 'sine', 0.028, 0.008, 0.05)
+    burst(next, t, 0.035, 0.07, 2400, 1.4)
+    burst(next, t + 0.02, 0.022, 0.05, 900, 0.8, 'lowpass')
+  }
+
+  function roar(next: Bus, t: number) {
+    burst(next, t, 0.2, 0.62, 720, 0.5)
+    burst(next, t + 0.04, 0.16, 0.55, 1100, 0.55)
+    burst(next, t + 0.08, 0.12, 0.48, 480, 0.45, 'lowpass')
+    if (!bus || muted || silenced) return
+    const now = next.ctx.currentTime
+    next.crowd.gain.cancelScheduledValues(now)
+    next.crowd.gain.setTargetAtTime(0.22, now, 0.06)
+    next.crowd.gain.setTargetAtTime(STADIUM, now + 0.7, 0.28)
+  }
+
+  function strikeCrash(next: Bus, t: number) {
+    for (let i = 0; i < 10; i++) pinHit(next, t + i * 0.018, i + 1)
+    tone(next, t, 72, 'sine', 0.34, 0.004, 0.18)
+    tone(next, t + 0.02, 118, 'triangle', 0.16, 0.004, 0.14)
+    burst(next, t, 0.28, 0.16, 380, 0.7, 'lowpass')
+    burst(next, t + 0.03, 0.18, 0.12, 1600, 1.1)
   }
 
   function whoosh(next: Bus, t: number, peak: number, freq: number) {
@@ -613,11 +667,13 @@ export function createAudio() {
         tone(next, t, 78, 'sine', 0.42, 0.004, 0.12)
         burst(next, t, 0.16, 0.06, 240, 0.9, 'lowpass')
         tone(next, t + 0.08, 920, 'triangle', 0.05, 0.002, 0.03)
+        tone(next, t + 0.13, 110, 'sine', 0.055, 0.018, 0.14)
+        tone(next, t + 0.13, 220, 'triangle', 0.018, 0.016, 0.1)
         silenced = true
         applyCrowd()
         applyRoll(0, false)
         next.sfx.gain.cancelScheduledValues(t)
-        next.sfx.gain.setTargetAtTime(0.0001, t + 0.16, 0.04)
+        next.sfx.gain.setTargetAtTime(0.0001, t + 0.28, 0.03)
         if (deathTimer) {
           window.clearTimeout(deathTimer)
           timers.delete(deathTimer)
@@ -632,18 +688,19 @@ export function createAudio() {
           bus.roll.gain.cancelScheduledValues(now)
           bus.roll.gain.setValueAtTime(0, now)
           deathTimer = 0
-        }, 220)
+        }, 340)
         break
       case 'homer':
         markResult()
-        organ(next, t, 196, 1)
-        cheer(next, t, 0.14, 0.42)
+        organ(next, t, 220, 1.08)
+        organ(next, t + 0.18, 277.2, 0.86)
+        roar(next, t)
         break
       case 'clear':
         markResult()
-        for (let i = 0; i < 5; i++) pinHit(next, t + i * PIN_GAP, i + 2)
-        organ(next, t + 0.04, 174.6, 0.92)
-        cheer(next, t, 0.12, 0.36)
+        strikeCrash(next, t)
+        organ(next, t + 0.16, 174.6, 1)
+        cheer(next, t + 0.08, 0.16, 0.46)
         break
       case 'safe':
         markResult()
@@ -753,6 +810,7 @@ export function createAudio() {
     bus = null
     voices = 0
     silenced = false
+    paused = false
     lastPinTick = -1
     pinSlot = 0
     pitching = false
@@ -765,12 +823,14 @@ export function createAudio() {
     fallenIds.clear()
   }
 
-  function fanfare(kind: 'turkey' | 'record') {
+  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift') {
     const next = ready()
     if (!next || silenced) return
     const t = next.ctx.currentTime
     if (kind === 'turkey') charge(next, t)
-    else chime(next, t)
+    else if (kind === 'record') chime(next, t)
+    else if (kind === 'highlight') bumper(next, t)
+    else shiftCue(next, t)
   }
 
   return {unlock, mute, pause, event, sync, fanfare, dispose}

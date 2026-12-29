@@ -1,4 +1,4 @@
-import type {Play, Result} from './contracts'
+import type {PitchZone, Play, Result, Shift} from './contracts'
 
 const BASE = ['', 'first', 'second', 'third'] as const
 
@@ -634,5 +634,128 @@ export function closeFinishCall(safe: boolean, marginSeconds: number, seed: numb
     `Out by ${stamp} seconds. No inquiry required.`,
     `Margin ${stamp}. The runner is out.`,
     `The pin finished first, by ${stamp} seconds.`,
+  ], seed)
+}
+
+export function shiftCall(shift: Shift, seed: number): string {
+  if (shift === 'left') {
+    return pick([
+      'Fielder pulled left toward third. The right side is open.',
+      'Defense shades left. First remains available.',
+      'The glove moves to third. The right lane is unattended.',
+      'Shift left. Second and first have room.',
+      'Fielder commits to third. The other bags wait.',
+      'Left shade noted. The right side is open.',
+    ], seed)
+  }
+  if (shift === 'right') {
+    return pick([
+      'Defense shades right. Second and third remain unguarded.',
+      'Fielder pulled right toward first. The left side is open.',
+      'The glove moves to first. Third is unattended.',
+      'Shift right. Second and third have room.',
+      'Fielder commits to first. The other bags wait.',
+      'Right shade noted. The left side is open.',
+    ], seed)
+  }
+  return pick([
+    'Fielder holds the center. Both corners stay honest.',
+    'No shade. The defense stands in the middle.',
+    'Center alignment. Neither wing is conceded.',
+    'The glove remains central. Procedure is unchanged.',
+    'Middle hold. Left and right are equally watched.',
+    'Defense stays home. The lanes are even.',
+  ], seed)
+}
+
+export function pitchZoneCall(zone: PitchZone, seed: number): string {
+  if (zone === 'inside') {
+    return pick([
+      'Tight inside. Statutory hazard.',
+      'Inside lane. Lean at your own risk.',
+      'The pitch comes in. The book is watching.',
+      'Inner half. Bail remains available.',
+      'Tight inside. Procedure favors caution.',
+      'The offering crowds the plate. Hazard noted.',
+    ], seed)
+  }
+  if (zone === 'outside') {
+    return pick([
+      'Outside corner. Room to drive it late.',
+      'Outer half. A late cut still has a lane.',
+      'The pitch stays away. First is in play.',
+      'Outside corner. Reach is optional.',
+      'Away from the hands. Late timing remains legal.',
+      'Outer edge. The plate is not crowded.',
+    ], seed)
+  }
+  return pick([
+    'Center cut. The pocket is open.',
+    'Middle lane. On-time contact is the read.',
+    'The pitch takes the heart. Second is available.',
+    'Center cut. The pocket remains open.',
+    'Down the middle. Timing decides the bag.',
+    'Heart of the lane. The book is ordinary.',
+  ], seed)
+}
+
+export function highlightCall(kind: 'homer' | 'clear' | 'dive' | 'split' | 'close' | 'death', seed: number): string {
+  if (kind === 'homer') {
+    return pick([
+      'Play of the Game. The ball left the park.',
+      'Highlight. A home run, entered without fuss.',
+      'The reel returns to the fence. All scored.',
+      'Play of the Game: gone, and recorded.',
+      'Instant replay. The yard could not hold it.',
+      'Highlight reel. Home run, calmly filed.',
+    ], seed)
+  }
+  if (kind === 'clear') {
+    return pick([
+      'Play of the Game. All ten, no spare required.',
+      'Highlight. The rack was retired on the shot.',
+      'The reel returns to a clean clear.',
+      'Play of the Game: ten down, bag held.',
+      'Instant replay. The defense was unemployed.',
+      'Highlight reel. All ten, as entered.',
+    ], seed)
+  }
+  if (kind === 'dive') {
+    return pick([
+      'Play of the Game. The slide beat the pin.',
+      'Highlight. Voluntary horizontal entry, on time.',
+      'The reel returns to the dive.',
+      'Play of the Game: a timed slide.',
+      'Instant replay. The bag was taken low.',
+      'Highlight reel. The dive is entered.',
+    ], seed)
+  }
+  if (kind === 'split') {
+    return pick([
+      'Play of the Game. The leave was unkind.',
+      'Highlight. A split stood, and the race followed.',
+      'The reel returns to the remaining pins.',
+      'Play of the Game: geometry on the rack.',
+      'Instant replay. The spare was not adjacent.',
+      'Highlight reel. The split is noted.',
+    ], seed)
+  }
+  if (kind === 'close') {
+    return pick([
+      'Play of the Game. The margin was administrative.',
+      'Highlight. Arrival and pin nearly agreed.',
+      'The reel returns to the photo finish.',
+      'Play of the Game: a close finish.',
+      'Instant replay. The book needed the ticks.',
+      'Highlight reel. The margin was thin.',
+    ], seed)
+  }
+  return pick([
+    'Play of the Game. The league records a death.',
+    'Highlight. Procedure followed a fatal pitch.',
+    'The reel returns to the cap. Calmly.',
+    'Play of the Game: deceased, first awarded.',
+    'Instant replay. The book did not pause.',
+    'Highlight reel. A death, entered by rule.',
   ], seed)
 }
