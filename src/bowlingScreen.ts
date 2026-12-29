@@ -8,6 +8,8 @@ export type BowlingClip =
   | 'homer' // DIEHARD HOMER!
   | 'out' // BOWLED OUT!
   | 'dive' // CLUTCH SAFE!
+  | 'cleanExit' // LEFT THE COUNTY!!
+  | 'fielderDown' // SHORTSTOP DOWN!!
 
 export type BowlingScreenOpts = {
   seed?: number
@@ -34,6 +36,10 @@ export const BOWLING_CLIPS: readonly BowlingClip[] = [
   'homer',
   'out',
   'dive',
+] as const
+export const EXTRA_BOWLING_CLIPS: readonly BowlingClip[] = [
+  'cleanExit',
+  'fielderDown',
 ] as const
 
 const CANVAS_W = 360
@@ -1903,6 +1909,12 @@ export function renderBowlingFrame(
     case 'dive':
       impactFlash = renderDive(ctx, nt, w, h, opts)
       break
+    case 'cleanExit':
+      impactFlash = renderCleanExit(ctx, nt, w, h, opts)
+      break
+    case 'fielderDown':
+      impactFlash = renderFielderDown(ctx, nt, w, h, opts)
+      break
   }
 
   // Subtle RGB chromatic split flash on big impacts
@@ -2178,4 +2190,478 @@ function renderTwin(ctx:CanvasRenderingContext2D,t:number,w:number,h:number){
     ctx.fillText('INSIDE JOB',0,2,260)
     ctx.restore()
   }
+}
+
+function renderCleanExit(
+  ctx: CanvasRenderingContext2D,
+  t: number,
+  w: number,
+  h: number,
+  opts?: BowlingScreenOpts,
+): number {
+  const hy = h * 0.5
+  // Dramatic twilight stadium night sky
+  drawSkyGradient(ctx, w, hy, [
+    [0, '#05081d'],
+    [0.48, '#1a1b54'],
+    [0.84, '#56296e'],
+    [1, '#ff7d3b'],
+  ])
+
+  // Twinkling night stars
+  for (let i = 0; i < 26; i++) {
+    ctx.fillStyle = i % 3 === 0 ? '#ffe98a' : '#d6f2ff'
+    ctx.fillRect(hash01(i * 23 + 7) * w, hash01(i * 41 + 3) * hy * 0.72, 2, 2)
+  }
+
+  // Celebratory night-sky fireworks popping above the stadium silhouette!
+  const fwBursts: readonly [number, number, number, string, string][] = [
+    [w * 0.19, h * 0.24, 0.14, '#ffe44d', '#ffffff'],
+    [w * 0.36, h * 0.19, 0.34, '#35e8ff', '#4dff9e'],
+    [w * 0.74, h * 0.22, 0.56, '#ff457a', '#ffda59'],
+    [w * 0.27, h * 0.3, 0.68, '#d45cff', '#ffffff'],
+  ]
+  for (const [fx, fy, startT, colA, colB] of fwBursts) {
+    if (t < startT) continue
+    const u = clamp((t - startT) / 0.36, 0, 1)
+    if (u >= 1) continue
+    const alpha = 1 - u * u
+    ctx.save()
+    ctx.globalAlpha = alpha
+    for (let k = 0; k < 12; k++) {
+      const a = (k / 12) * Math.PI * 2 + startT * 3
+      const dist = 6 + easeOutCubic(u) * 34
+      const sx = fx + Math.cos(a) * dist
+      const sy = fy + Math.sin(a) * dist + u * u * 10
+      ctx.strokeStyle = k % 2 === 0 ? colA : colB
+      ctx.lineWidth = 2.1 * (1 - u * 0.5)
+      ctx.beginPath()
+      ctx.moveTo(fx + Math.cos(a) * dist * 0.55, fy + Math.sin(a) * dist * 0.55 + u * u * 5)
+      ctx.lineTo(sx, sy)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+
+  // Stadium wall, scoreboard & floodlight towers silhouette on the left
+  ctx.fillStyle = '#141c33'
+  ctx.fillRect(0, hy - 36, w * 0.44, 38)
+  ctx.fillStyle = '#243459'
+  ctx.fillRect(10, hy - 56, 76, 26)
+  ctx.fillStyle = '#ffcf48'
+  ctx.fillRect(16, hy - 50, 64, 4)
+  ctx.fillStyle = '#38f5ff'
+  ctx.fillRect(16, hy - 42, 46, 4)
+  // Twin floodlight towers gleaming above the outfield wall
+  for (const tx of [w * 0.08, w * 0.36]) {
+    ctx.fillStyle = '#2c3954'
+    ctx.fillRect(tx - 3, hy - 82, 6, 46)
+    ctx.fillStyle = '#fff9d6'
+    ctx.fillRect(tx - 14, hy - 86, 28, 10)
+    drawLensFlare(ctx, tx, hy - 81, 20, '#ffe896', 0.55)
+  }
+
+  // Glossy 1998 perspective asphalt parking lot with yellow painted stalls
+  const lotGrad = ctx.createLinearGradient(0, hy, 0, h)
+  lotGrad.addColorStop(0, '#2a3040')
+  lotGrad.addColorStop(0.5, '#1d2230')
+  lotGrad.addColorStop(1, '#10131c')
+  ctx.fillStyle = lotGrad
+  ctx.fillRect(0, hy, w, h - hy)
+
+  // Yellow diagonal parking-lot stall lines
+  ctx.strokeStyle = '#ffcf40'
+  ctx.lineWidth = 3
+  for (let i = 0; i < 6; i++) {
+    const xTop = w * (0.12 + i * 0.18)
+    ctx.beginPath()
+    ctx.moveTo(xTop, hy + 8)
+    ctx.lineTo(xTop - 36, h)
+    ctx.stroke()
+  }
+
+  // Parking lot streetlamp on far right
+  ctx.fillStyle = '#3f4b66'
+  ctx.fillRect(w * 0.91, hy - 74, 5, 118)
+  ctx.fillRect(w * 0.85, hy - 74, 24, 4)
+  drawLensFlare(ctx, w * 0.85, hy - 70, 22, '#ffcf66', 0.65)
+
+  // Innocent 1998 shiny teal-blue 4-door sedan parked on the right!
+  const smashT = 0.48
+  const hitP = clamp((t - smashT) / 0.45, 0, 1)
+  const carX = w * 0.68
+  const carY = h * 0.77
+  const crush = easeOutCubic(clamp((t - smashT) / 0.14, 0, 1))
+  const bounce = t >= smashT ? Math.sin((t - smashT) * 34) * Math.exp(-(t - smashT) * 7) * 5 : 0
+
+  // Car ground shadow
+  ctx.fillStyle = 'rgba(0,0,0,.55)'
+  ctx.beginPath()
+  ctx.ellipse(carX, carY + 18, 66 + crush * 8, 12, 0, 0, Math.PI * 2)
+  ctx.fill()
+
+  ctx.save()
+  ctx.translate(carX, carY + bounce)
+
+  // Sedan lower chassis (bends into a V-buckle on impact!)
+  const carBody = ctx.createLinearGradient(0, -28, 0, 14)
+  carBody.addColorStop(0, '#5ef2ff')
+  carBody.addColorStop(0.45, '#1989a8')
+  carBody.addColorStop(1, '#0c394d')
+  ctx.fillStyle = carBody
+  ctx.strokeStyle = '#091421'
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.moveTo(-58, 10)
+  ctx.lineTo(-56, -8 - crush * 4)
+  ctx.lineTo(-34, -12 + crush * 3)
+  ctx.lineTo(-22, -32 + crush * 22)
+  ctx.lineTo(0, -32 + crush * 30)
+  ctx.lineTo(24, -32 + crush * 20)
+  ctx.lineTo(36, -12 + crush * 3)
+  ctx.lineTo(58, -8 - crush * 5)
+  ctx.lineTo(60, 10)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+
+  // Cracked / shattered tinted windows
+  ctx.fillStyle = t >= smashT ? '#0e1929' : '#8ef7ff'
+  ctx.beginPath()
+  ctx.moveTo(-29, -12 + crush * 4)
+  ctx.lineTo(-19, -28 + crush * 20)
+  ctx.lineTo(0, -28 + crush * 26)
+  ctx.lineTo(20, -28 + crush * 18)
+  ctx.lineTo(30, -12 + crush * 4)
+  ctx.closePath()
+  ctx.fill()
+
+  // Chrome bumpers
+  ctx.fillStyle = '#e8f4ff'
+  ctx.fillRect(-61, 2, 10, 7)
+  ctx.fillRect(52, 2, 10, 7)
+
+  // Wheels (pop slightly out on crush)
+  for (const wx of [-36, 36]) {
+    ctx.fillStyle = '#0d1018'
+    ctx.beginPath()
+    ctx.arc(wx, 12, 12, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#c5d4e8'
+    ctx.beginPath()
+    ctx.arc(wx, 12, 6, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  // Blinking car-alarm headlights & taillights + cartoon "BEEP!" bubbles!
+  if (t >= smashT) {
+    const alarmOn = Math.floor((t - smashT) * 14) % 2 === 0
+    if (alarmOn) {
+      ctx.fillStyle = '#ffe966'
+      ctx.beginPath()
+      ctx.arc(-56, -2, 8, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#ff2a48'
+      ctx.beginPath()
+      ctx.arc(57, -2, 8, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    // Flying hubcap spinning off to the left
+    const hubU = clamp((t - smashT) / 0.44, 0, 1)
+    ctx.save()
+    ctx.translate(-36 - hubU * 115, 10 - Math.sin(hubU * Math.PI) * 52)
+    ctx.rotate(hubU * 18)
+    ctx.fillStyle = '#dce8f8'
+    ctx.strokeStyle = '#182436'
+    ctx.lineWidth = 1.4
+    ctx.beginPath()
+    ctx.ellipse(0, 0, 8, 5, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.restore()
+
+    // Cartoon radiator steam puffs rising from crushed hood
+    for (let s = 0; s < 3; s++) {
+      const su = ((t - smashT) * 2.4 + s * 0.33) % 1
+      ctx.fillStyle = `rgba(235,245,255,${(1 - su) * 0.65})`
+      ctx.beginPath()
+      ctx.arc(-44 - su * 14, -16 - su * 44, 5 + su * 11, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    // BEEP! HONK! alarm callouts
+    ctx.fillStyle = alarmOn ? '#ffe44d' : '#ff5268'
+    ctx.font = 'italic 900 13px Impact, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText(alarmOn ? 'BEEP! BEEP!' : 'HONK!!', -38, -36 - (alarmOn ? 4 : 0))
+  }
+  ctx.restore()
+
+  // Blazing gold-white comet bowling ball soaring over the stadium into the sedan roof!
+  const flyU = clamp(t / smashT, 0, 1)
+  const bx = t < smashT ? lerp(w * 0.08, carX, flyU) : carX
+  const by =
+    t < smashT
+      ? lerp(hy - 22, carY - 12, flyU) - Math.sin(flyU * Math.PI) * 118
+      : carY - 12 + bounce
+
+  // Incandescent gold-white comet tail while airborne
+  if (t < smashT + 0.08) {
+    ctx.save()
+    const tailAlpha = t < smashT ? 0.92 : 1 - (t - smashT) / 0.08
+    ctx.globalAlpha = clamp(tailAlpha, 0, 1)
+    for (let k = 1; k <= 6; k++) {
+      const pu = clamp(flyU - k * 0.045, 0, 1)
+      const px = lerp(w * 0.08, carX, pu)
+      const py = lerp(hy - 22, carY - 12, pu) - Math.sin(pu * Math.PI) * 118
+      ctx.fillStyle = k <= 2 ? '#ffffff' : k <= 4 ? '#ffe966' : '#ff8c2b'
+      ctx.beginPath()
+      ctx.arc(px, py, Math.max(3, 17 - k * 2.2), 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+
+  drawChromeBall(ctx, bx, by, 18, {
+    tint: '#fffbe0',
+    midTint: '#e6a828',
+    darkTint: '#2b1406',
+    spin: t * 32,
+    decor: 'flaming',
+  })
+
+  // Blinding Smash starburst detonation on sedan impact!
+  if (t >= smashT && t < smashT + 0.34) {
+    const u = (t - smashT) / 0.34
+    const a = 1 - u
+    drawStarburst(
+      ctx,
+      carX,
+      carY - 12,
+      24 + u * 88,
+      11 + u * 36,
+      10,
+      `rgba(255,250,180,${a * 0.92})`,
+      `rgba(255,95,35,${a})`,
+    )
+    drawLensFlare(ctx, carX, carY - 12, 62 * a, '#ffe44d', a)
+  }
+
+  drawChromeWordArt(ctx, opts?.headline ?? 'LEFT THE COUNTY!!', w * 0.5, h * 0.21, (t - 0.38) / 0.3, {
+    size: 32,
+    hueTop: '#ffffff',
+    hueMid: '#fff282',
+    hueBot: '#ff8a24',
+    extrudeCol: '#240b38',
+    subtitle: opts?.subtitle ?? 'CHECK YOUR COMPREHENSIVE COVERAGE.',
+  })
+
+  return hitP > 0 && hitP < 0.24 ? 1 - hitP * 4 : 0
+}
+
+function renderFielderDown(
+  ctx: CanvasRenderingContext2D,
+  t: number,
+  w: number,
+  h: number,
+  opts?: BowlingScreenOpts,
+): number {
+  const hy = h * 0.34
+  drawSkyGradient(ctx, w, hy, [
+    [0, '#09152e'],
+    [0.58, '#1b3564'],
+    [1, '#4d7cb8'],
+  ])
+  // Bright night-game emerald infield checkerboard grass
+  drawPerspectiveChecker(ctx, w, h, hy, 0, '#22b358', '#178c43', 'rgba(77,124,184,.4)', 12, 10)
+
+  const cx = w * 0.5
+  const cy = h * 0.67
+  const hitT = 0.22
+
+  // Impact dirt divot under the shortstop
+  ctx.fillStyle = 'rgba(130,78,38,.72)'
+  ctx.beginPath()
+  ctx.ellipse(cx, cy + 8, 56, 22, 0, 0, Math.PI * 2)
+  ctx.fill()
+
+  // Crisp hand-drawn cartoon chalk outline of sprawled shortstop on the infield grass!
+  const chalkP = easeOutCubic(clamp((t - 0.18) / 0.28, 0, 1))
+  if (chalkP > 0.02) {
+    ctx.save()
+    ctx.translate(cx, cy + 6)
+    ctx.scale(1, 0.56)
+    ctx.strokeStyle = `rgba(255,255,248,${0.94 * chalkP})`
+    ctx.lineWidth = 4
+    ctx.lineCap = 'round'
+
+    // Helper for dashed chalk strokes (no setLineDash needed for headless mock parity)
+    const chalkSeg = (x1: number, y1: number, x2: number, y2: number, pieces = 4) => {
+      for (let i = 0; i < pieces; i++) {
+        const u0 = i / pieces
+        const u1 = Math.min(1, u0 + 0.62 / pieces)
+        ctx.beginPath()
+        ctx.moveTo(lerp(x1, x2, u0), lerp(y1, y2, u0))
+        ctx.lineTo(lerp(x1, x2, u1), lerp(y1, y2, u1))
+        ctx.stroke()
+      }
+    }
+
+    // Chalk head circle + X eyes
+    ctx.beginPath()
+    ctx.arc(-44, -6, 15, 0, Math.PI * 2)
+    ctx.stroke()
+    // Sprawled torso & spread-eagle limbs
+    chalkSeg(-29, -8, 14, -14, 4)
+    chalkSeg(-29, 4, 14, 12, 4)
+    chalkSeg(-18, -11, -6, -42, 3) // thrown-out glove arm
+    chalkSeg(-12, 8, 2, 40, 3) // other arm
+    chalkSeg(14, -14, 52, -32, 4) // bent leg 1
+    chalkSeg(14, 12, 54, 28, 4) // bent leg 2
+    // Comic X-eyes inside chalk head
+    ctx.lineWidth = 2.6
+    for (const [ex, ey] of [
+      [-49, -10],
+      [-39, -2],
+    ]) {
+      ctx.beginPath()
+      ctx.moveTo(ex - 3, ey - 3)
+      ctx.lineTo(ex + 3, ey + 3)
+      ctx.moveTo(ex + 3, ey - 3)
+      ctx.lineTo(ex - 3, ey + 3)
+      ctx.stroke()
+    }
+    ctx.restore()
+
+    // Orbiting cartoon golden dizzy stars hovering above the chalk head!
+    for (let s = 0; s < 4; s++) {
+      const a = t * 7.5 + (s * Math.PI) / 2
+      const sx = cx - 44 + Math.cos(a) * 20
+      const sy = cy - 14 + Math.sin(a) * 8
+      drawStarburst(ctx, sx, sy, 6.5, 2.8, 5, '#ffe44d', '#1b1e2c')
+    }
+  }
+
+  // Crimson fielder cap tumbled onto the grass beside the chalk outline
+  const capU = easeOutCubic(clamp((t - 0.1) / 0.36, 0, 1))
+  const capX = lerp(cx - 28, cx + 18, capU)
+  const capY = lerp(cy - 18, cy + 28, capU) - Math.sin(capU * Math.PI) * 44
+  ctx.save()
+  ctx.translate(capX, capY)
+  ctx.rotate(capU * 5.6 + 0.4)
+  ctx.fillStyle = '#c92a35'
+  ctx.beginPath()
+  ctx.arc(0, 0, 10, Math.PI, 0)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillStyle = '#8c1620'
+  ctx.fillRect(-2, -1, 14, 3.5)
+  ctx.restore()
+
+  // Blazing line-drive chrome ball zipping out of frame on entry
+  if (t < 0.34) {
+    const bu = clamp(t / 0.34, 0, 1)
+    drawChromeBall(ctx, lerp(-24, w + 34, bu), lerp(h * 0.78, h * 0.46, bu), 19, {
+      tint: '#fff2cc',
+      midTint: '#a63426',
+      darkTint: '#1c0a0a',
+      spin: t * 30,
+      decor: 'flaming',
+    })
+  }
+
+  // Impact flash when the line drive levels the shortstop
+  if (t >= hitT - 0.05 && t < hitT + 0.16) {
+    const u = (t - (hitT - 0.05)) / 0.21
+    drawStarburst(ctx, cx - 10, cy, 24 + u * 44, 10 + u * 20, 9, '#fff5a6', '#ff3b30')
+  }
+
+  // Celebratory pins popping champagne bottles on left & right ("NO SPARE!!")
+  const partyT = clamp((t - 0.28) / 0.72, 0, 1)
+  if (partyT > 0) {
+    const partyPins: readonly [number, number, number][] = [
+      [w * 0.16, h * 0.76, 1],
+      [w * 0.84, h * 0.76, -1],
+    ]
+    for (const [px, py, dir] of partyPins) {
+      const hop = Math.abs(Math.sin(t * 16 + dir)) * 8
+      drawGlossyPin(ctx, px, py - hop, 0.94, {
+        mood: 'cool',
+        hat: 'shades',
+        armWave: t * 22 * dir,
+      })
+
+      // Green champagne bottle tilted toward center
+      ctx.save()
+      ctx.translate(px + dir * 20, py - 8 - hop)
+      ctx.rotate(dir * 0.55)
+      ctx.fillStyle = '#186b3a'
+      ctx.strokeStyle = '#091f13'
+      ctx.lineWidth = 1.4
+      drawRoundRect(ctx, -6, -14, 12, 24, 4)
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = '#ffd54a'
+      ctx.fillRect(-5, -4, 10, 8)
+      ctx.fillStyle = '#186b3a'
+      ctx.fillRect(-3, -24, 6, 12)
+      ctx.restore()
+
+      // Popping champagne cork + fizzy golden-white spray droplets!
+      const sprayX = px + dir * 34
+      const sprayY = py - 30 - hop
+      const corkU = clamp(partyT * 1.4, 0, 1)
+      ctx.fillStyle = '#d9a05b'
+      ctx.fillRect(
+        sprayX + dir * corkU * 48,
+        sprayY - Math.sin(corkU * Math.PI) * 58 - corkU * 20,
+        6,
+        8,
+      )
+      for (let b = 0; b < 8; b++) {
+        const bu = (partyT * 2.2 + b * 0.13) % 1
+        const spread = (hash01(b * 19 + (dir > 0 ? 1 : 9)) - 0.5) * 26
+        ctx.fillStyle = b % 2 === 0 ? '#fffbe0' : '#ffe45c'
+        ctx.beginPath()
+        ctx.arc(
+          sprayX + dir * (10 + bu * 64) + spread * bu,
+          sprayY - bu * 42 + bu * bu * 32,
+          2.2 + (1 - bu) * 3.4,
+          0,
+          Math.PI * 2,
+        )
+        ctx.fill()
+      }
+    }
+
+    // Comic tilted yellow speech stamp: "NO SPARE!!"
+    const pop = easeOutBack(clamp(partyT / 0.25, 0, 1))
+    ctx.save()
+    ctx.translate(cx, h * 0.87)
+    ctx.rotate(-0.04)
+    ctx.scale(pop, pop)
+    ctx.fillStyle = '#ffe44d'
+    ctx.strokeStyle = '#141724'
+    ctx.lineWidth = 2.4
+    drawRoundRect(ctx, -84, -18, 168, 34, 8)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = '#141724'
+    ctx.font = 'italic 900 22px Impact, "Arial Black", sans-serif'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.fillText('NO SPARE!!', 0, 0)
+    ctx.restore()
+  }
+
+  drawChromeWordArt(ctx, opts?.headline ?? 'SHORTSTOP DOWN!!', w * 0.5, h * 0.2, (t - 0.34) / 0.3, {
+    size: 32,
+    hueTop: '#ffffff',
+    hueMid: '#ffdf4d',
+    hueBot: '#ff4252',
+    extrudeCol: '#24091c',
+    subtitle: opts?.subtitle ?? 'NO SPARE!! • MEDIC TO INFIELD.',
+  })
+
+  return t >= hitT - 0.04 && t < hitT + 0.1 ? 0.72 : 0
 }

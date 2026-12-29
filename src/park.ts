@@ -7,6 +7,7 @@ import {
   HZ,
   PIN_HEIGHT,
   center,
+  deadBodyPose,
   type Base,
   type BallWeight,
   type PitchPreview,
@@ -15,6 +16,7 @@ import {
   type Inning,
   type Park,
   type Pin,
+  type Vec,
 } from './contracts'
 import {
   buildStadium,
@@ -138,9 +140,28 @@ function createGroundCrew(scene:T.Scene,reg:ArtRegistry,textures:ParkTextures,lo
     new T.Vector3(0,0,-22.02),
     new T.Vector3(-10.6,0,-10.6),
   ]
-  // At rest park the ankle by the bag and extend the body away from the pins.
-  const rest = slots.map(s=>new T.Vector3(s.restX,0,s.restZ))
-  const restYaw = [-.55, -.65, -.85, .65, -2.356]
+  // Align each dead occupant's sprawled torso 1:1 with deadBodyPose(base) (Rapier collider center).
+  // In sprawl(), heels sit at local z=0 and the torso center sits at local z=+BODY_CENTER_Z.
+  const BODY_CENTER_Z = 1.02
+  const deadPoses = BASES.map((b) => deadBodyPose(b))
+  const rest = deadPoses.map(
+    (p) => new T.Vector3(p.pos.x - Math.sin(p.yaw) * BODY_CENTER_Z, 0, p.pos.z - Math.cos(p.yaw) * BODY_CENTER_Z),
+  )
+  const restYaw = [-.55, deadPoses[0].yaw, deadPoses[1].yaw, deadPoses[2].yaw, -2.356]
+  const memorialPos = BASES.map((b, i) => {
+    const p = deadPoses[i]
+    const c = center(b)
+    const l = Math.hypot(c.x, c.z) || 1
+    const fx = c.x / l, fz = c.z / l
+    // Place the fallen memorial cap beside the sprawled head on the infield side, well clear of Pin 1.
+    return new T.Vector3(
+      p.pos.x + Math.sin(p.yaw) * 0.55 - fx * 0.65,
+      0,
+      p.pos.z + Math.cos(p.yaw) * 0.55 - fz * 0.65,
+    )
+  })
+  const JOLT_DUR = 0.35
+  const joltAge = [99, 99, 99]
   const grip = new T.Vector3(), hand = new T.Vector3(), path = new T.Vector3()
   const cloud = new T.InstancedMesh(reg.geo(new T.PlaneGeometry(1,1)),
     reg.mat(new T.MeshBasicMaterial({alphaMap:textures.falloff,color:0xffb36b,
@@ -162,6 +183,15 @@ function createGroundCrew(scene:T.Scene,reg:ArtRegistry,textures:ParkTextures,lo
     for (let i=0;i<clouds.length;i++) clouds[i].born = -1
     cloud.count = 0
     scoring = false
+    joltAge[0] = joltAge[1] = joltAge[2] = 99
+  }
+  const triggerJolt = (base: Base) => {
+    joltAge[base - 1] = 0
+  }
+  const tickJolt = (dt: number) => {
+    for (let i = 0; i < 3; i++) {
+      if (joltAge[i] < JOLT_DUR) joltAge[i] += dt
+    }
   }
   const movingTo = (base:number) => {
     for(let i=0;i<4;i++) if (crews[i].active && crews[i].to === base) return true
@@ -172,11 +202,30 @@ function createGroundCrew(scene:T.Scene,reg:ArtRegistry,textures:ParkTextures,lo
     const visible = !movingTo(i+1)
     slot.memorial.visible = r.root.visible = visible
     if (!visible) return
-    r.root.position.copy(rest[i])
-    r.root.rotation.y = restYaw[i+1]
-    sprawl(r,1,0,0)
     const yaw = restYaw[i+1]
-    slot.memorial.position.set(rest[i].x+Math.sin(yaw)*2.32,0,rest[i].z+Math.cos(yaw)*2.32)
+    r.root.position.copy(rest[i])
+    const age = joltAge[i]
+    if (age < JOLT_DUR) {
+      const u = clamp(age / JOLT_DUR, 0, 1)
+      const env = Math.exp(-u * 4.2)
+      const hop = Math.sin(u * Math.PI) * 0.24 * (1 - u * 0.35)
+      const shake = Math.sin(u * Math.PI * 5) * env
+      r.root.position.y = hop
+      r.root.rotation.y = yaw + shake * 0.22
+      sprawl(r, 1, clamp(hop * 1.9, 0, 0.55), shake * 1.8)
+      r.body.rotation.z = shake * 0.32
+      r.head.rotation.y += shake * 0.55
+      r.leftArm.rotation.x -= hop * 2.2
+      r.rightArm.rotation.x -= hop * 1.9
+      r.shadow.position.y = 0.02 - hop
+    } else {
+      r.root.position.y = 0
+      r.root.rotation.y = yaw
+      r.body.rotation.z = 0
+      sprawl(r, 1, 0, 0)
+      r.shadow.position.y = 0.02
+    }
+    slot.memorial.position.copy(memorialPos[i])
   }
   const start = (from:number,to:number) => {
     const c = crews[from]
@@ -293,7 +342,7 @@ function createGroundCrew(scene:T.Scene,reg:ArtRegistry,textures:ParkTextures,lo
     cloud.count = count
     if (count) cloud.instanceMatrix.needsUpdate=true
   }
-  return {sync,clear,seated,animate,scoring:()=>scoring}
+  return {sync,clear,seated,animate,triggerJolt,tickJolt,scoring:()=>scoring}
 }
 
 export function createPark(low: boolean): Park {
@@ -985,10 +1034,56 @@ export function createPark(low: boolean): Park {
   runner.root.visible = false
   scene.add(runner.root)
 
-  // Fielder
+  // Fielder + flying crimson cap for line-drive knockouts
   const fielder = createHumanoidRig(reg, textures, {...defensePalette,role:'fielder'}, low)
   fielder.root.position.set(5, 0, -18)
   scene.add(fielder.root)
+
+  const fielderCap = new T.Group()
+  const fCapCrownMat = reg.mat(
+    low
+      ? new T.MeshLambertMaterial({ color: 0xc92a35 })
+      : new T.MeshStandardMaterial({ color: 0xc92a35, roughness: 0.7, metalness: 0.05 }),
+  )
+  const fCapBrimMat = reg.mat(
+    low
+      ? new T.MeshLambertMaterial({ color: 0x8c1620 })
+      : new T.MeshStandardMaterial({ color: 0x8c1620, roughness: 0.66, metalness: 0.06 }),
+  )
+  const fCapBtnMat = reg.mat(new T.MeshBasicMaterial({ color: 0xffefd2 }))
+  const fCapCrown = new T.Mesh(
+    reg.geo(new T.SphereGeometry(0.21, low ? 10 : 14, low ? 8 : 10, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+    fCapCrownMat,
+  )
+  fCapCrown.scale.set(1.0, 0.78, 1.08)
+  fCapCrown.position.y = 0.01
+  const fCapBrim = new T.Mesh(
+    reg.geo(new T.CylinderGeometry(0.19, 0.2, 0.024, low ? 10 : 14, 1, false, -0.9, 1.8)),
+    fCapBrimMat,
+  )
+  fCapBrim.position.set(0, 0.02, 0.14)
+  fCapBrim.rotation.x = 0.08
+  const fCapBtn = new T.Mesh(reg.geo(new T.SphereGeometry(0.025, 6, 6)), fCapBtnMat)
+  fCapBtn.position.set(0, 0.175, 0)
+  fielderCap.add(fCapCrown, fCapBrim, fCapBtn)
+  fielderCap.visible = false
+  scene.add(fielderCap)
+
+  const fielderCapShadow = new T.Mesh(
+    reg.geo(new T.PlaneGeometry(0.68, 0.68)),
+    reg.mat(
+      new T.MeshBasicMaterial({
+        map: textures.shadow,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.64,
+      }),
+    ),
+  )
+  fielderCapShadow.rotation.x = -Math.PI / 2
+  fielderCapShadow.position.y = 0.017
+  fielderCapShadow.visible = false
+  scene.add(fielderCapShadow)
 
   // Pitcher at top of center lane
   const pitcher = createHumanoidRig(
@@ -1201,6 +1296,14 @@ export function createPark(low: boolean): Park {
   let contactAge = 999
   let contactQuality = 0
   let contactPower = 0
+  let isCleanExit = false
+  let fireworkBurstIdx = 0
+  let lastAftermathSec = -1
+  let fielderKoActive = false
+  let fielderKoTick = -1
+  let fielderKoAge = 0
+  const fielderKoPos = new T.Vector3()
+  const fielderKoDir = new T.Vector3(0, 0, -1)
   let pachinkoCombo = 0
   let diveActive = false
   let diveTick = 0
@@ -1374,6 +1477,113 @@ export function createPark(low: boolean): Park {
     textures.scoreboardSurface?.draw(lastBoard, lastStandingMask)
   }
 
+  const triggerFielderKo = (pos: Vec, dir: Vec | undefined, tick: number, animTick: number) => {
+    fielderKoActive = true
+    fielderKoTick = tick
+    fielderKoAge = Math.max(0, (animTick - tick) / HZ)
+    fielderKoPos.set(pos.x, 0, pos.z)
+    const dx = dir?.x ?? 0
+    const dz = dir?.z ?? -1
+    const dl = Math.hypot(dx, dz)
+    if (dl > 1e-4) fielderKoDir.set(dx / dl, 0, dz / dl)
+    else fielderKoDir.set(0, 0, -1)
+    fielder.hat.visible = false
+    if (fielder.ring) fielder.ring.visible = false
+    fielderCap.visible = true
+    fielderCapShadow.visible = true
+    const koYaw = Math.atan2(fielderKoDir.x, fielderKoDir.z)
+    impact(pos.x, 0.3, pos.z, 1.65, koYaw)
+    spawnBurst(
+      pos.x,
+      0.45,
+      pos.z,
+      low ? 6 : 12,
+      6.4,
+      0x3da84a,
+      0xd99252,
+      fielderKoDir.x * 3.8,
+      fielderKoDir.z * 3.8,
+    )
+    spawnShockwave(pos.x, pos.z, 0xffe45c, 3.4, 0.38)
+    spawnShockwave(pos.x, pos.z, 0xff523b, 2.2, 0.28)
+    effects.triggerFielderHit({ x: pos.x, y: 1.0, z: pos.z }, fielderKoDir)
+  }
+
+  const updateFielderKo = (t: number) => {
+    const safeT = Math.max(0, t)
+    const TUMBLE = 0.35
+    const u = clamp(safeT / TUMBLE, 0, 1)
+    const ease = 1 - Math.pow(1 - u, 2.4)
+    const dist = ease * 2.15
+    const arcY = Math.sin(u * Math.PI) * 0.88
+    const afterT = Math.max(0, safeT - TUMBLE)
+    const bounceY = afterT > 0 ? Math.abs(Math.sin(afterT * 16)) * Math.exp(-afterT * 10) * 0.14 : 0
+    const koYaw = Math.atan2(fielderKoDir.x, fielderKoDir.z)
+    const fx = fielderKoPos.x + fielderKoDir.x * dist
+    const fz = fielderKoPos.z + fielderKoDir.z * dist
+
+    fielder.root.visible = true
+    fielder.root.position.set(fx, arcY + bounceY, fz)
+    fielder.root.rotation.set(0, koYaw, 0)
+    const fall = clamp(u * 1.18, 0, 1)
+    const airLift = Math.sin(u * Math.PI) * 0.85
+    const airStride = Math.sin(u * Math.PI * 2.5)
+    sprawl(fielder, fall, airLift, airStride)
+    fielder.body.rotation.x += Math.sin(u * Math.PI) * 0.35
+    fielder.body.rotation.z = Math.sin(u * Math.PI) * 0.45
+    fielder.shadow.position.y = 0.02 - (arcY + bounceY)
+    const shAtten = 1 / (1 + (arcY + bounceY) * 0.45)
+    fielder.shadow.scale.set((1 + 0.64 * fall) * shAtten, (1 + 1.27 * fall) * shAtten, 1)
+
+    // Flying crimson cap spinning out through the air and bouncing once on the infield grass
+    const px = -fielderKoDir.z
+    const pz = fielderKoDir.x
+    const capVx = fielderKoDir.x * 4.8 + px * 2.1
+    const capVz = fielderKoDir.z * 4.8 + pz * 2.1
+    const tFlight = Math.min(safeT, 1.18)
+    let capY = 0.045
+    if (safeT < 0.865) {
+      capY = Math.max(0.045, 1.82 + 4.8 * safeT - 8.0 * safeT * safeT)
+    } else if (safeT < 1.18) {
+      const b = (safeT - 0.865) / 0.315
+      capY = 0.045 + Math.sin(b * Math.PI) * 0.42
+    }
+    const capX = fielderKoPos.x + capVx * tFlight
+    const capZ = fielderKoPos.z + capVz * tFlight
+    fielderCap.visible = true
+    fielderCap.position.set(capX, capY, capZ)
+    if (safeT < 1.18) {
+      fielderCap.rotation.set(safeT * 13.5, safeT * 9.2 + koYaw, safeT * 10.4)
+    } else {
+      fielderCap.rotation.set(Math.PI - 0.14, 1.18 * 9.2 + koYaw, 0.12)
+    }
+    fielderCapShadow.visible = true
+    fielderCapShadow.position.set(capX, 0.017, capZ)
+    const capShScale = 1 / (1 + capY * 0.32)
+    fielderCapShadow.scale.setScalar(capShScale)
+
+    // Subtle comic spinning dizzy stars above the unconscious fielder's head
+    const headX = fx + fielderKoDir.x * 1.72
+    const headZ = fz + fielderKoDir.z * 1.72
+    effects.updateFielderStars(safeT >= 0.25, headX, 0.72 + arcY + bounceY, headZ, safeT)
+  }
+
+  const FIREWORK_SPOTS: readonly [number, number, number][] = [
+    [-12, 22, -45],
+    [13, 24, -46],
+    [0, 26, -48],
+    [-20, 19, -43],
+    [20, 20, -44],
+    [-6, 25, -49],
+    [7, 23, -47],
+    [0, 21, -44],
+  ]
+
+  const launchFireworkVolley = (idx: number) => {
+    const spot = FIREWORK_SPOTS[idx % FIREWORK_SPOTS.length]
+    effects.triggerFireworks(spot[0], spot[1], spot[2], idx)
+  }
+
   const resetPlayVisuals = (frame: Frame) => {
     crew.clear()
     fieldIdentity.reset()
@@ -1388,6 +1598,26 @@ export function createPark(low: boolean): Park {
     batter.head.rotation.set(0,0,0)
     batter.shadow.scale.setScalar(1)
     batter.shadow.position.z = 0
+    fielderKoActive = false
+    fielderKoTick = -1
+    fielderKoAge = 0
+    fielderCap.visible = fielderCapShadow.visible = false
+    fielder.hat.visible = true
+    if (fielder.ring) fielder.ring.visible = true
+    fielder.root.position.set(frame.fielder.x, frame.fielder.y, frame.fielder.z)
+    fielder.root.rotation.set(0, 0, 0)
+    fielder.body.rotation.set(0, 0, 0)
+    fielder.body.position.set(0, 0, 0)
+    fielder.head.rotation.set(0, 0, 0)
+    fielder.leftLeg.rotation.set(0, 0, 0)
+    fielder.rightLeg.rotation.set(0, 0, 0)
+    fielder.leftArm.rotation.set(0, 0, 0)
+    fielder.rightArm.rotation.set(0, 0, 0)
+    fielder.shadow.position.set(0, 0.02, 0)
+    fielder.shadow.scale.setScalar(1)
+    isCleanExit = false
+    fireworkBurstIdx = 0
+    lastAftermathSec = -1
     coastSteps = 0
     for(let i=0;i<flights.length;i++) {
       flights[i].age = 1
@@ -1503,23 +1733,45 @@ export function createPark(low: boolean): Park {
         contactAge = 0
         contactPower = clamp(ev.power ?? 1, 0, 2)
         contactQuality = clamp(ev.quality ?? 0.5, 0, 1)
+        const cleanExit = Boolean(ev.cleanExit || frame.cleanExit)
+        if (cleanExit) isCleanExit = true
         const hitWeight = ev.weight ?? frame.weight ?? frameWeight
-        const strike = slugger.strike(frame.ball,hitWeight,contactPower,contactQuality)
+        const strike = slugger.strike(frame.ball,hitWeight,contactPower,contactQuality,cleanExit)
         const pwr = clamp(ev.power ?? 1, 0.5, 2.0)
-        const squared = contactQuality >= 0.7 && contactPower >= 0.85
+        const squared = cleanExit || (contactQuality >= 0.7 && contactPower >= 0.85)
         const heavy = hitWeight === 16
-        effects.triggerContact(strike, frame.ballVel, pwr, contactQuality, hitWeight)
+        effects.triggerContact(strike, frame.ballVel, pwr, contactQuality, hitWeight, cleanExit)
         spawnBurst(
           strike.x,strike.y,strike.z,
-          low ? 4 : squared || heavy ? 10 : 6,
-          (squared ? 8.2 : 6.4) * pwr * (heavy ? 1.15 : 1),
-          heavy ? 0xff932e : squared ? 0xffdc42 : 0xffe484,
-          squared ? 0xfff8d6 : 0xffffff,
+          low ? (cleanExit ? 8 : 4) : cleanExit ? 16 : squared || heavy ? 10 : 6,
+          (cleanExit ? 10.6 : squared ? 8.2 : 6.4) * pwr * (heavy ? 1.15 : 1),
+          cleanExit ? 0xffffff : heavy ? 0xff932e : squared ? 0xffdc42 : 0xffe484,
+          cleanExit ? 0xffe44d : squared ? 0xfff8d6 : 0xffffff,
           (frame.ballVel?.x ?? 0)*.22,(frame.ballVel?.z ?? -18)*.22,
         )
         trailSize = 0
-        if (squared || heavy) spawnShockwave(frame.ball.x,frame.ball.z,heavy ? 0xffa642 : 0xfff7cd,2.25,.28)
-        spawnShockwave(frame.ball.x, frame.ball.z, squared ? 0xffdc42 : 0xffe47a, 2.6 + pwr * 1.25, 0.36)
+        if (cleanExit) {
+          impact(strike.x, strike.y, strike.z)
+          spawnShockwave(frame.ball.x, frame.ball.z, 0xffffff, 4.2, 0.34)
+          spawnShockwave(frame.ball.x, frame.ball.z, 0xffd93d, 5.8, 0.46)
+        } else {
+          if (squared || heavy) spawnShockwave(frame.ball.x,frame.ball.z,heavy ? 0xffa642 : 0xfff7cd,2.25,.28)
+          spawnShockwave(frame.ball.x, frame.ball.z, squared ? 0xffdc42 : 0xffe47a, 2.6 + pwr * 1.25, 0.36)
+        }
+      } else if (ev.kind === 'corpseHit') {
+        if (ev.base) crew.triggerJolt(ev.base)
+        const cp = ev.pos ?? (ev.base ? deadBodyPose(ev.base).pos : frame.ball)
+        const cyaw = ev.base ? deadBodyPose(ev.base).yaw : 0
+        impact(cp.x, Math.max(0.22, cp.y), cp.z, 1.5, cyaw)
+        spawnBurst(cp.x, Math.max(0.26, cp.y), cp.z, low ? 6 : 12, 5.4, 0xd88848, 0xffe44d)
+        spawnShockwave(cp.x, cp.z, 0xffd24a, 2.2, 0.30)
+        effects.triggerCorpseHit(cp)
+      } else if (ev.kind === 'fielderHit') {
+        if (!fielderKoActive) {
+          const fPos = frame.fielderDown?.pos ?? ev.pos ?? frame.fielder
+          const fDir = frame.fielderDown?.dir ?? frame.ballVel
+          triggerFielderKo(fPos, fDir, frame.fielderDown?.tick ?? ev.tick, animTick)
+        }
       } else if (ev.kind === 'rack') {
         const hitBase = ev.base ?? frame.base ?? 2
         fieldIdentity.onRackHit(hitBase)
@@ -1576,8 +1828,26 @@ export function createPark(low: boolean): Park {
       } else if (ev.kind === 'homer' || ev.kind === 'clear') {
         celebrateAge = 0
         if (ev.kind === 'homer') {
-          spawnBurst(frame.ball.x, Math.min(8, Math.max(1.5, frame.ball.y)), frame.ball.z, 20, 9.4, 0xffd54a, 0x3ef28f)
-          spawnShockwave(frame.ball.x, frame.ball.z, 0x3ef28f, 4.4, 0.48)
+          const cleanHomer = Boolean(ev.cleanExit || frame.cleanExit || isCleanExit)
+          if (cleanHomer) {
+            isCleanExit = true
+            if (fireworkBurstIdx === 0) {
+              launchFireworkVolley(0)
+              launchFireworkVolley(1)
+              launchFireworkVolley(2)
+              fireworkBurstIdx = 3
+            }
+          }
+          spawnBurst(
+            frame.ball.x,
+            Math.min(8, Math.max(1.5, frame.ball.y)),
+            frame.ball.z,
+            cleanHomer ? 24 : 20,
+            cleanHomer ? 10.6 : 9.4,
+            cleanHomer ? 0xffffff : 0xffd54a,
+            cleanHomer ? 0xffe44d : 0x3ef28f,
+          )
+          spawnShockwave(frame.ball.x, frame.ball.z, cleanHomer ? 0xffe44d : 0x3ef28f, cleanHomer ? 5.4 : 4.4, 0.48)
         } else {
           const rc = centers[(ev.base ?? frame.base ?? 2)-1]
           // A sweep supersedes the individual pin ripples.
@@ -1598,6 +1868,11 @@ export function createPark(low: boolean): Park {
       lockPower(frame.powerLocked,frame)
     }
 
+    if (frame.cleanExit) isCleanExit = true
+    if (frame.fielderDown && !fielderKoActive) {
+      triggerFielderKo(frame.fielderDown.pos, frame.fielderDown.dir, frame.fielderDown.tick, animTick)
+    }
+    crew.tickJolt(dt)
     if (frame.dive && !diveActive) {
       triggerDive(frame,frame.dive.quality)
     }
@@ -1739,15 +2014,21 @@ export function createPark(low: boolean): Park {
       }
     }
 
-    // --- 3. Fielder Posture, Windup & Spare-Attempt Aim Telegraph ---
-    const windup = !frame.play ? frame.windup : undefined
+    // --- 3. Fielder Posture, Knockout Ragdoll, Windup & Spare-Attempt Aim Telegraph ---
+    const windup = !frame.play && !fielderKoActive ? frame.windup : undefined
     const fdx = frame.fielder.x - prevFielderX
     const fdz = frame.fielder.z - prevFielderZ
     const fSpeed = Math.hypot(fdx, fdz)
-    fielder.root.position.set(frame.fielder.x, frame.fielder.y, frame.fielder.z)
-    fielder.root.visible = frame.tick > 42 || !!frame.shift
+    if (!fielderKoActive) {
+      fielder.root.position.set(frame.fielder.x, frame.fielder.y, frame.fielder.z)
+      fielder.root.visible = frame.tick > 42 || !!frame.shift
+      effects.updateFielderStars(false, 0, 0, 0, 0)
+    } else {
+      fielderKoAge = fielderKoTick >= 0 ? Math.max(fielderKoAge + dt, (animTick - fielderKoTick) / HZ) : fielderKoAge + dt
+      updateFielderKo(fielderKoAge)
+    }
     const reading = batting && !lane.guide.visible && !hasContact && !frame.play && frame.tick <= (frame.contactTick ?? CONTACT)
-    zone.visible = reading && !!frame.shift
+    zone.visible = reading && !!frame.shift && !fielderKoActive
     if (zone.visible) {
       // Centre over the fielder. Bias the ellipse toward the covered side.
       const bias = frame.shift === 'left' ? -.64 : frame.shift === 'right' ? .64 : 0
@@ -1774,7 +2055,12 @@ export function createPark(low: boolean): Park {
     let holdBallY = frame.ball.y
     let holdBallZ = frame.ball.z
 
-    if (windup) {
+    if (fielderKoActive) {
+      aimLaneMesh.visible = false
+      aimCenterMesh.visible = false
+      aimReticle.visible = false
+      aimDot.visible = false
+    } else if (windup) {
       const wProgress = clamp(
         (frame.tick - windup.startTick) / Math.max(1, windup.releaseTick - windup.startTick),
         0,
@@ -1922,29 +2208,34 @@ export function createPark(low: boolean): Park {
     if (trailMesh.visible) {
       const spareInFlight = returnAge < 3.5 && !frame.play
       const isHomerBall = ballAlt > 1.5 || frame.play?.result === 'homer'
+      const cleanComet = isCleanExit && hasContact && !spareInFlight
       trailMat.color.setHex(
         insideTrailActive
           ? 0xff3046
           : spareInFlight
             ? 0xff5a22
-            : isHomerBall
-              ? pachinkoCombo >= 2
-                ? 0xff5268
-                : pachinkoCombo === 1
-                  ? 0xffda45
-                  : 0x4af59b
-              : hasContact && frameWeight === 16
-                ? 0xff8524
-                : hasContact && frameWeight === 8
-                    ? 0xffd872
-                  : contactQuality > .7
-                    ? 0xffdc42
-                    : 0xffac62,
+            : cleanComet
+              ? animTick % 6 < 3
+                ? 0xfff8cc
+                : 0xffdf4d
+              : isHomerBall
+                ? pachinkoCombo >= 2
+                  ? 0xff5268
+                  : pachinkoCombo === 1
+                    ? 0xffda45
+                    : 0x4af59b
+                : hasContact && frameWeight === 16
+                  ? 0xff8524
+                  : hasContact && frameWeight === 8
+                      ? 0xffd872
+                    : contactQuality > .7
+                      ? 0xffdc42
+                      : 0xffac62,
       )
       if (!hasContact && !insideTrailActive && Math.abs(spin)>.04) trailMat.color.setHex(0x54dbff)
-      trailMat.opacity = spareInFlight ? .86 : hasContact ? .66+.24*contactQuality : .52
+      trailMat.opacity = cleanComet ? .96 : spareInFlight ? .86 : hasContact ? .66+.24*contactQuality : .52
       const weightWidth = frameWeight === 16 ? 1.24 : frameWeight === 8 ? 0.9 : 1.0
-      const radius = (spareInFlight ? .21 : (.145+.085*contactQuality+.055*Math.min(1,ballAlt))) * weightWidth
+      const radius = (spareInFlight ? .21 : (.145+.085*contactQuality+.055*Math.min(1,ballAlt))) * weightWidth * (cleanComet ? 1.42 : 1.0)
       for (let i=0;i<trailSize;i++) {
         const idx = (trailHead-i+TRAIL_COUNT)%TRAIL_COUNT
         const tp = trailPos[idx]
@@ -2063,8 +2354,8 @@ export function createPark(low: boolean): Park {
         spawnBurst(barrel.x,barrel.y,barrel.z,(full ? 28 : 12)>>(low ? 1 : 0),full ? 4.6 : 2.8,0xffc425,full ? 0xfffbe0 : 0xffe27a)
       }
     }
-    effects.updateSwingArc(atBat && swingAge < .22,batter.root.position.x,batter.root.position.z,
-      swingAge,lockedPower,contactQuality,frameWeight)
+    effects.updateSwingArc(atBat && swingAge < .24,batter.root.position.x,batter.root.position.z,
+      swingAge,lockedPower,contactQuality,frameWeight,isCleanExit)
 
     // --- 7. Active Runner & Cyan Basepath Progress Wake ---
     runner.root.visible = showRunner && !isDead
@@ -2363,7 +2654,8 @@ export function createPark(low: boolean): Park {
     )
     const showShell =
       !windupHoldBall &&
-      ((hasContact && contactAge > .04 && contactAge < 0.7 && !frame.base) ||
+      ((hasContact && contactAge > .04 && contactAge < (isCleanExit ? 2.8 : 0.7) && !frame.base) ||
+        isCleanExit ||
         frame.play?.result === 'homer' ||
         spareInFlightNow)
     effects.updateBallShell(
@@ -2373,6 +2665,7 @@ export function createPark(low: boolean): Park {
       frameWeight,
       frame.play?.result === 'homer' || ballAlt > 1.8,
       pachinkoCombo,
+      isCleanExit && hasContact && !spareInFlightNow,
     )
     effects.step(dt)
   }
@@ -2390,12 +2683,19 @@ export function createPark(low: boolean): Park {
   // The score is final. Let the ball roll out and the cap land on its own
   // clock so the next pitch can begin immediately.
   function aftermath(frame: Frame, seconds: number) {
-    officiate(frame.play,seconds)
-    crew.animate(seconds,frame.play?.result==='death')
-    if (crew.scoring()) ump.root.position.x = 0.32+2.35*T.MathUtils.smoothstep(seconds,.44,1.22)
+    const safeSec = Number.isFinite(seconds) ? Math.max(0, seconds) : 0
+    const aftermathDt =
+      lastAftermathSec < 0 || safeSec < lastAftermathSec ? 0 : clamp(safeSec - lastAftermathSec, 0, 0.08)
+    lastAftermathSec = safeSec
+    officiate(frame.play,safeSec)
+    crew.animate(safeSec,frame.play?.result==='death')
+    if (crew.scoring()) ump.root.position.x = 0.32+2.35*T.MathUtils.smoothstep(safeSec,.44,1.22)
+    if (fielderKoActive) {
+      updateFielderKo(fielderKoAge + safeSec)
+    }
     if (frame.play?.result === 'death') {
       trailMesh.visible = false
-      const t = Math.min(seconds, 0.62)
+      const t = Math.min(safeSec, 0.62)
       const fall = Math.min(t, 0.46)
       const bounce = Math.max(0, t - 0.46)
       fallenCap.position.set(
@@ -2405,7 +2705,7 @@ export function createPark(low: boolean): Park {
       )
       // Deflect the stopped pitch clear of the collapsed torso. Only the
       // presentation rolls out, leaving the recorded simulation untouched.
-      const deflect = 1-(1-clamp(seconds/.57,0,1))**2
+      const deflect = 1-(1-clamp(safeSec/.57,0,1))**2
       ballMesh.position.set(frame.ball.x+1.59*deflect,frame.ball.y,frame.ball.z-.39*deflect)
       ballMesh.rotation.set(0,.27*deflect,-4.06*deflect)
       ballShadow.position.set(ballMesh.position.x,.017,ballMesh.position.z)
@@ -2416,8 +2716,15 @@ export function createPark(low: boolean): Park {
       return
     }
     if (frame.play?.result === 'homer' || frame.play?.result === 'clear') {
-      const energy = clamp(1 - seconds / 2.8, 0, 1)
-      stadium.updateCrowd(energy, frame.coastTick ?? frame.tick + Math.floor(seconds * 120))
+      const energy = clamp(1 - safeSec / 2.8, 0, 1)
+      stadium.updateCrowd(energy, frame.coastTick ?? frame.tick + Math.floor(safeSec * 120))
+      if (frame.play?.result === 'homer' && (isCleanExit || frame.cleanExit)) {
+        const volleyTimes = [0.05, 0.25, 0.55, 0.95, 1.45, 2.0, 2.6, 3.25]
+        while (fireworkBurstIdx < volleyTimes.length && safeSec >= volleyTimes[fireworkBurstIdx]) {
+          launchFireworkVolley(fireworkBurstIdx++)
+        }
+        if (aftermathDt > 0) effects.step(aftermathDt)
+      }
     }
   }
 
