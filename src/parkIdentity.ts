@@ -297,14 +297,15 @@ export function createFieldIdentity(
         map: tex ?? null,
         color: tex ? 0xffffff : BASE_COLORS[base],
         transparent: true,
-        depthWrite: false,
+        alphaTest: 0.2,
+        depthWrite: true,
       }),
     )
     const mesh = new T.Mesh(crestGeo, mat)
     // Elevated cleanly above the back-row pin heads (y = 0.94) so 3B/2B/1B read 100% clear from home plate
     mesh.position.set(hx, 0.94, hz)
     mesh.rotation.set(-0.24, yaw, 0, 'YXZ')
-    mesh.renderOrder = 3
+    mesh.renderOrder = 6
     scene.add(mesh)
 
     const card: CrestCard = {
