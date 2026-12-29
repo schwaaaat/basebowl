@@ -1,4 +1,4 @@
-import {CONTACT,HZ,type Base,type Frame,type PitchZone,type Play,type Shift} from './contracts'
+import {CONTACT,HZ,type BallWeight,type Base,type Frame,type PitchZone,type Play,type Shift} from './contracts'
 import {DIVE_GAIN,SIDE} from './engine'
 import type {CareerStats} from './stats'
 
@@ -14,6 +14,7 @@ const seconds=(ticks:number)=>(ticks/HZ).toFixed(2)+' s'
 const pad=(n:number)=>String(n).padStart(2,'0')
 
 export type SwingTelemetry = {
+  powerLocked?:number,weight?:BallWeight,fanHits?:number,
   releaseTick:number|null,
   /** Zero when the bat never met the ball. */
   contactTick:number,
@@ -24,7 +25,21 @@ export type SwingTelemetry = {
 }
 
 /** Plain text. `primary` is the lesson and carries the base name, `detail` is the numbers behind it. */
+const WEIGHTS:Record<BallWeight,string>={8:'Flyer',12:'Curve',16:'Anvil'}
+export function formatWeightBadge(weight?:BallWeight):string{
+  return weight===undefined?'':join(weight+' lb',WEIGHTS[weight])
+}
+
 export function formatSwingTelemetry(params:SwingTelemetry):{primary:string,detail:string}{
+  const {primary,detail}=swingCall(params)
+  const {weight,powerLocked,fanHits=0}=params
+  const power=powerLocked!==undefined&&Number.isFinite(powerLocked)&&'Arrow power '+Math.round(powerLocked*100)+'%'
+  const bonus=params.play.result==='homer'&&fanHits>0
+    &&`${fanHits} fan${fanHits===1?'':'s'} bonked · +${fanHits} bonus`
+  return {primary,detail:join(detail,formatWeightBadge(weight),power,bonus)}
+}
+
+function swingCall(params:SwingTelemetry):{primary:string,detail:string}{
   const {play,lean,dive}=params, {result,down}=play
   const reach='Lean '+Math.round(Math.max(0,Math.min(1,lean))*100)+'%'
   if(result==='death') return {primary:'Inside pitch · Swing early or bail',detail:reach+' · Fatal above '+FATAL_LEAN*100+'%'}
@@ -119,6 +134,10 @@ export function formatCareerLedger(career:CareerStats,today:{date:string,seed:nu
     +stats(stat('Lifetime runs',career.totalRuns),stat('Innings',career.innings),stat('Best inning',career.bestRuns),
       stat('Hits',career.totalHits),stat('Clears',career.totalClears),stat('Homers',career.totalHomers),
       stat('Turkeys',career.totalTurkeys),stat('Saved by dive',career.totalDivesSaved),stat('Best streak',career.bestStreak))
+    +stats(stat('Bleacher Casualties',career.totalFanKills),stat('Best Pachinko Combo',career.bestFanCombo),
+      stat('Diehard Bonus',career.totalFanBonus))
+    +(career.totalFanKills>0?'<p>Protective netting status: under committee review.</p>':'')
+    +stats(stat('Pitch strikeouts',career.pitchStrikeouts),stat('Pitch outs',career.pitchOuts))
     +`<h4>Spray chart</h4>`+spray('hits',career.baseHits)+spray('clears',career.baseClears)
     +`<div class="memorial">Lifetime memorial toll: <b>${escapeHtml(career.totalDeaths)}</b></div>`
     +`<h4>Daily challenge ${escapeHtml(today.date)}</h4>`

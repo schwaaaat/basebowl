@@ -10,6 +10,8 @@ export type CareerStats = {
   totalTurkeys:number, totalDivesSaved:number,
   /** The lifetime memorial toll. */
   totalDeaths:number,
+  totalFanKills:number, bestFanCombo:number, totalFanBonus:number,
+  pitchStrikeouts:number, pitchOuts:number,
   bestStreak:number,
   /** The spray chart. Hits include clears. Homers have no base, and innings from before the chart are not in it,
    * so these can sum to less than `totalHits`. */
@@ -19,12 +21,14 @@ export type CareerStats = {
 }
 /** A `BoxScore` fits as is. Turkeys and saving dives are counted by the caller. The spray chart is read from `history`. */
 export type InningSummary = {hits:number,clears:number,homers:number,turkeys?:number,divesSaved?:number,bestStreak:number,
+  fanKills?:number,bestFanCombo?:number,fanBonus?:number,pitchStrikeouts?:number,pitchOuts?:number,
   history?:readonly {result:Result,base?:Base}[]}
 
 const KEY='dbl.career', LEGACY='dbl.best', RECENT=5
 
 export function freshCareer():CareerStats{
   return {innings:0,bestRuns:0,totalRuns:0,totalHits:0,totalClears:0,totalHomers:0,totalTurkeys:0,totalDivesSaved:0,
+    totalFanKills:0,bestFanCombo:0,totalFanBonus:0,pitchStrikeouts:0,pitchOuts:0,
     totalDeaths:0,bestStreak:0,baseHits:[0,0,0],baseClears:[0,0,0],recent:[],daily:null}
 }
 
@@ -86,6 +90,8 @@ export function loadCareer(storage?:Pick<Storage,'getItem'>|null):CareerStats{
     totalRuns:count(s.totalRuns),totalHits:count(s.totalHits),totalClears:count(s.totalClears),
     totalHomers:count(s.totalHomers),totalTurkeys:count(s.totalTurkeys),totalDivesSaved:count(s.totalDivesSaved),
     totalDeaths:count(s.totalDeaths),bestStreak:count(s.bestStreak),
+    totalFanKills:count(s.totalFanKills),bestFanCombo:count(s.bestFanCombo),totalFanBonus:count(s.totalFanBonus),
+    pitchStrikeouts:count(s.pitchStrikeouts),pitchOuts:count(s.pitchOuts),
     baseHits:readBases(s.baseHits),baseClears:readBases(s.baseClears),
     recent:readRecent(s.recent),daily:readDaily(s.daily),
   }
@@ -101,7 +107,7 @@ export function saveCareer(stats:CareerStats,storage?:Pick<Storage,'setItem'>|nu
 }
 
 type Total='innings'|'totalRuns'|'totalHits'|'totalClears'|'totalHomers'|'totalTurkeys'|'totalDivesSaved'|'totalDeaths'
-const MILESTONES:[Total,number,string][]=[
+const MILESTONES:[Total|'totalFanKills'|'bestFanCombo',number,string][]=[
   ['innings',1,'First inning on file. The league has opened a folder.'],
   ['innings',100,'100 innings. The folder is now a cabinet.'],
   ['totalRuns',100,'100 lifetime runs. The total is entered in ink.'],
@@ -115,6 +121,10 @@ const MILESTONES:[Total,number,string][]=[
   ['totalDeaths',10,'10 lifetime fatalities. The league has ordered more forms.'],
   ['totalDeaths',50,'50 lifetime fatalities. The memorial wall gains a second wall.'],
   ['totalDeaths',100,'100 lifetime fatalities. Recruitment is described as steady.'],
+  ['totalFanKills',1,'First spectator casualty on file. Netting proposal tabled.'],
+  ['totalFanKills',10,'10 bleacher casualties. The fans remain literally diehard.'],
+  ['totalFanKills',50,'50 bleacher casualties. Attendance sets a franchise record.'],
+  ['bestFanCombo',4,'Four-skull home run. Insurance inquiries have been redirected.'],
 ]
 
 /** Pure. Call once per completed inning. The daily record is tracked when `dailyDate` is given. */
@@ -145,6 +155,11 @@ export function recordInning(career:CareerStats,inning:Inning,summary:InningSumm
     totalTurkeys:career.totalTurkeys+(summary.turkeys??0),
     totalDivesSaved:career.totalDivesSaved+(summary.divesSaved??0),
     totalDeaths:career.totalDeaths+deaths,
+    totalFanKills:career.totalFanKills+count(summary.fanKills),
+    bestFanCombo:Math.max(career.bestFanCombo,count(summary.bestFanCombo)),
+    totalFanBonus:career.totalFanBonus+count(summary.fanBonus),
+    pitchStrikeouts:career.pitchStrikeouts+count(summary.pitchStrikeouts),
+    pitchOuts:career.pitchOuts+count(summary.pitchOuts),
     bestStreak:Math.max(career.bestStreak,summary.bestStreak),
     baseHits,baseClears,
     recent:[{runs,hits,clears,homers,deaths,...(opts.dailyDate&&{daily:true})},...career.recent.map(r=>({...r}))].slice(0,RECENT),

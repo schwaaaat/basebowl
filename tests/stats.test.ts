@@ -5,7 +5,7 @@ import {decide} from '../src/defense'
 import {createSimulation,initEngine} from '../src/engine'
 import {apply,fresh,freshBox,recordPlay,resolve} from '../src/rules'
 import {dailySeed,freshCareer,loadCareer,recordInning,saveCareer,type CareerStats} from '../src/stats'
-import {formatCareerLedger,formatPlayChip,formatShiftRead,formatSwingTelemetry,type SwingTelemetry} from '../src/hud'
+import {formatCareerLedger,formatPlayChip,formatShiftRead,formatSwingTelemetry,formatWeightBadge,type SwingTelemetry} from '../src/hud'
 
 const freeze=<T>(v:T):T=>{
   if(typeof v==='object'&&v!==null){Object.values(v).forEach(freeze);Object.freeze(v)}
@@ -82,6 +82,7 @@ test('recording an inning is pure, adds totals and keeps the last five, newest f
   assert.deepEqual(career.recent.map(r=>r.runs),[7,6,5,4,3])
   const {recent,...totals}=career
   assert.deepEqual(totals,{innings:7,bestRuns:7,totalRuns:28,totalHits:14,totalClears:7,totalHomers:7,
+    totalFanKills:0,bestFanCombo:0,totalFanBonus:0,pitchStrikeouts:0,pitchOuts:0,
     totalTurkeys:7,totalDivesSaved:7,totalDeaths:7,bestStreak:7,baseHits:[0,0,0],baseClears:[0,0,0],daily:null})
 })
 
@@ -275,4 +276,65 @@ test('the almanac shows today only, and escapes everything it is given',()=>{
   const out=formatCareerLedger(dirty,{date:evil,seed:7})
   assert.ok(!out.includes('<img'))
   assert.ok(!out.includes('"a()"'))
+})
+
+test('pre-Diehard saves retain their history and start both new ledgers at zero',()=>{
+  const old={innings:4,totalDeaths:2,bestRuns:8,baseHits:[2,3,4],recent:[{runs:8,hits:5,clears:2,homers:1,deaths:2}]}
+  const read=(extra={})=>loadCareer(store({'dbl.career':JSON.stringify({...old,...extra})}))
+  assert.deepEqual(read(),{...freshCareer(),...old})
+  assert.deepEqual(read({totalFanKills:-4,bestFanCombo:'4',totalFanBonus:null,pitchStrikeouts:[],pitchOuts:2.9}),
+    {...freshCareer(),...old,pitchOuts:2})
+})
+
+test('fan milestones cross once, recording the longest single chain independently of totals',()=>{
+  const file=(career:CareerStats,fanKills:number,bestFanCombo:number,fanBonus:number)=>
+    recordInning(freeze(career),inning(0),{...none,fanKills,bestFanCombo,fanBonus})
+  const first=file({...freshCareer(),innings:1},9,3,7)
+  assert.deepEqual(first.milestones,['First spectator casualty on file. Netting proposal tabled.'])
+  const ten=file(first.next,5,5,5)
+  assert.deepEqual(ten.milestones,['10 bleacher casualties. The fans remain literally diehard.',
+    'Four-skull home run. Insurance inquiries have been redirected.'])
+  const fifty=file(ten.next,36,4,36)
+  assert.deepEqual(fifty.milestones,['50 bleacher casualties. Attendance sets a franchise record.'])
+  assert.deepEqual([fifty.next.totalFanKills,fifty.next.bestFanCombo,fifty.next.totalFanBonus,fifty.next.totalDeaths],
+    [50,5,48,0])
+  const again=file(fifty.next,6,6,6)
+  assert.deepEqual(again.milestones,[])
+  assert.equal(again.next.bestFanCombo,6)
+  const storage=store()
+  saveCareer(again.next,storage)
+  assert.deepEqual(loadCareer(storage),again.next)
+})
+
+test('pitching totals survive batting innings and reloads without counting strikeouts twice',()=>{
+  let career=freshCareer()
+  for(const stats of [{pitchStrikeouts:2,pitchOuts:3},{},{pitchStrikeouts:1,pitchOuts:3}])
+    career=recordInning(freeze(career),inning(0),{...none,...stats}).next
+  const storage=store()
+  saveCareer(career,storage)
+  const saved=loadCareer(storage)
+  assert.deepEqual([saved.pitchStrikeouts,saved.pitchOuts],[3,6])
+})
+
+test('weight and locked power accompany the call, with fan bonuses only on homers',()=>{
+  assert.deepEqual([formatWeightBadge(),formatWeightBadge(8),formatWeightBadge(12),formatWeightBadge(16)],
+    ['','8 lb · Flyer','12 lb · Curve','16 lb · Anvil'])
+  const homer=call({play:play('homer'),weight:16,powerLocked:.978,fanHits:4})
+  assert.match(homer.detail,/16 lb · Anvil · Arrow power 98% · 4 fans bonked · \+4 bonus/)
+  assert.match(call({play:play('homer'),fanHits:1}).detail,/1 fan bonked · \+1 bonus/)
+  assert.doesNotMatch(call({play:play('homer'),fanHits:0}).detail,/bonus|power|lb/)
+  const miss=call({play:play('whiff'),powerLocked:0,weight:8,fanHits:3})
+  assert.match(miss.detail,/8 lb · Flyer · Arrow power 0%/)
+  assert.doesNotMatch(miss.detail,/bonus/)
+})
+
+test('the almanac escapes all new counters and only reports netting after a casualty',()=>{
+  const today=dailySeed()
+  assert.doesNotMatch(formatCareerLedger(freshCareer(),today),/netting/)
+  const dirty={...freshCareer(),totalFanKills:'<img>',bestFanCombo:'<img>',totalFanBonus:'<img>',
+    pitchStrikeouts:'<img>',pitchOuts:'<img>'} as unknown as CareerStats
+  const html=formatCareerLedger(dirty,today)
+  assert.doesNotMatch(html,/<img>/)
+  assert.equal(html.match(/&#60;img&#62;/g)?.length,5)
+  assert.match(formatCareerLedger({...freshCareer(),totalFanKills:1},today),/Protective netting status: under committee review\./)
 })
