@@ -338,3 +338,45 @@ test('the almanac escapes all new counters and only reports netting after a casu
   assert.equal(html.match(/&#60;img&#62;/g)?.length,5)
   assert.match(formatCareerLedger({...freshCareer(),totalFanKills:1},today),/Protective netting status: under committee review\./)
 })
+
+test('timing is measured from the plate tick of the ball that was thrown',()=>{
+  for(const [weight,contact] of [[8,168],[12,180],[16,194]] as const){
+    // Told outright, or worked out from the weight.
+    for(const clock of [{expectedContactTick:contact},{weight}]){
+      const at=(offset:number,over={})=>call({releaseTick:contact+offset,contactTick:contact+offset,play:play('clear',{base:2,down:10}),...clock,...over}).detail
+      assert.match(at(0),/^Dead center/)
+      assert.match(at(3),/^\+3 ticks · Late/)
+      assert.match(at(-19),/^-1 tick · Early/)
+      assert.match(at(-15,{powerLocked:1}),/^Locked 100% · \+3 ticks late for 3B/)
+      assert.match(at(17,{powerLocked:1}),/^Locked 100% · -1 tick early for 1B/)
+    }
+    const whiff=(releaseTick:number)=>call({releaseTick,contactTick:0,weight,play:play('whiff')}).primary
+    assert.match(whiff(contact-25),/^Too early/)
+    assert.match(whiff(contact+25),/^Too late/)
+  }
+  // The engine's own clock wins over the usual one for that weight.
+  assert.match(call({releaseTick:150,weight:8,expectedContactTick:150,play:play('safe',{base:2})}).detail,/^Dead center/)
+})
+
+test('a locked swing gets one lesson for the arrows and one for the plate',()=>{
+  const at=(over:Partial<SwingTelemetry>)=>call({powerLocked:1,play:play('clear',{base:2,down:10}),...over}).detail
+  assert.match(at({}),/^Locked 100% · Dead center on 2B/)
+  assert.match(at({powerLocked:.72,powerTick:93}),/^Lock later at the arrows \(72%\)/)
+  assert.match(at({powerLocked:.72,powerTick:137,releaseTick:165}),/^Lock sooner at the arrows \(72%\) · \+3 ticks late for 3B/)
+  // Tick 115 is on the arrows for 12 lb, late for 8 and early for 16.
+  assert.match(at({powerLocked:.97,powerTick:115,weight:8}),/^Lock sooner/)
+  assert.match(at({powerLocked:.97,powerTick:115,weight:16}),/^Lock later/)
+  // Without the tick there is no direction to give.
+  assert.match(at({powerLocked:.72}),/^Lock right at the arrows \(72%\)/)
+  assert.doesNotMatch(call({play:play('clear',{base:2,down:10})}).detail,/arrows|2B/)
+})
+
+test('swings between the bases are judged against the diamond',()=>{
+  const at=(offset:number,result:Result,powerLocked:number)=>call({releaseTick:CONTACT+offset,powerLocked,play:play(result)})
+  assert.match(at(9,'homer',1).detail,/^Locked 100% · Dead center on ◆ HR/)
+  assert.match(at(-10,'homer',1).detail,/-1 tick early for ◆ HR/)
+  assert.equal(at(9,'homer',1).primary,'Home run · Fence cleared')
+  assert.match(at(-9,'miss',.65).primary,/^Fly ball short · Lock more power/)
+  assert.match(at(11,'miss',1).primary,/^Just off ◆ HR/)
+  assert.match(at(11,'miss',1).detail,/\+2 ticks late for ◆ HR/)
+})

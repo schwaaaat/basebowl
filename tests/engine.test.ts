@@ -1,8 +1,8 @@
 import test from 'node:test'
 import { createHash } from 'node:crypto'
-import { ARROW_TICK, ARROW_WINDOW, powerAtTick, weightForSeed } from '../src/engine'
+import { ARROW_TICK, ARROW_WINDOW, arrowTickFor, contactTickFor, powerAtTick, weightForSeed } from '../src/engine'
 import assert from 'node:assert/strict'
-import { center, CONTACT, FENCE, HZ, type Decisions, type GameEvent, type Swing } from '../src/contracts'
+import { center, CONTACT, FENCE, HZ, type Base, type BallWeight, type Decisions, type GameEvent, type Swing } from '../src/contracts'
 import { decide } from '../src/defense'
 import { resolve } from '../src/rules'
 import { createSimulation, DIVE_GAIN, DIVE_MAX, DIVE_MIN, DIVE_PENALTY, initEngine, pitchZoneFor, replay, SHIFT_POS } from '../src/engine'
@@ -142,10 +142,10 @@ function live(input:Swing){
 test('arrow power locks once and changes exit speed independently of aim',()=>{
   assert.equal(powerAtTick(ARROW_TICK),1)
   for(const sign of [-1,1]){
-    assert.ok(Math.abs(powerAtTick(ARROW_TICK+sign*ARROW_WINDOW)-.45)<1e-12)
-    assert.equal(powerAtTick(ARROW_TICK+sign*100),.35)
+    assert.ok(Math.abs(powerAtTick(ARROW_TICK+sign*ARROW_WINDOW)-.55)<1e-12)
+    assert.equal(powerAtTick(ARROW_TICK+sign*100),.45)
   }
-  for(const [power,powerTick,expected] of [[undefined,115,1],[undefined,145,.45],[.1,undefined,.25]] as const){
+  for(const [power,powerTick,expected] of [[undefined,115,1],[undefined,147,.55],[.1,undefined,.25]] as const){
     const input = {...swing(180),power,powerTick}
     const sim = live(input)
     try {
@@ -154,7 +154,7 @@ test('arrow power locks once and changes exit speed independently of aim',()=>{
       assert.ok(Math.abs(f.powerLocked!-expected)<1e-10)
       sim.until('contact')
       assert.equal(f.lean,f.powerLocked)
-      assert.ok(Math.abs(Math.hypot(f.ballVel!.x,f.ballVel!.z)-(12+30*expected))<1e-5)
+      assert.ok(Math.abs(Math.hypot(f.ballVel!.x,f.ballVel!.z)-(12+30*(1-.35*(1-expected))))<1e-5)
       assert.equal(replay(input,{decide,resolve}).events.filter(e=>e.kind==='powerLock').length,1)
     } finally { sim.dispose() }
   }
@@ -522,4 +522,65 @@ test('releasing at the same time can clip or miss an off-centre pitch with a sho
   assert.equal(edge.play.result,'miss')
   assert.equal(result(1,136).play.base,2)
   assert.equal(result(2,0).play.base,2)
+})
+
+const WEIGHTS = [8,12,16] as const
+test('a lock is perfect as the ball crosses the arrows, whatever it weighs',()=>{
+  assert.deepEqual(WEIGHTS.map(w=>contactTickFor(w)),[168,180,194])
+  assert.deepEqual([168,180,194].map(t=>arrowTickFor(t)),[107,115,124])
+  assert.equal(arrowTickFor(),ARROW_TICK)
+  for(const weight of WEIGHTS){
+    const contact = contactTickFor(weight), arrow = arrowTickFor(contact)
+    for(let d=-4;d<=4;d++) assert.equal(powerAtTick(arrow+d,contact),1)
+    let last = 1
+    for(let d=5;d<=60;d++){
+      const power = powerAtTick(arrow+d,contact)
+      assert.equal(power,powerAtTick(arrow-d,contact))
+      assert.ok(power>=.45 && (power<last || power===.45))
+      last = power
+    }
+    assert.ok(powerAtTick(arrow+5,contact)>.99)
+    // The engine locks from the same clock, with the ball on the arrows.
+    const sim = live({...swing(null,1001),weight,powerTick:arrow})
+    try {
+      const f = sim.until('powerLock')
+      assert.equal(f.powerLocked,1)
+      assert.ok(Math.abs(f.ball.z+5.05)<.05,`${weight} lb at ${f.ball.z}`)
+    } finally { sim.dispose() }
+  }
+})
+
+/** Outcome and the rack reached for one live, locked swing. */
+function liveSwing(seed:number,weight:BallWeight,offset:number,power:number){
+  const contact = contactTickFor(weight)
+  const {play,events} = replay({...swing(contact+offset,seed),weight,power,powerTick:arrowTickFor(contact)},{decide,resolve})
+  return {result:play.result,rack:events.find(e=>e.kind==='rack')?.base}
+}
+// Inside pitches are left out: a late swing at one is meant to be fatal.
+const LIVE = Array.from({length:10},(_,i)=>1001+i*7).filter(seed=>pitchZoneFor(seed)!=='inside')
+for(const weight of WEIGHTS){
+  test(`${weight} lb: every tick of a base band reaches that rack, at any lock`,()=>{
+    for(const [base,middle] of [[3,-18],[2,0],[1,18]] as [Base,number][])
+      for(const error of [-6,-4,0,4,6]) for(const power of [1,.65]) for(const seed of LIVE){
+        const {result,rack} = liveSwing(seed,weight,middle+error,power)
+        assert.equal(rack,base,`seed ${seed} ${middle+error} at ${power}: ${result}`)
+      }
+  })
+  test(`${weight} lb: the diamonds clear the fence with a strong lock and not with a weak one`,()=>{
+    for(const seed of LIVE.slice(0,4)) for(const offset of [-10,-9,-8,8,9,10]){
+      for(const power of [1,.9]) assert.equal(liveSwing(seed,weight,offset,power).result,'homer',`seed ${seed} ${offset} at ${power}`)
+      assert.notEqual(liveSwing(seed,weight,offset,.65).result,'homer')
+    }
+  })
+}
+test('a lighter ball needs less lock to leave the park',()=>{
+  const out = (weight:BallWeight,power:number)=>[-9,9].every(o=>liveSwing(1002,weight,o,power).result==='homer')
+  assert.deepEqual(WEIGHTS.map(w=>out(w,.81)),[true,false,false])
+  assert.deepEqual(WEIGHTS.map(w=>out(w,.89)),[true,true,false])
+})
+test('showcase seeds only change flight once an arrow lock is used',()=>{
+  const exit = (input:Swing)=>{const sim = live(input);try {return {...sim.until('contact').ballVel!}} finally {sim.dispose()}}
+  const plain = exit(swing(174)), locked = exit({...swing(174),power:1})
+  assert.notDeepEqual(locked,plain)
+  assert.deepEqual(exit(swing(174,1)),plain)
 })
