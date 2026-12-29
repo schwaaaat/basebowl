@@ -2,7 +2,7 @@
 
 Audited at `09deb49` on `dbl/claude-qa`, covering `5b78a17` and `4b46bdf`. No existing file was changed.
 
-**The P0 and nine of the ten P1 findings are fixed. P1-5 is fixed on first base, but its fix makes the runner jump on second.** Of 13 P2 findings, 8 are fixed, 3 are partly fixed and 2 are open. The new code adds nine issues. **Fix N1 before release:** after Help closes, Space opens it again instead of pitching.
+**The P0 and nine of the ten P1 findings are fixed. P1-5 is fixed on first base, but its fix makes the runner jump on second and third.** Of 13 P2 findings, 8 are fixed, 3 are partly fixed and 2 are open. The new code adds nine issues. **Fix N1 before release:** after Help closes, Space opens it again instead of pitching.
 
 - **Test**: locked by an automated test. New ones are in `tests/fuzz.test.ts` (F) and `browser/pass5.spec.ts` (B).
 - **Ran**: checked once in Chrome or the engine, with no permanent test.
@@ -12,12 +12,12 @@ Audited at `09deb49` on `dbl/claude-qa`, covering `5b78a17` and `4b46bdf`. No ex
 
 | Finding | Status | Evidence |
 |---|---|---|
-| P0-1 Early swing at an inside pitch killed the batter | Fixed | Test (F, B): 24 inside seeds, 8 releases from 60 to 155, all whiffs. Leaning past 192 without swinging is always fatal |
+| P0-1 Early swing at an inside pitch killed the batter | Fixed | Test (F, B): 24 inside seeds at every release from 60 to 155, all whiffs. Leaning past 192 without swinging is always fatal |
 | P1-1 Late dive tap skipped the verdict | Fixed | Test (B): ignored through about 200 ms, accepted after 500 ms |
-| P1-2 Dive cue asked for penalized taps | Fixed | Test (B): no tap prompt with more than 54 ticks left |
+| P1-2 Dive cue asked for penalized taps | Fixed | Test (B): no tap prompt with more than 54 ticks left. The yellow zone now matches the real window at `main.ts:419-420` (Read) |
 | P1-3 Stray tap ruined the race | Fixed | Read: `main.ts:237` ignores taps with more than 90 ticks left. From 90 to 55 a tap is still an early dive, under "Get ready…" |
 | P1-4 Effects stayed silent after a death | Fixed | Ran: effects gain is back to 1 in flight after mute and unmute |
-| P1-5 Runner passed the bag, then was out | **Partly** | Read for first base. Second base jumps, see N3 |
+| P1-5 Runner passed the bag, then was out | **Partly** | Read for first base. Second and third jump, see N3 |
 | P1-6 Bail replayed as a death | Fixed | Test (B): held Esc. The swipe path uses the same guard (Read) |
 | P1-7 Jumbotron stuck on the replay | Fixed | Test (B): same text before and after a replay |
 | P1-8 Rumble while paused | Fixed | Ran: audio suspends with Help open and resumes with the roll silent. Hidden tab Read |
@@ -44,7 +44,7 @@ Audited at `09deb49` on `dbl/claude-qa`, covering `5b78a17` and `4b46bdf`. No ex
 
 ## New issues
 
-All were reproduced. The fixes are suggestions and have not been tried.
+All were reproduced. The fixes for N1, N2 and N6 were tried together in a temporary build: their tests and the Pass 4 and Pass 5 browser suites passed. The other fixes have not been tried.
 
 ### N1. P1: after Help closes, Space opens it again
 `src/main.ts:361`
@@ -52,7 +52,7 @@ All were reproduced. The fixes are suggestions and have not been tried.
 - Closing the dialog returns focus to `?`. Pressing Space makes that focus visible, so the new guard returns early and the browser clicks the button. It happens after the Resume button, Esc, a backdrop click and **Play daily challenge**.
 - A keyboard player stays stuck in this loop until they click the field or tab away.
 
-**Fix:** blur the help button in the dialog's `close` handler, for example `queueMicrotask(()=>$('#help').blur())`.
+**Fix:** blur the help button in the dialog's `close` handler, with `$('#help').blur()`.
 **Test:** `N1` in `pass5.spec.ts`.
 
 ### N2. P1: starting the daily challenge during a replay skips its first pitch
@@ -63,10 +63,10 @@ All were reproduced. The fixes are suggestions and have not been tried.
 **Fix:** set `replaying=false` at the top of `resetToNewInning()`.
 **Test:** `N2`.
 
-### N3. P1: the runner jumps a metre sideways on the way to second
+### N3. P1: the runner jumps a metre sideways on the way to second and third
 `src/park.ts:1505-1525`
 
-- The new bag offset starts at full strength once the runner is within 8 m of the rack. On seed 1, release 178 they move 1.02 m in one tick, at 801. Third uses the same code but was not reproduced, because the sampled play ended first.
+- The new bag offset starts at full strength once the runner is within 8 m of the rack. On seed 1, release 178 they move 1.02 m in one tick, at 801. On the way to third, seed 1, release 160 jumps 1.05 m at 1190.
 - On first the runner snaps back 0.38 m when the ball reaches the rack. Dive dust also appears at the undrawn position, up to 2 m ahead of the runner (Read).
 
 **Fix:** grow the offset from zero, using `clamp(1-dToRack/8,0,1)`. Apply the first-base scale gradually too, and use the drawn position for dive effects.
@@ -90,7 +90,7 @@ All were reproduced. The fixes are suggestions and have not been tried.
 
 - `change('pitch')` clears `#telemetry`, and the replay branch of `finish()` does not restore it.
 
-**Fix:** store the last detail next to `lastBoardDetail` and write it back.
+**Fix:** store `tel.detail` in `finish()` and write it back in the replay branch.
 **Test:** `N6`.
 
 ### N7. P2: a runner on base vanishes when the batter is out there
@@ -117,7 +117,7 @@ All were reproduced. The fixes are suggestions and have not been tried.
 ## Tests
 
 - `tests/fuzz.test.ts`: 10 tests. 500 seeds over 12 input patterns, all nine rulings reached, no bad numbers and no timeouts. Every seventh seed is also replayed and compared.
-- `browser/pass5.spec.ts`: 7 tests, plus `N1`, `N2` and `N6` written as they should behave. Those three are skipped by default and currently fail. Run them with `KNOWN=1`, and change `known` to `test` once fixed.
+- `browser/pass5.spec.ts`: 7 tests, plus `N1`, `N2` and `N6` written as they should behave. Those three are skipped by default and currently fail. Run them with `KNOWN=1`, and change `known` to `test` once fixed. The daily test presses the field because N1 blocks Space, so it does not cover starting a daily inning by keyboard.
 
 ## Not checked
 

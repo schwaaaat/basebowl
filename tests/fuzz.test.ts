@@ -49,8 +49,8 @@ const SHAPES:((n:number)=>Omit<Plan,'seed'>)[] = [
   n=>({release:CONTACT+(n%2?9:-9)+n%3-1}),              // homer gaps
   n=>({release:[40,100,150,155,205,230][n%6]}),         // whiffs
   n=>({release:CONTACT+(n%2?24:-24)}),                  // outer edges, mostly fouls
-  n=>({release:[162,180,198][n%3],rehold:30+n%140}),    // short holds
-  n=>({release:n%2?null:195,bail:1+n%190}),             // bails, some with a release that comes too late
+  n=>({release:[162,180,198][n%3],rehold:30+n*37%130}), // short holds, from most of a lean to a flick
+  n=>({release:n%2?null:195,bail:1+n*53%190}),          // bails, some with a release that comes too late
   n=>({release:[197,198,199][n%3],lead:[54,30,6][n%3]}),   // perfect dives
   n=>({release:[180,197,198][n%3],lead:[300,55,120][n%3]}),// early dives
   n=>({release:[198,180][n%2],lead:[5,1,0][n%3]}),      // last-moment dives
@@ -92,7 +92,7 @@ const inside = Array.from({length:24},(_,i)=>5*(i+1))
 const result = (input:Swing)=>replay(input,decisions).play.result
 test('P0-1: an early swing at an inside pitch is a strike, never a death',()=>{
   for(const seed of inside){
-    for(const release of [60,90,103,104,105,120,140,155]) assert.equal(result({seed,holdTick:0,releaseTick:release}),'whiff',`seed ${seed} release ${release}`)
+    for(let release=60;release<=155;release++) assert.equal(result({seed,holdTick:0,releaseTick:release}),'whiff',`seed ${seed} release ${release}`)
     for(const bailTick of [1,100,191]) assert.equal(result({seed,holdTick:0,releaseTick:null,bailTick}),'taken',`seed ${seed} bail ${bailTick}`)
   }
 })
