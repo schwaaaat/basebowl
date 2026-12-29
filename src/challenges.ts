@@ -33,7 +33,7 @@ export type ChallengeContext={
 
 export const CHALLENGES:readonly Challenge[]=[
   {id:'clean-sweep',title:'Clean Sweep Clinic',brief:'Drop all ten pins on one swing.',
-    hint:'Full lean. Aim for the middle of a lane.',seeds:[1]},
+    hint:'Full lean. Release early, for third.',seeds:[1]},
   {id:'clutch-slide',title:'Beat the Throw',brief:'Dive into first and arrive before the last pin falls.',
     hint:'Swing late for first. Dive in the last half second, not before.',seeds:[13]},
   {id:'beat-the-shift',title:'Hit Away From the Shift',brief:'The fielder is shaded right. Reach second or third.',
@@ -49,7 +49,7 @@ export const CHALLENGES:readonly Challenge[]=[
     hint:'A double brings them in. So do two singles.',seeds:[2,4,8],
     start:{outs:1,bases:[null,1,null],deaths:[1],batter:2}},
   {id:'yard-work',title:'Clear the 37m Fence',brief:'Hit a fair ball over the outfield wall.',
-    hint:'Full lean. Lift lives between the lanes.',seeds:[1]},
+    hint:'Full lean. Lift lives between third and second.',seeds:[1]},
 ]
 
 /** `pitch` counts from zero within the attempt, strikes included. */
