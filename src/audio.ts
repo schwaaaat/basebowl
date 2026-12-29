@@ -45,6 +45,8 @@ export function createAudio() {
   let deathTimer = 0
   let ballWeight: BallWeight = 12
   let lastFanHitAt = -1
+  let arrowTick = 0
+  let powerLatched = false
   const timers = new Set<number>()
 
   function asWeight(value: BallWeight | undefined): BallWeight | null {
@@ -351,46 +353,77 @@ export function createAudio() {
     return returning ? 14 : pitching ? 9 : 0
   }
 
+  function weightTimbre(next: Bus, t: number, weight: BallWeight, punch: number) {
+    if (weight === 8) {
+      tone(next, t, 3380, 'sine', 0.07 + 0.08 * punch, 0.001, 0.022)
+      burst(next, t, 0.1 + 0.08 * punch, 0.016, 3600, 2.4)
+    } else if (weight === 16) {
+      tone(next, t, 58, 'sine', 0.28 + 0.22 * punch, 0.003, 0.16)
+      tone(next, t, 46, 'sine', 0.16 + 0.12 * punch, 0.004, 0.18)
+    }
+  }
+
   function contact(next: Bus, t: number, power = 0.7, quality = 0.78, weight: BallWeight = ballWeight) {
     const p = Math.min(1, Math.max(0.18, power))
     const q = Math.min(1, Math.max(0, quality))
     const punch = p * (0.38 + 0.62 * q)
-    const wood = 1 - q
     const light = weight === 8
     const heavy = weight === 16
-    const cannon = q >= 0.8 && p >= 0.9
+    const cannon = q >= 0.85 && p >= 0.92
+    const glance = q < 0.45
+    const drive = q >= 0.72 && p >= 0.75
     if (cannon) {
-      tone(next, t, heavy ? 42 : light ? 64 : 54, 'sine', heavy ? 0.78 : light ? 0.58 : 0.7, 0.002, heavy ? 0.18 : light ? 0.1 : 0.14)
-      tone(next, t, heavy ? 68 : light ? 104 : 86, 'sine', heavy ? 0.5 : light ? 0.32 : 0.42, 0.002, heavy ? 0.14 : 0.11)
-      tone(next, t, heavy ? 128 : light ? 196 : 162, 'triangle', heavy ? 0.24 : light ? 0.16 : 0.2, 0.002, 0.07)
-      tone(next, t, light ? 2140 : heavy ? 1540 : 1880, 'triangle', light ? 0.32 : 0.28, 0.0012, light ? 0.032 : 0.045)
-      tone(next, t, light ? 3120 : heavy ? 2280 : 2740, 'sine', light ? 0.2 : 0.16, 0.001, light ? 0.024 : 0.032)
-      tone(next, t, light ? 4680 : 4120, 'sine', light ? 0.09 : 0.07, 0.001, 0.022)
-      burst(next, t, light ? 0.38 : 0.34, light ? 0.02 : 0.026, light ? 3200 : heavy ? 2100 : 2600, light ? 2.2 : 1.8)
-      burst(next, t, heavy ? 0.28 : light ? 0.12 : 0.2, heavy ? 0.055 : 0.04, heavy ? 96 : light ? 190 : 140, 0.65, 'lowpass')
-      next.slapWet.gain.setTargetAtTime(0.34, t, 0.008)
+      tone(next, t, heavy ? 52 : light ? 66 : 58, 'sine', heavy ? 0.74 : light ? 0.54 : 0.66, 0.002, heavy ? 0.18 : light ? 0.1 : 0.14)
+      tone(next, t, heavy ? 78 : light ? 112 : 92, 'sine', heavy ? 0.42 : light ? 0.28 : 0.36, 0.002, 0.11)
+      tone(next, t, light ? 2280 : heavy ? 1620 : 1960, 'triangle', light ? 0.3 : 0.26, 0.0011, light ? 0.028 : 0.04)
+      tone(next, t, light ? 3460 : heavy ? 2460 : 2920, 'sine', light ? 0.16 : 0.12, 0.001, 0.02)
+      burst(next, t, light ? 0.36 : 0.32, light ? 0.018 : 0.024, light ? 3400 : heavy ? 2200 : 2800, light ? 2.4 : 2)
+      burst(next, t, heavy ? 0.26 : 0.16, heavy ? 0.05 : 0.036, heavy ? 64 : 120, 0.7, 'lowpass')
+      weightTimbre(next, t, weight, 1)
+      next.slapWet.gain.setTargetAtTime(0.32, t, 0.008)
       later(() => {
         if (!bus) return
         bus.slapWet.gain.setTargetAtTime(0.07, bus.ctx.currentTime, 0.08)
       }, 240)
+      if (!muted && !silenced) {
+        const now = next.ctx.currentTime
+        next.crowd.gain.cancelScheduledValues(now)
+        next.crowd.gain.setTargetAtTime(0.012, now, 0.02)
+        next.crowd.gain.setTargetAtTime(0.18, now + 0.1, 0.05)
+        next.crowd.gain.setTargetAtTime(STADIUM, now + 0.28, 0.16)
+      }
+      burst(next, t + 0.02, 0.06, 0.12, 640, 0.45)
       return
     }
-    const fund = (heavy ? 52 : light ? 84 : 68) + punch * 28
-    const maple = (heavy ? 118 : light ? 176 : 148) + wood * 40
-    const crack = (heavy ? 1180 : light ? 1780 : 1480) + punch * 280
-    tone(next, t, fund, 'sine', (heavy ? 0.58 : light ? 0.4 : 0.5) * punch, 0.002, (heavy ? 0.13 : light ? 0.07 : 0.1) + wood * 0.05)
-    tone(next, t, maple, 'triangle', 0.2 * p * (0.5 + wood), 0.003, 0.09)
-    tone(next, t, crack, 'triangle', (light ? 0.07 : 0.05) + 0.14 * punch * q, 0.002, (light ? 0.04 : 0.06) + wood * 0.07)
-    if (q > 0.45) tone(next, t, (light ? 2680 : heavy ? 1960 : 2300) + q * 280, 'sine', 0.03 + 0.08 * punch * q, 0.001, 0.035)
-    burst(next, t, 0.08 + 0.14 * punch, (light ? 0.022 : 0.032) + wood * 0.04, (light ? 1760 : heavy ? 1120 : 1400) + q * 700, 0.9 + q)
-    burst(next, t, (heavy ? 0.26 : light ? 0.12 : 0.18) * p * (0.55 + wood), (heavy ? 0.07 : 0.055) + wood * 0.04, (heavy ? 108 : light ? 190 : 150) + wood * 50, 0.65, 'lowpass')
-    if (punch > 0.72 && q > 0.7) {
-      next.slapWet.gain.setTargetAtTime(0.22, t, 0.01)
+    if (glance) {
+      tone(next, t, heavy ? 92 : light ? 168 : 124, 'triangle', 0.16 + 0.08 * p, 0.004, 0.09)
+      tone(next, t, heavy ? 148 : 210, 'sine', 0.07, 0.005, 0.07)
+      burst(next, t, 0.12 + 0.06 * p, 0.07, 260, 0.55, 'lowpass')
+      burst(next, t, 0.05, 0.04, 720, 0.7)
+      weightTimbre(next, t, weight, 0.45)
+      return
+    }
+    if (drive) {
+      tone(next, t, heavy ? 62 : light ? 96 : 74, 'sine', (heavy ? 0.5 : 0.4) * punch, 0.002, 0.11)
+      tone(next, t, light ? 188 : 154, 'triangle', 0.16, 0.002, 0.08)
+      tone(next, t, light ? 2140 : heavy ? 1480 : 1760, 'triangle', 0.14 + 0.1 * punch, 0.0014, 0.045)
+      tone(next, t, light ? 2860 : 2480, 'sine', 0.05 + 0.05 * q, 0.001, 0.028)
+      burst(next, t, 0.16 + 0.1 * punch, 0.026, light ? 2400 : 1900, 1.5)
+      burst(next, t, 0.12 * p, 0.045, heavy ? 100 : 150, 0.7, 'lowpass')
+      weightTimbre(next, t, weight, punch)
+      next.slapWet.gain.setTargetAtTime(0.16, t, 0.01)
       later(() => {
         if (!bus) return
         bus.slapWet.gain.setTargetAtTime(0.07, bus.ctx.currentTime, 0.08)
-      }, 220)
+      }, 180)
+      return
     }
+    tone(next, t, (heavy ? 56 : light ? 88 : 70) + punch * 18, 'sine', (heavy ? 0.42 : 0.34) * punch, 0.002, 0.1)
+    tone(next, t, light ? 176 : 142, 'triangle', 0.12 * p, 0.003, 0.08)
+    tone(next, t, light ? 1680 : heavy ? 1180 : 1420, 'triangle', 0.06 + 0.08 * punch, 0.002, 0.05)
+    burst(next, t, 0.1 + 0.08 * punch, 0.03, light ? 1800 : 1400, 1.1)
+    burst(next, t, 0.1 * p, 0.05, heavy ? 108 : 150, 0.65, 'lowpass')
+    weightTimbre(next, t, weight, punch)
   }
 
   function pinHit(next: Bus, t: number, id = 1) {
@@ -490,6 +523,28 @@ export function createAudio() {
     tone(next, t + 0.02, 168, 'sine', 0.035, 0.018, 0.12)
   }
 
+  function bailCue(next: Bus, t: number) {
+    burst(next, t, 0.08, 0.05, 420, 0.9, 'lowpass')
+    tone(next, t, 96, 'sine', 0.07, 0.003, 0.05)
+    burst(next, t + 0.04, 0.055, 0.16, 780, 0.42, 'bandpass', 280)
+    burst(next, t + 0.07, 0.03, 0.12, 1400, 0.5)
+  }
+
+  function mapleTick(next: Bus, t: number, freq: number, peak: number) {
+    tone(next, t, freq, 'triangle', peak, 0.0012, 0.028)
+    tone(next, t, freq * 2.02, 'sine', peak * 0.28, 0.001, 0.018)
+    burst(next, t, peak * 0.7, 0.016, freq * 1.6, 3.2)
+  }
+
+  function swingWhoosh(next: Bus, t: number, power = 0.7) {
+    const p = Math.min(1, Math.max(0.2, power))
+    const peak = 0.07 + p * 0.16
+    const freq = 620 + p * 780
+    const decay = 0.045 + p * 0.07
+    burst(next, t, peak, decay, freq, 0.55, 'bandpass', Math.max(180, freq * (0.42 - p * 0.12)))
+    if (p >= 0.9) burst(next, t + 0.008, 0.08, 0.05, 2400, 0.7)
+  }
+
   function fanHitSound(next: Bus, t: number, combo = 1) {
     const n = Math.max(1, combo | 0)
     const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.7, 1318.5]
@@ -514,14 +569,25 @@ export function createAudio() {
   }
 
   function powerLockSound(next: Bus, t: number, power = 0.7) {
-    const p = Math.min(1, Math.max(0.45, power))
-    burst(next, t, 0.1 + 0.08 * p, 0.02, 820, 2.8)
-    tone(next, t, 198 + p * 36, 'triangle', 0.09 + 0.05 * p, 0.0014, 0.036)
-    tone(next, t + 0.01, 1420 + p * 560, 'sine', 0.05 + 0.1 * p, 0.0016, 0.06 + p * 0.03)
-    if (p >= 0.95) {
-      tone(next, t + 0.038, 1318.5, 'sine', 0.085, 0.003, 0.13)
-      tone(next, t + 0.052, 1975.5, 'triangle', 0.065, 0.003, 0.15)
+    const p = Math.min(1, Math.max(0, power))
+    if (p >= 0.96) {
+      tone(next, t, 168, 'triangle', 0.16, 0.0012, 0.05)
+      burst(next, t, 0.2, 0.022, 980, 2.6)
+      tone(next, t + 0.012, 186, 'sine', 0.1, 0.002, 0.08)
+      tone(next, t + 0.028, 1318.5, 'sine', 0.09, 0.003, 0.14)
+      tone(next, t + 0.04, 1975.5, 'triangle', 0.07, 0.003, 0.16)
+      tone(next, t + 0.04, 2637, 'sine', 0.03, 0.002, 0.1)
+      return
     }
+    if (p >= 0.75) {
+      burst(next, t, 0.14, 0.02, 860, 2.8)
+      tone(next, t, 214, 'triangle', 0.11, 0.0014, 0.038)
+      tone(next, t + 0.012, 523.25, 'sine', 0.055, 0.003, 0.08)
+      tone(next, t + 0.012, 784, 'triangle', 0.038, 0.003, 0.09)
+      return
+    }
+    burst(next, t, 0.07, 0.016, 540, 1.6, 'lowpass')
+    tone(next, t, 156, 'triangle', 0.055, 0.002, 0.024)
   }
 
   function roar(next: Bus, t: number) {
@@ -598,6 +664,8 @@ export function createAudio() {
     fallen = 0
     fallenIds.clear()
     lastFanHitAt = -1
+    arrowTick = 0
+    powerLatched = false
   }
 
   function markResult() {
@@ -612,6 +680,7 @@ export function createAudio() {
       resetPitch()
       return
     }
+    if (e.kind === 'powerLock') powerLatched = true
     if (e.kind === 'contact' || e.kind === 'foul') {
       contacted = true
       pitching = false
@@ -662,9 +731,10 @@ export function createAudio() {
 
     switch (e.kind) {
       case 'swing':
-        whoosh(next, t, 0.16, 900)
+        swingWhoosh(next, t, e.power ?? 0.7)
         break
       case 'powerLock':
+        powerLatched = true
         powerLockSound(next, t, e.power ?? 0.7)
         break
       case 'fanHit':
@@ -791,6 +861,24 @@ export function createAudio() {
     }
   }
 
+  function approachCadence(frame: Frame, prevZ: number | null) {
+    if (paused || muted || silenced || contacted || powerLatched) return
+    if (frame.play || frame.powerLocked != null) return
+    if (!pitching || returning || prevZ == null) return
+    const next = ready()
+    if (!next) return
+    const z = frame.ball.z
+    const t = next.ctx.currentTime
+    if (arrowTick < 1 && prevZ < -9.8 && z >= -9.8) {
+      arrowTick = 1
+      mapleTick(next, t, 640, 0.042)
+    }
+    if (arrowTick < 2 && prevZ < -7.4 && z >= -7.4) {
+      arrowTick = 2
+      mapleTick(next, t, 860, 0.05)
+    }
+  }
+
   function warnInside(next: Bus, frame: Frame) {
     if (insideWarned || !frame.inside || silenced || muted) return
     if (frame.tick < INSIDE_TICK) return
@@ -838,8 +926,11 @@ export function createAudio() {
     }
 
     const speed = planar(frame)
+    const prevZ = lastBall ? lastBall.z : null
     lastBall = {x: frame.ball.x, y: frame.ball.y, z: frame.ball.z}
     lastTick = frame.tick
+    if (frame.powerLocked != null) powerLatched = true
+    approachCadence(frame, prevZ)
 
     if (muted || silenced || frame.play) {
       applyRoll(0, false)
@@ -902,9 +993,11 @@ export function createAudio() {
     fallenIds.clear()
     ballWeight = 12
     lastFanHitAt = -1
+    arrowTick = 0
+    powerLatched = false
   }
 
-  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe') {
+  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail') {
     const next = ready()
     if (!next || silenced) return
     const t = next.ctx.currentTime
@@ -913,6 +1006,7 @@ export function createAudio() {
     else if (kind === 'highlight') bumper(next, t)
     else if (kind === 'drag') dragMarch(next, t)
     else if (kind === 'swipe') swipeSwoosh(next, t)
+    else if (kind === 'bail') bailCue(next, t)
     else shiftCue(next, t)
   }
 

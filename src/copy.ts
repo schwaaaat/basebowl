@@ -1008,3 +1008,100 @@ export function pitchModeCall(result: Result, weight: BallWeight, spin: number, 
     `From the mound: ${result}.`,
   ], seed)
 }
+
+export function battingCall(power: number | undefined, quality: number | undefined, result: Result, seed: number): string {
+  const p = power != null && Number.isFinite(power) ? power : null
+  const q = quality != null && Number.isFinite(quality) ? quality : null
+  const crush = p != null && p >= 0.96
+  const glance = q != null && q < 0.45
+  const hurried = p != null && p < 0.7
+  const squared = q != null && q >= 0.85
+  const scored = result === 'clear' || result === 'homer' || result === 'safe'
+  const wasted = result === 'whiff' || result === 'foul'
+  const failed = result === 'out' || result === 'foul' || result === 'miss' || result === 'whiff'
+
+  if (crush && (result === 'clear' || result === 'homer')) {
+    return pick([
+      'Locked squarely at the arrows. Lumber and maple agreed completely.',
+      'Full arrow lock. The shot left on the intended line.',
+      'Maximum crush, recorded at the arrows. The rack received it.',
+      'The lock held at the arrows. Contact followed without argument.',
+      'Arrow power complete. The league notes a committed swing.',
+      'Locked at the mark. The ball departed as scheduled.',
+      'A full lock at the arrows. Procedure accepts the result.',
+      'Crush confirmed. Lumber and maple agreed completely.',
+    ], seed)
+  }
+
+  if (crush && wasted) {
+    return pick([
+      'Full commitment at the arrows. Entirely wasted on air.',
+      'Maximum lock. The swing found none of the offering.',
+      'Arrow power complete. The count still moved against the batter.',
+      'Locked at full crush. The ball declined the invitation.',
+      'A perfect lock, applied to empty air.',
+      'Full arrows. The miss is entered without ceremony.',
+      'The lock was complete. The contact was not.',
+      'Maximum crush. The foul or miss stands as called.',
+    ], seed)
+  }
+
+  if (glance && scored) {
+    return pick([
+      'Glancing contact off the handle. The league counts ugly hits at full value.',
+      'Clipped off the end of the bat. The result still stands.',
+      'Off-center lumber. The book does not discount the hit.',
+      'A jammed handle. Safe enough, and entered at full value.',
+      'The barrel was elsewhere. The hit is still a hit.',
+      'Glancing wood. Procedure awards the same bag.',
+      'Handle contact. Ugly, legal, and counted.',
+      'The shot left the handle. The league counts it in full.',
+    ], seed)
+  }
+
+  if (hurried && failed) {
+    return pick([
+      'Hurried cut off the back foot. The arrows were available.',
+      'A quick swing, short of the lock. The arrows were available.',
+      'Low power, early lumber. The mark went unused.',
+      'The cut arrived without the arrows. The result followed.',
+      'Off the back foot. Full lock was still on offer.',
+      'A hurried offering of lumber. The arrows were available.',
+      'Short of the lock. The out or foul is entered.',
+      'Quick hands, incomplete power. The book is unmoved.',
+    ], seed)
+  }
+
+  if (squared) {
+    return pick([
+      'Dead-center contact. The barrel found the maple.',
+      'Squared up. The shot left clean.',
+      'The sweet spot answered. Contact is entered.',
+      'Center of the barrel. No handle involved.',
+      'A square cut. The league notes the quality.',
+      'Barrel on maple. The result follows cleanly.',
+      'Dead-center lumber. Procedure proceeds.',
+      'Squared contact. The ball took the intended line.',
+    ], seed)
+  }
+
+  if (glance) {
+    return pick([
+      'Glancing contact off the handle. The ruling stands.',
+      'Clipped off the end of the bat. Procedure continues.',
+      'Off-center lumber. The book records the result.',
+      'A jammed handle. The call is unchanged.',
+      'Handle contact. The league enters the outcome.',
+      'The barrel was elsewhere. The ruling holds.',
+    ], seed)
+  }
+
+  return pick([
+    'The swing is entered. Procedure records the result.',
+    'Contact quality noted. The book moves on.',
+    'Lumber met the offering. The ruling stands.',
+    'A completed cut. Scorekeepers proceed.',
+    'The batter swung. The league files the outcome.',
+    'Swing recorded. No further comment is required.',
+  ], seed)
+}
