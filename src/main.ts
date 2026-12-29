@@ -6,6 +6,7 @@ import { COURSE, freshDuel, freshRush, multiplier, rounds, scoreShot, scoreTurn,
 import { CAMPAIGN } from './campaign'
 import { nextChallenge } from './challenges'
 import { controller } from './pad'
+import { dashWindow } from './engine'
 import { decodeSwipe,type SwipeSample } from './swipe'
 import { formatReelSummary,freshReel,recordHighlight } from './highlights'
 import { CHALLENGES,challengeSeed,checkChallenge,createChallengeInning,loadCompletedChallenges,markChallengeComplete,type Challenge,type ChallengeProgress } from './challenges'
@@ -439,7 +440,7 @@ async function start(){
       weight:currentWeight(),
     })
     const diveTag=sim.frame.dive?(sim.frame.dive.quality==='early'?'Early dive':play.result==='safe'?'Clutch dive':'Dive'):''
-    $('#coaching').textContent=diveTag?tel.primary+' · '+diveTag:tel.primary
+    $('#coaching').textContent=[tel.primary,f.dashTick&&'Sprint',diveTag].filter(Boolean).join(' · ')
     if(challenge && progress!=='continue'){
       $('#headline').textContent=progress==='won'?'Challenge complete!':'Try again'
       const next=nextChallenge(challenge.id,completed)
@@ -495,6 +496,10 @@ async function start(){
     if(mode!=='flight' || replaying)return false
     const f=sim.frame
     if(!f.base || !f.arrivalTick || f.play || f.tick<=contactTick+35 || input.diveTick!==undefined)return false
+    if(dashWindow(f)==='go' && input.dashTick===undefined){
+      input.dashTick=f.tick+1
+      return true
+    }
     if(f.arrivalTick-f.tick>90)return false
     input.diveTick=f.tick+1
     return true
@@ -549,11 +554,13 @@ async function start(){
     resetToNewInning()
   }
   $('#tempo').onclick=()=>{
+    $('#tempo').blur()
     slow=!slow
     $('#tempo').textContent=slow?'Go live':'Slow down'
     updateCourse()
   }
   $('#vary').onclick=()=>{
+    $('#vary').blur()
     const sequence=[1013,1002,1007,1005]
     drillSeed=sequence[(sequence.indexOf(drillSeed)+1)%sequence.length]
     resetToNewInning()
@@ -951,6 +958,10 @@ async function start(){
   }
   function advance(){
     const f=sim.step(input)
+    if(f.dashTick===f.tick){
+      audio.fanfare?.('swipe')
+      punch('Sprint!')
+    }
     for(const e of f.events){
       audio.event(e)
       if(e.kind==='contact'){
@@ -998,16 +1009,25 @@ async function start(){
         syncJumbotron(leaveCall.toUpperCase(),'SPARE ATTEMPT')
       }
       const total=Math.max(1,(f.arrivalTick??f.tick+1)-contactTick)
-      const fraction=(f.tick-contactTick)/total
+      // Keep the marker continuous when a sprint shortens the predicted race.
+      const original=(f.originalArrivalTick??f.arrivalTick??f.tick+1)-contactTick
+      const firstLeg=f.dashTick?(f.dashTick-contactTick)/original:0
+      const fraction=firstLeg+(1-firstLeg)*(f.tick-(f.dashTick??contactTick))/Math.max(1,(f.arrivalTick??f.tick+1)-(f.dashTick??contactTick))
       $('#race i').style.width=Math.min(100,100*fraction)+'%'
       const rem=(f.arrivalTick??f.tick)-f.tick
       const showZone=!pitching && !replaying && !f.dive && f.arrivalTick!==undefined && f.tick>contactTick+35
       diveZone.hidden=!showZone
       if(showZone){
-        diveZone.style.width=(100*(DIVE_MAX-DIVE_MIN)/total)+'%'
-        diveZone.style.right=(100*DIVE_MIN/total)+'%'
+        const effective=f.dashTick?((f.arrivalTick??f.tick)-f.dashTick)/(1-firstLeg):total
+        diveZone.style.width=(100*(DIVE_MAX-DIVE_MIN)/effective)+'%'
+        diveZone.style.right=(100*DIVE_MIN/effective)+'%'
       }
-      if(f.dive){
+      const dash=showZone&&dashWindow(f)
+      if(dash){
+        diveCue.hidden=false
+        diveCue.className=dash==='go'?'hot':''
+        diveCue.innerHTML=dash==='go'?'Tap to sprint! <kbd>Space</kbd>':'Ready to sprint…'
+      }else if(f.dive){
         diveCue.hidden=false
         diveCue.className=f.dive.quality==='perfect'?'good':'early'
         diveCue.textContent=f.dive.quality==='perfect'?'Clutch dive!':'Early dive!'
@@ -1034,6 +1054,7 @@ async function start(){
     }
     if(t-contactTick<13)return replaying?.45:.7
     if(replaying)return returnTick?.72:.95
+    if(!pitching && dashWindow(sim.frame))return 1
     // Don't fast-forward through the only actionable part of a long race.
     if(!pitching && sim.frame.arrivalTick && !sim.frame.dive && sim.frame.arrivalTick-t<=90)return .86
     if(returnTick)return t-returnTick>165?4:1.1

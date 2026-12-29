@@ -40,9 +40,13 @@ const signed=(n:number)=>(n>0?'+':'')+n
 const ticks=(n:number)=>signed(n)+(Math.abs(n)===1?' tick':' ticks')
 
 /** Lesson one of two: the lock at the arrows. */
+function quickSwing(params:SwingTelemetry){
+  return params.powerLocked===.65&&params.powerTick!==undefined&&params.releaseTick===params.powerTick+1
+}
 function arrowRead(params:SwingTelemetry):string{
   const {powerLocked=0,powerTick}=params, pct=Math.round(powerLocked*100)+'%'
   if(powerLocked>=.995) return 'Locked 100%'
+  if(quickSwing(params))return 'Quick swing · 65%'
   const off=powerTick===undefined?0:powerTick-arrowTickFor(plateTick(params))
   return `Lock ${off<0?'later':off>0?'sooner':'right'} at the arrows (${pct})`
 }
@@ -57,7 +61,7 @@ function plateRead(offset:number):string{
 export function formatSwingTelemetry(params:SwingTelemetry):{primary:string,detail:string}{
   const {primary,detail}=swingCall(params)
   const {weight,powerLocked,fanHits=0}=params
-  const power=powerLocked!==undefined&&Number.isFinite(powerLocked)&&'Arrow power '+Math.round(powerLocked*100)+'%'
+  const power=!quickSwing(params)&&powerLocked!==undefined&&Number.isFinite(powerLocked)&&'Arrow power '+Math.round(powerLocked*100)+'%'
   const bonus=params.play.result==='homer'&&fanHits>0
     &&`${fanHits} fan${fanHits===1?'':'s'} bonked · +${fanHits} bonus`
   return {primary,detail:join(detail,formatWeightBadge(weight),power,bonus)}

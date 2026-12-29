@@ -67,6 +67,20 @@ const distance = (a:Vec,b:Vec) => Math.hypot(a.x-b.x,a.z-b.z)
 const home = {x:0,y:0,z:0}
 const path = distance(home,center(1))
 const runnerSpeed = 5
+// One burst after a live double or triple. Ramp from a jog to a sprint over
+// 0.4 seconds. Integrate the same speed curve for travel and time to the bag.
+const sprintSpeed=9.6
+const ramp=.4
+export const DASH_OPEN=38,DASH_CLOSE=108
+export function dashWindow(f:Frame){
+  if(!f.rackTick||!f.base||f.base===1||f.dashTick||f.play)return
+  const elapsed=f.tick+1-f.rackTick
+  if(elapsed<=DASH_CLOSE)return elapsed<DASH_OPEN?'ready':'go'
+}
+function runningDistance(elapsed:number,burst:number){
+  const ramped=Math.min(ramp,burst)
+  return elapsed*runnerSpeed+(sprintSpeed-runnerSpeed)*(ramped*ramped/(2*ramp)+burst-ramped)
+}
 const zero = {x:0,y:0,z:0}
 
 function advance(a:Vec,b:Vec,metres:number){
@@ -286,6 +300,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       if(!pin) return
       if(!frame.base){
         frame.base = pin.base
+        frame.rackTick=frame.tick
         frame.arrivalTick = hit+Math.ceil(path*pin.base*HZ/runnerSpeed)
         frame.originalArrivalTick = frame.arrivalTick
         emit('rack',{base:pin.base,id:pin.id})
@@ -370,7 +385,17 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     if(!hit) return pitch(input)
     integrate()
     const {tick,base,ball:p} = frame
-    const travel = (tick-hit)*runnerSpeed/HZ
+    const elapsed=(tick-hit)/HZ
+    if(base && base>1 && frame.rackTick && !frame.dashTick && !frame.dive && input.dashTick===tick){
+      const sinceRack=tick-frame.rackTick
+      if(sinceRack>=DASH_OPEN && sinceRack<=DASH_CLOSE){
+        frame.dashTick=tick
+        const left=path*base-elapsed*runnerSpeed
+        const rampMeters=ramp*(sprintSpeed+runnerSpeed)/2
+        frame.arrivalTick=tick+Math.ceil(HZ*(ramp+(left-rampMeters)/sprintSpeed))
+      }
+    }
+    const travel=runningDistance(elapsed,frame.dashTick?(tick-frame.dashTick)/HZ:0)
     const leg = Math.min((base??3)-1,Math.floor(travel/path))
     frame.runner = advance(leg ? center(leg as Base) : home,center((leg+1) as Base),travel-leg*path)
     const range = distance(home,p)

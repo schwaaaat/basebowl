@@ -23,7 +23,7 @@ export type PitchDelivery = {aimX:number,spin:number,speed:number,weight:BallWei
 export type PitchPreview = {aimX:number,spin:number,speed:number,weight:BallWeight,active:boolean}
 export type FanHit = {seat:number,section:number,tier:number,pos:Vec,tick:number,combo:number}
 export type Swing = {
-  seed:number,holdTick:number,releaseTick:number|null,bailTick?:number,diveTick?:number,
+  seed:number,holdTick:number,releaseTick:number|null,bailTick?:number,diveTick?:number,dashTick?:number,
   shift?:Shift,pitchZone?:PitchZone,power?:number,powerTick?:number,
   weight?:BallWeight,pitch?:PitchDelivery,deadFans?:readonly number[]
 }
@@ -45,7 +45,7 @@ export type BoardState = {runs:number,outs:number,strikes:number,deaths:number,b
 export type Frame = {
   tick:number,ball:Vec,ballVel?:Vec,pins:Pin[],fielder:Vec,runner:Vec,lean:number,inside:boolean,
   shift?:Shift,pitchZone?:PitchZone,weight?:BallWeight,spin?:number,contactTick?:number,powerLocked?:number,
-  base?:Base,arrivalTick?:number,originalArrivalTick?:number,windup?:Windup,dive?:Dive,fanHits?:FanHit[],
+  base?:Base,rackTick?:number,dashTick?:number,arrivalTick?:number,originalArrivalTick?:number,windup?:Windup,dive?:Dive,fanHits?:FanHit[],
   play?:Play,events:GameEvent[]
 }
 export type Simulation = {frame:Frame,step:(input:Swing)=>Frame,coast?:()=>Frame,dispose:()=>void}

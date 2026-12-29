@@ -320,3 +320,111 @@ test('N6: a replay keeps the swing numbers under the verdict',async({page})=>{
   await untilRuled(page)
   await expect(page.locator('#telemetry')).toHaveText(numbers)
 })
+
+// At the regular 12 lb tempo, the first delivery of each arcade game is a double.
+async function lockAndDouble(page:Page){
+  await page.keyboard.press('Enter')
+  await advance(page,1000*(70/114+45.5/66))
+  await page.keyboard.down('Space')
+  await advance(page,1000*(19.5/66+44.5/55.2))
+  await page.keyboard.up('Space')
+  await untilRuled(page)
+  await advance(page,800)
+}
+
+test('Rack Rush credits a called clear once, saves only a complete run and resets the course',async({page})=>{
+  await open(page,'?mode=rush')
+  await lockAndDouble(page)
+  await expect(page.locator('#runs')).toHaveText('30')
+  await expect(page.locator('#target')).toContainText('1B · Late ×2')
+  await page.keyboard.press('KeyR')
+  await untilRuled(page)
+  await advance(page,800)
+  await expect(page.locator('#runs')).toHaveText('30')
+  expect(await page.evaluate(()=>localStorage.getItem('dbl.rushBest'))).toBeNull()
+  for(let i=1;i<10;i++){
+    await page.keyboard.press('Enter')
+    await untilRuled(page)
+    await advance(page,500)
+  }
+  await expect(page.locator('#headline')).toContainText('30 pts')
+  await expect(page.locator('#best')).toHaveText('30')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#runs')).toHaveText('0')
+  await expect(page.locator('#target')).toContainText('2B · Center ×1')
+  expect(await page.evaluate(()=>localStorage.getItem('dbl.career'))).toBeNull()
+})
+
+test('local rivals alternate identical pitches, keep separate streaks, and can rematch',async({page})=>{
+  await open(page,'?mode=duel')
+  await lockAndDouble(page)
+  const first=await seedOf(page)
+  await expect(page.locator('#target')).toContainText('P2 · 2B · Center ×1')
+  for(let shot=1;shot<10;shot++){
+    const previous=await seedOf(page)
+    await page.keyboard.press('Enter')
+    expect((await seedOf(page))===previous).toBe(shot%2===1)
+    await untilRuled(page)
+    await advance(page,500)
+    if(shot===1)await expect(page.locator('#target')).toContainText('P1 · 1B · Late ×2')
+  }
+  await expect(page.locator('#headline')).toHaveText('P1 wins · 30–0')
+  await page.locator('#pitch-btn').click()
+  expect(await seedOf(page)).toBe(first)
+  await expect(page.locator('#runs')).toHaveText('0')
+  expect(await page.evaluate(()=>localStorage.getItem('dbl.rushBest'))).toBeNull()
+})
+
+test('practice repeats the same delivery, switches weights and leaves the inning ledger alone',async({page})=>{
+  await page.setViewportSize({width:844,height:390})
+  await open(page,'?mode=practice')
+  await page.locator('#tempo').click()
+  const first=await seedOf(page)
+  await lockAndDouble(page)
+  await expect(page.locator('#trace')).toBeInViewport()
+  await expect(page.locator('#target')).toContainText('Live · 1 clears')
+  await lockAndDouble(page)
+  expect(await seedOf(page)).toBe(first)
+  await expect(page.locator('#runs')).toHaveText('2')
+  await page.locator('#vary').click()
+  expect(await seedOf(page)).not.toBe(first)
+  await expect(page.locator('#scout')).toContainText('8 lb')
+  await expect(page.locator('#runs')).toHaveText('0')
+  expect(await page.evaluate(()=>localStorage.getItem('dbl.best'))).toBeNull()
+})
+
+test('a Long Ninth win offers the next situation without immediately throwing its pitch',async({page})=>{
+  await open(page,'?mode=bat')
+  await page.locator('#modes').click()
+  await page.locator('[data-mode=challenges]').click()
+  await page.locator('[data-challenge=any-hit]').click()
+  await lockAndDouble(page)
+  await expect(page.locator('#headline')).toHaveText('Challenge complete!')
+  await page.keyboard.press('Enter')
+  await mode(page,'ready')
+  await expect(page.locator('#mission')).toContainText('Standing Room Only')
+})
+
+test('standard controller separates pitch, lock and release, then opens modes',async({page})=>{
+  await page.addInitScript(()=>{
+    Object.defineProperty(navigator,'getGamepads',{value:()=>[{
+      axes:[0,0],buttons:Array.from({length:16},(_,i)=>({pressed:document.body.dataset.pad===String(i)}))
+    }]})
+  })
+  await open(page,'?mode=rush')
+  const pad=async(id:number,ms:number)=>{
+    await page.evaluate(i=>document.body.dataset.pad=String(i),id)
+    await advance(page,ms)
+  }
+  await pad(0,40)
+  await mode(page,'ready')
+  await pad(2,40)
+  await mode(page,'pitch')
+  await pad(-1,1000*(70/114+45.5/66))
+  await pad(0,1000*(19.5/66+44.5/55.2))
+  await pad(-1,40)
+  await untilRuled(page)
+  await expect(page.locator('#runs')).toHaveText('30')
+  await pad(9,40)
+  await expect(page.locator('dialog')).toBeVisible()
+})
