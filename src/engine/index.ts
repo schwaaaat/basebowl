@@ -98,10 +98,11 @@ function launch(frame:Frame, variation:number, carryZone?:PitchZone){
 // What the meter promises, kept. Six ticks either side of a base still meets
 // its rack squarely, and the diamonds between bases clear the fence.
 const BAND = 6
+// `drive` is speed along the floor. Kept nearly level, so a heavier ball hits its rack harder.
 const flight = {
-  8: {homer:.8,rise:1.09},
-  12:{homer:.88,rise:1},
-  16:{homer:.9,rise:.985},
+  8: {homer:.8,rise:1.09,drive:1.02},
+  12:{homer:.88,rise:1,drive:1},
+  16:{homer:.9,rise:.985,drive:1},
 }
 function liveLaunch(frame:Frame, variation:number, carryZone?:PitchZone){
   const offset = frame.tick-(frame.contactTick??CONTACT)
@@ -121,7 +122,7 @@ function liveLaunch(frame:Frame, variation:number, carryZone?:PitchZone){
   const diamond = Math.abs(Math.abs(offset)-9)<=1
   const homer = diamond && power>=flight[weight].homer
   const speed = homer ? 30*profile.exit
-    : (12+(1-.35*(1-power))*(18+(gap||lane?0:12*Math.max(0,1-Math.abs(offset)/14))))*(1-.025*Math.abs(error))*carry*profile.exit
+    : (12+(1-.35*(1-power))*(18+(gap||lane?0:12*Math.max(0,1-Math.abs(offset)/14))))*(1-.025*Math.abs(error))*carry*flight[weight].drive
   const lift = Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*power*profile.loft*19
   return {x:Math.sin(angle)*speed,y:homer?flight[weight].rise*(21.5+variation):lift,z:-Math.cos(angle)*speed}
 }
