@@ -105,7 +105,7 @@ export function createView(host:HTMLElement){
           target.set(b.x+(v?.x??0)*lead,Math.max(1,b.y+(v?.y??0)*lead),b.z+(v?.z??0)*lead)
           const rise=T.MathUtils.smoothstep(b.y,1,9)
           const stands=f.play?.result==='homer'?T.MathUtils.smoothstep(aftermath,0,.55):0
-          offset.set(-target.x/38,.78-.42*rise+stands,1).normalize().multiplyScalar(14+rise*2-7*stands)
+          offset.set(-target.x/38,.78-.42*rise+stands,1).normalize().multiplyScalar(14+rise*2-(narrow?7.6:9)*stands)
           position.copy(target).add(offset)
         } else if(f.base){
           const box=follow.race(f,yaw)

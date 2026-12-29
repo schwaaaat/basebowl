@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  sideBySide,
   BOWLING_CLIPS,
   CLIP_DURATION_MS,
   createBowlingScreen,
@@ -183,9 +184,9 @@ function withFakeDom(reducedMotion: boolean, fn: (env: {
   }
 }
 
-test('exports all 8 bowling clips and positive clip duration', () => {
-  assert.equal(BOWLING_CLIPS.length, 8)
-  assert.deepEqual([...BOWLING_CLIPS], ['clear', 'turkey', 'death', 'foul', 'split', 'homer', 'out', 'dive'])
+test('exports all 9 bowling clips and positive clip duration', () => {
+  assert.equal(BOWLING_CLIPS.length, 9)
+  assert.deepEqual([...BOWLING_CLIPS], ['clear', 'turkey', 'death', 'foul', 'split', 'twin', 'homer', 'out', 'dive'])
   assert.ok(CLIP_DURATION_MS >= 2000 && CLIP_DURATION_MS <= 3500)
 })
 
@@ -266,4 +267,15 @@ test('prefers-reduced-motion renders static peak hero frame without starting RAF
     assert.ok(fillTextCalls.some((s) => s.includes('SAFE!!')))
     screen.dispose()
   })
+})
+
+test('only neighbors on one rack row get the staggered collapse and late stamp',()=>{
+  for(const pair of [[2,3],[5,4],[8,9],[9,10]])assert.ok(sideBySide(pair))
+  for(const leave of [[1,2],[3,4],[6,7],[7,10],[7,8,9],[]])assert.ok(!sideBySide(leave))
+  for(const t of [.38,.72]){
+    const {ctx,texts}=makeMockContext()
+    renderBowlingFrame(ctx,'twin',t,360,270)
+    assert.ok(texts.includes('9/11 SPLIT'))
+    assert.equal(texts.includes('INSIDE JOB'),t>.61)
+  }
 })

@@ -91,15 +91,29 @@ function paintLane(g:CanvasRenderingContext2D,f:Frame,scale:number){
 }
 
 // Use the simulation's seats so a bonk lands on the same spectator in both views.
-function paintStands(g:CanvasRenderingContext2D,cx:number,cz:number,span:number,dead:ReadonlySet<number>){
+function paintStands(g:CanvasRenderingContext2D,cx:number,cz:number,span:number,dead:ReadonlySet<number>,frame:Frame,reduced:boolean){
   g.strokeStyle='#152d45';g.lineWidth=14
   g.beginPath();g.arc(0,0,46,-Math.PI/2-.9,-Math.PI/2+.9);g.stroke()
   for(const {pos,seat,tier} of allBleacherSeats()){
     if(Math.abs(pos.x-cx)>span || Math.abs(pos.z-cz)>span)continue
     const x=pos.x,z=pos.z-pos.y*.16
-    g.fillStyle=dead.has(seat)?'#071321':seat%3?'#efba7c':'#ef795d'
+    const hit=frame.fanHits?.find(h=>h.seat===seat)
+    if(hit || dead.has(seat)){
+      const age=hit && !reduced ? ((frame.coastTick??frame.tick)-hit.tick)/120 : 1
+      const u=Math.min(1,age/.57),arc=4*u*(1-u)
+      g.fillStyle='#aa192e'
+      g.beginPath();g.ellipse(x,z,u*.58,u*.38,seat,0,Math.PI*2);g.fill()
+      g.save();g.translate(x,z-arc*.76);g.rotate(u*(seat%2?1:-1)*(1.1+seat%5*.26))
+      g.fillStyle='#ffe6b0';g.fillRect(-.48,-.08,.96,.16)
+      g.fillStyle=tier%2?'#2e81c0':'#be4236'
+      g.fillRect(-.2,-.17,.4,.52)
+      g.fillStyle='#ffc88c';g.beginPath();g.arc(0,-.24,.21,0,Math.PI*2);g.fill()
+      g.fillStyle='#382e44';g.fillRect(-.21,.31,.42,.16)
+      g.restore()
+      continue
+    }
+    g.fillStyle=seat%3?'#efba7c':'#ef795d'
     g.beginPath();g.arc(x,z,.246,0,Math.PI*2);g.fill()
-    if(dead.has(seat))continue
     g.fillStyle=tier%2?'#2e81c0':'#be4236'
     g.fillRect(x-.18,z-.23,.36,.16)
   }
@@ -110,6 +124,7 @@ export function overhead(canvas:HTMLCanvasElement){
   const g=canvas.getContext('2d')!
   const follow=followPlay()
   let inning:Inning|null=null,pitching=false,preview:PitchPreview|null=null
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches
   let dead:ReadonlySet<number>=new Set()
   let w=0,h=0,scale=0,cx=0,cz=0
   function resize(){
@@ -135,7 +150,7 @@ export function overhead(canvas:HTMLCanvasElement){
       x=box.x;z=box.z
     }else if(travel){
       const lead=f.play?0:.1
-      size=Math.min(w/11,h/15)
+      size=f.coastTick?Math.min(w/6,h/8):Math.min(w/11,h/15)
       x=f.ball.x+(f.ballVel?.x??0)*lead
       z=f.ball.z+(f.ballVel?.z??0)*lead-air*1.6
     }else if(behind){
@@ -161,7 +176,7 @@ export function overhead(canvas:HTMLCanvasElement){
       g.beginPath();g.moveTo(x-20,6);g.lineTo(x+20,-40);g.stroke()
     }
     const halfSpan=Math.max(w,h)/scale/2+2
-    if(Math.hypot(cx,cz)+halfSpan*1.42>FENCE)paintStands(g,cx,cz,halfSpan,dead)
+    if(Math.hypot(cx,cz)+halfSpan*1.42>FENCE)paintStands(g,cx,cz,halfSpan,dead,f,reduced)
     g.strokeStyle='#fff8d6';g.lineWidth=.12
     g.beginPath();g.arc(0,0,FENCE,-Math.PI*.77,-Math.PI*.23);g.stroke()
     g.lineWidth=5;g.strokeStyle='#cc8856';g.beginPath();g.moveTo(0,0)

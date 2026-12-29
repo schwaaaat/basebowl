@@ -4,6 +4,7 @@ export type BowlingClip =
   | 'death' // POSTHUMOUS FIRST!
   | 'foul' // GUTTER BALL!
   | 'split' // SPLIT!
+  | 'twin' // two adjacent pins at the throw
   | 'homer' // DIEHARD HOMER!
   | 'out' // BOWLED OUT!
   | 'dive' // CLUTCH SAFE!
@@ -29,6 +30,7 @@ export const BOWLING_CLIPS: readonly BowlingClip[] = [
   'death',
   'foul',
   'split',
+  'twin',
   'homer',
   'out',
   'dive',
@@ -142,10 +144,10 @@ const CRT_CSS = `
 }
 @media(max-width:850px){
   .dbl-crt{
-    top:118px;
+    top:94px;
     left:50%;
     right:auto;
-    width:min(260px,72vw);
+    width:min(240px,60vw,28vh);
     transform:translateX(-50%) scale(.9);
   }
   .dbl-crt.on{
@@ -161,7 +163,7 @@ const CRT_CSS = `
     top:58px;
     right:10px;
     left:auto;
-    width:min(220px,34vw);
+    width:min(214px,29vw,47vh);
     transform:scale(.92);
   }
   .dbl-crt.on{
@@ -173,7 +175,7 @@ const CRT_CSS = `
     transition:none;
     transform:none;
   }
-  @media(max-width:850px){
+  @media(max-width:850px) and (min-height:551px){
     .dbl-crt,.dbl-crt.on{transform:translateX(-50%);}
   }
 }
@@ -962,19 +964,19 @@ function drawChromeWordArt(
   if (opts?.subtitle && prog > 0.35) {
     ctx.save()
     ctx.globalAlpha = clamp((prog - 0.35) / 0.35, 0, 1)
-    ctx.font = 'bold 13px "Courier New", monospace'
+    ctx.font = '900 17px Arial, sans-serif'
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     const sub = opts.subtitle.toUpperCase()
-    const tw = Math.min(320, Math.max(110, sub.length * 8.6 + 22))
+    const tw = Math.min(320, Math.max(110, sub.length * 10.5 + 22))
     ctx.fillStyle = 'rgba(8,12,26,.86)'
     ctx.strokeStyle = hueBot
     ctx.lineWidth = 1.6
-    drawRoundRect(ctx, x - tw * 0.5, y + size * 0.64, tw, 21, 5)
+    drawRoundRect(ctx, x - tw * 0.5, y + size * 0.64, tw, 26, 5)
     ctx.fill()
     ctx.stroke()
     ctx.fillStyle = '#fff9df'
-    ctx.fillText(sub, x, y + size * 0.64 + 11, tw - 14)
+    ctx.fillText(sub, x, y + size * 0.64 + 14, tw - 14)
     ctx.restore()
   }
 
@@ -1083,7 +1085,7 @@ function renderClear(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
     hueMid: '#ffef6b',
     hueBot: '#ff5238',
     extrudeCol: '#240b42',
-    subtitle: opts?.subtitle ?? 'ORBITAL PICNIC CLEAR',
+    subtitle: opts?.subtitle ?? 'TEN PINS. ZERO NEXT OF KIN.',
   })
 
   return boom > 0 && boom < 0.25 ? 1 - boom * 4 : 0
@@ -1185,7 +1187,7 @@ function renderTurkey(ctx: CanvasRenderingContext2D, t: number, w: number, h: nu
     hueMid: '#ffe252',
     hueBot: '#ff3d8b',
     extrudeCol: '#290744',
-    subtitle: opts?.subtitle ?? 'THREE STRAIGHT • LASER GOBBLER',
+    subtitle: opts?.subtitle ?? 'THREE IN A ROW. GET STUFFED.',
   })
 
   return laserOn && t < 0.44 ? 0.65 : 0
@@ -1283,7 +1285,7 @@ function renderDeath(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
     hueMid: '#dce6f5',
     hueBot: '#ffe184',
     extrudeCol: '#1b263d',
-    subtitle: opts?.subtitle ?? 'AWARDED PER LEAGUE CODE',
+    subtitle: opts?.subtitle ?? 'FIRST BASE. LAST RITES.',
     tilt: -0.02,
   })
 
@@ -1378,7 +1380,7 @@ function renderFoul(ctx: CanvasRenderingContext2D, t: number, w: number, h: numb
     hueMid: '#a8ff3e',
     hueBot: '#22d47b',
     extrudeCol: '#092b1a',
-    subtitle: opts?.subtitle ?? 'SHAME DRAIN • STRIKE',
+    subtitle: opts?.subtitle ?? 'EVEN THE TOILET SPAT IT BACK.',
     tilt: Math.sin(t * 16) * 0.08,
   })
 
@@ -1460,7 +1462,7 @@ function renderSplit(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
     hueMid: '#38f5ff',
     hueBot: '#ff42b0',
     extrudeCol: '#12082e',
-    subtitle: opts?.subtitle ?? 'MARBLE CANYON DIVORCE',
+    subtitle: opts?.subtitle ?? 'MOM TOOK THE GOOD BALL.',
     splitGap: easeOutCubic(clamp((t - 0.48) / 0.3, 0, 1)) * 18,
   })
 
@@ -1502,14 +1504,14 @@ function renderHomer(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
   ctx.fillStyle = neonBlink ? '#ffdf5e' : '#ff4d6d'
   ctx.font = 'bold 12px "Courier New", monospace'
   ctx.textAlign = 'center'
-  ctx.fillText('NO SAFETY NETS!', 90, h * 0.87 + 16)
+  ctx.fillText('NO REFUNDS!', 90, h * 0.87 + 16)
 
   // Pinball ricochet waypoints through the crowd!
   const hits: [number, number, number, string][] = [
-    [w * 0.24, h * 0.56, 0.28, '+1'],
-    [w * 0.52, h * 0.43, 0.44, '+2'],
-    [w * 0.78, h * 0.62, 0.6, '+3'],
-    [w * 0.42, h * 0.72, 0.76, 'BONK!'],
+    [w * 0.24, h * 0.56, 0.28, 'THUD'],
+    [w * 0.52, h * 0.43, 0.44, 'CRACK'],
+    [w * 0.78, h * 0.62, 0.6, 'THUNK'],
+    [w * 0.42, h * 0.72, 0.76, 'F#@!'],
   ]
 
   // Draw spectators (bonked ones spin upward, neighbors wave foam fingers enthusiastically!)
@@ -1693,7 +1695,7 @@ function renderOut(ctx: CanvasRenderingContext2D, t: number, w: number, h: numbe
     hueMid: '#ff6e54',
     hueBot: '#ff2442',
     extrudeCol: '#240712',
-    subtitle: opts?.subtitle ?? 'THE GRIM PINSETTER',
+    subtitle: opts?.subtitle ?? 'YOU SUCK. WE HAVE TAPE.',
   })
 
   return t >= dropT + 0.14 && t < sweepT + 0.08 ? 0.6 : 0
@@ -1790,7 +1792,7 @@ function renderDive(ctx: CanvasRenderingContext2D, t: number, w: number, h: numb
     hueMid: '#36f5ff',
     hueBot: '#3ef28f',
     extrudeCol: '#092442',
-    subtitle: opts?.subtitle ?? 'SUPERSONIC BELLY SLIDE',
+    subtitle: opts?.subtitle ?? 'LEFT YOUR NUTS AT HOME PLATE.',
   })
 
   return t >= touchT && t < touchT + 0.1 ? 0.7 : 0
@@ -1863,6 +1865,9 @@ export function renderBowlingFrame(
       break
     case 'split':
       impactFlash = renderSplit(ctx, nt, w, h, opts)
+      break
+    case 'twin':
+      renderTwin(ctx,nt,w,h)
       break
     case 'homer':
       impactFlash = renderHomer(ctx, nt, w, h, opts)
@@ -2071,5 +2076,81 @@ export function createBowlingScreen(host: HTMLElement): BowlingScreen {
     dismiss,
     isActive: () => active,
     dispose,
+  }
+}
+
+// Rack rows are 1 / 2–3 / 4–6 / 7–10. Keep this gag out of split scoring.
+export function sideBySide(ids: readonly number[]) {
+  if(ids.length!==2 || Math.abs(ids[0]-ids[1])!==1)return false
+  return [2,4,5,7,8,9].includes(Math.min(...ids))
+}
+
+function renderTwin(ctx:CanvasRenderingContext2D,t:number,w:number,h:number){
+  drawSkyGradient(ctx,w,h,[[0,'#19357a'],[.64,'#60caed'],[1,'#ffca84']])
+  const ground=h*.83
+  for(let i=0;i<27;i++){
+    const height=15+hash01(i+8)*62
+    ctx.fillStyle=i%3?'#45668d':'#334e76'
+    ctx.fillRect(i*14,ground-height,16,height)
+    ctx.fillStyle='#fcdd95'
+    for(let j=1;j<height/10;j++)ctx.fillRect(i*14+4,ground-j*10,5,3)
+  }
+  ctx.fillStyle='#172135'
+  ctx.fillRect(0,ground,w,h-ground)
+  ctx.fillStyle='#ffcc45'
+  for(let x=-12;x<w;x+=30)ctx.fillRect(x,ground+9,18,5)
+  for(const side of [-1,1]){
+    const x=w*.5+side*41
+    const hit=side<0?.275:.49
+    const age=t-hit,fall=clamp(age/.163,0,1)
+    ctx.save()
+    ctx.translate(x,ground)
+    // Crush each pin down its own axis, with the base planted on the lane.
+    ctx.scale(1+.26*fall,1-.96*fall*fall)
+    drawGlossyPin(ctx,0,-55,2.35,{mood:age>0?'ko':age>-.13?'panic':'happy',armWave:t*22})
+    ctx.restore()
+    if(age<0){
+      const u=clamp(1+age/.225,0,1)
+      ctx.save()
+      ctx.translate(lerp(w*.5+side*226,x,u),lerp(h*.32,ground-91,u)+Math.sin(u*Math.PI)*9)
+      ctx.scale(-side,1)
+      ctx.rotate(.22)
+      for(const wing of [-1,1]){
+        ctx.fillStyle='#f8f3d3'
+        ctx.strokeStyle='#14254b'
+        ctx.lineWidth=2
+        ctx.beginPath()
+        ctx.moveTo(8,0);ctx.lineTo(-19,wing*32);ctx.lineTo(-31,wing*32);ctx.lineTo(-17,0)
+        ctx.closePath();ctx.fill();ctx.stroke()
+        ctx.fillStyle='#ef403d'
+        ctx.fillRect(-29,wing*26-2,12,4)
+      }
+      drawChromeBall(ctx,0,0,18,{tint:'#fff',midTint:'#244f9b',darkTint:'#090b1c',spin:t*25})
+      ctx.restore()
+    }else{
+      if(age<.09)drawStarburst(ctx,x,ground-89,38,14,12,'#ffdf4a','#e53421')
+      for(let i=0;i<22;i++){
+        const a=hash01(i+42)*2-1
+        const u=clamp(age/.28,0,1)
+        ctx.fillStyle=['#c8bfac','#9b9591','#eee2c9'][i%3]
+        ctx.beginPath()
+        ctx.arc(x+a*u*104,ground-5-u*(1-Math.abs(a))*66*hash01(i),u*(9+hash01(i+8)*23),0,Math.PI*2)
+        ctx.fill()
+      }
+    }
+  }
+  drawChromeWordArt(ctx,'9/11 SPLIT',w*.5,h*.146,t/.12,{size:38,hueMid:'#fff',hueBot:'#ff4540'})
+  if(t>.61){
+    ctx.save()
+    ctx.translate(w*.5,h*.57)
+    ctx.rotate(-.12)
+    const zoom=1+1.6*(1-clamp((t-.61)/.08,0,1))**3
+    ctx.scale(zoom,zoom)
+    ctx.fillStyle='#ac1121';ctx.fillRect(-145,-36,290,72)
+    ctx.strokeStyle='#ffedd5';ctx.lineWidth=3;ctx.strokeRect(-140,-31,280,62)
+    ctx.fillStyle='#fffbe1';ctx.font='900 44px Impact, sans-serif'
+    ctx.textAlign='center';ctx.textBaseline='middle'
+    ctx.fillText('INSIDE JOB',0,2,260)
+    ctx.restore()
   }
 }

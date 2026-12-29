@@ -16,7 +16,7 @@ import { chooseShift,decide } from './defense'
 import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
 import { createAudio } from './audio'
-import { createBowlingScreen } from './bowlingScreen'
+import { createBowlingScreen, sideBySide, type BowlingClip } from './bowlingScreen'
 import { battingCall,closeFinishCall,diveCall,dragCall,highlightCall,inningSummary,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
 import { dailySeed,loadCareer,recordInning,saveCareer } from './stats'
 import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,formatWeightBadge } from './hud'
@@ -106,6 +106,31 @@ async function start(){
   await initEngine()
   const view=createView($('#field'))
   const crt=createBowlingScreen(game)
+  let pendingClip:BowlingClip|undefined, splitLabel='', clipAge=0
+  function dismissClip(){
+    pendingClip=undefined
+    splitLabel=''
+    crt.dismiss()
+  }
+  function cueClip(dt:number){
+    if(!pendingClip)return
+    clipAge+=dt
+    const frame=sim.frame
+    const homer=frame.play?.result==='homer'
+    // Yield the entire race to the field. On a homer wait through the final
+    // bounce and the landing of the last spectator, even on a slow phone.
+    if(clipAge<(homer?2.15:pendingClip==='death'?1.45:1.05))return
+    if(homer && clipAge<5){
+      const elapsed=(frame.coastTick??frame.tick)-(frame.fanHits?.at(-1)?.tick??frame.tick)
+      const v=frame.ballVel
+      if(elapsed<HZ || (v && Math.hypot(v.x,v.y,v.z)>.85))return
+    }
+    const count=frame.fanHits?.length??0
+    crt.play(pendingClip,{seed,count,subtitle:pendingClip==='split'?splitLabel+' · DAD KEPT THE HOUSE'
+      :pendingClip==='homer'?count ? count+' DOWN · '+(count===1?'SINGLE SEAT AVAILABLE':'GROUP RATE STILL APPLIES'):'THE NET WAS AN ADD-ON'
+      :undefined})
+    pendingClip=undefined
+  }
   const params=new URLSearchParams(location.search)
   const requested=params.get('seed')
   const replay=requested!==null && /^\d{1,9}$/.test(requested)
@@ -403,13 +428,13 @@ async function start(){
     nextShift=chooseShift(box.history,state)
     if(!pitching && !challenge && !arcade() && !replay && !dailyMode && nextShift!==prevShift)audio.fanfare?.('shift')
     if(!pitching)markRelease(releaseRead())
-    if(box.turkeys>prevTurkeys)crt.play('turkey',{seed})
-    else if(play.result==='clear')crt.play('clear',{seed})
-    else if(play.result==='homer')crt.play('homer',{seed,subtitle:arcade()?'OUT OF THE PARK':'NO SAFETY NETS · DIEHARD FANS'})
-    else if(play.result==='death')crt.play('death',{seed,subtitle:'BATTER #'+String(beforeState.batter).padStart(2,'0')+' · FIRST AWARDED'})
-    else if(play.result==='foul')crt.play('foul',{seed})
-    else if(play.result==='out')crt.play('out',{seed})
-    else if(play.result==='safe' && sim.frame.dive?.quality==='perfect')crt.play('dive',{seed})
+    clipAge=0
+    const leave=sim.frame.pins.filter(p=>p.base===sim.frame.base && !p.down).map(p=>p.id)
+    pendingClip=sideBySide(leaveAtThrow) || sideBySide(leave)?'twin'
+      :box.turkeys>prevTurkeys?'turkey'
+      :play.result==='safe' && sim.frame.dive?.quality==='perfect'?'dive'
+      :splitLabel?'split'
+      :['clear','homer','death','foul','out'].includes(play.result)?play.result as BowlingClip:undefined
     const runs=state.runs-beforeState.runs
     const title=state.outs>beforeState.outs && beforeState.strikes===2 && ['whiff','taken','foul'].includes(play.result)
       ? 'Strikeout' : headlines[play.result]
@@ -476,12 +501,13 @@ async function start(){
   function startReplay(top=false){
     const source=top?reel.top?.input:lastInput
     if(dialog.open || mode!=='result' || !source)return
-    crt.dismiss()
+    dismissClip()
     audio.unlock()
     if(top)audio.fanfare?.('highlight')
     replaying=true
     sim.dispose()
     input={...source}
+    view.setDeadFans(new Set(input.deadFans))
     sim=createSimulation(input.seed,decisions,input)
     view.setPitchPreview(null)
     view.setInning?.(top?reel.top!.before:beforeState)
@@ -519,7 +545,7 @@ async function start(){
     showWeights()
   }
   function resetToNewInning(){
-    crt.dismiss()
+    dismissClip()
     replaying=false;liveCoast=false;pointer=null;swipe=[]
     progress='continue';attemptPitch=0;reel=freshReel();diehardBonus=0
     inningFanKills=0;inningBestCombo=0;inningFanBonus=0;inningPitchK=0;inningPitchOuts=0
@@ -609,7 +635,7 @@ async function start(){
     syncJumbotron()
   }
   function openHelp(){
-    crt.dismiss()
+    dismissClip()
     if(mode==='pitch' && input.releaseTick===null)bail()
     if(challenge)showChallenges()
     else challenges.hidden=true
@@ -639,7 +665,7 @@ async function start(){
   })
   function begin(deliverOnly=false,bowl?:PitchDelivery){
     if(dialog.open)return false
-    crt.dismiss()
+    dismissClip()
     if(replaying){
       replaying=false
       view.setInning?.(state)
@@ -701,6 +727,7 @@ async function start(){
     input=bowl?decideAiSwing(bowl,seed,state):{seed,holdTick:deliverOnly?Infinity:0,releaseTick:null,weight:currentWeight()}
     input.shift=shift()
     input.deadFans=[...deadFans]
+    view.setDeadFans(deadFans)
     game.dataset.batStep=deliverOnly?'arrows':'aim'
     change('pitch',deliverOnly?'Step 1 · Hold at arrows':'Release to swing!',deliverOnly?'Press & hold as the ball crosses the 7 arrows':'Release on 3B · ◆ HR · 2B · ◆ HR · 1B')
     previous=performance.now();remaining=0;freeze=0;returnTick=0
@@ -996,14 +1023,14 @@ async function start(){
       const split=isSplit(up)
       live.hidden=false
       const callText=split?up.map(p=>p.id).join('–')+' split':names[f.base]+' • '+up.length+' left'
-      $('#call').textContent=callText
+      $('#call').textContent=sideBySide(up.map(p=>p.id))?up.map(p=>p.id).join('–')+' • 2 left':callText
       $('#detail').textContent=returnTick?'Spare attempt':f.windup?(up.length<=3?splitCall(up.map(p=>p.id),seed):'Fielder lining up'):'Runner advancing'
       // The leave can change even after release. Call the visible pins once per leave.
       if((split || up.length===1) && returnTick && !f.dive && boardFlash!==callText){
         boardFlash=callText
         const leaveCall=split?callText:'Pin '+up[0].id
         punch(leaveCall+'!')
-        if(split && !replaying)crt.play('split',{seed,subtitle:callText.toUpperCase()})
+        if(split && !replaying)splitLabel=callText.toUpperCase()
         syncJumbotron(leaveCall.toUpperCase(),'SPARE ATTEMPT')
       }
       const total=Math.max(1,(f.arrivalTick??f.tick+1)-contactTick)
@@ -1060,9 +1087,11 @@ async function start(){
   }
   function coast(f:Frame){
     for(const e of f.events){
-      if(e.kind!=='fanHit' || !liveCoast || e.seat===undefined || deadFans.has(e.seat))continue
+      if(e.kind!=='fanHit' || e.seat===undefined)continue
+      // The replay and arcade modes share the spectacle, never the run bonus.
+      audio.event(e)
+      if(!liveCoast || deadFans.has(e.seat))continue
       deadFans.add(e.seat)
-      view.setDeadFans(deadFans)
       diehardBonus++
       inningFanKills++
       inningFanBonus++
@@ -1073,7 +1102,6 @@ async function start(){
       const call=combo===1?'Diehard bonk +1!':'Pachinko ×'+combo+'!'
       const section=e.section===undefined?'':' Section '+e.section+'!'
       punch(combo===1?call:call+section)
-      audio.event(e)
       if(!state.over)$('#ruling').textContent=pachinkoCall(combo,e.section??104,deadFans.size,seed+combo)
       if(f.play){
         const tel=formatSwingTelemetry({
@@ -1132,6 +1160,7 @@ async function start(){
           audio.sync?.(sim.frame)
         }
       }
+      if(mode==='result')cueClip(dt)
       if(rest<restLimit() || swipe.length)view.draw(sim.frame,dt)
       if(mode==='result'||mode==='ready')rest+=dt
     }

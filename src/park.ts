@@ -1304,10 +1304,10 @@ export function createPark(low: boolean): Park {
   scene.add(souvenirs,rings)
   let flightHead = 0
   const fanHit = (seat:number,tick:number,x:number,y:number,z:number) => {
-    stadium.hitFan(seat)
     for (let i=0;i<flights.length;i++) {
       if (flights[i].seat===seat && flights[i].tick===tick) return
     }
+    stadium.hitFan(seat,tick)
     pachinkoCombo++
     const f = flights[flightHead]
     flightHead = (flightHead+1)%flights.length
@@ -1521,7 +1521,7 @@ export function createPark(low: boolean): Park {
     const dtTicks = isReset ? 1 : Math.max(0, Math.min(12, frame.tick - prevTick))
     if (!isReset && dtTicks === 0 && frame.play) coastSteps++
     const dt = dtTicks > 0 ? dtTicks / 120 : frame.play ? 1 / 60 : 0
-    const animTick = frame.tick + coastSteps * 2
+    const animTick = frame.coastTick ?? (frame.tick + coastSteps * 2)
     prevTick = frame.tick
 
     // --- Process Current-Tick Events ---
@@ -1948,7 +1948,9 @@ export function createPark(low: boolean): Park {
     }
 
     const ballAlt = Math.max(0, targetBallY - BALL_RADIUS)
-    ballShadow.position.set(targetBallX, 0.017, targetBallZ)
+    const radius=Math.hypot(targetBallX,targetBallZ)
+    const deck=frame.coastTick && radius>=39.2 ? 1.9+1.25*Math.min(4,Math.floor((radius-39.2)/2.5)) : 0
+    ballShadow.position.set(targetBallX, deck+0.017, targetBallZ)
     const shScale = 1 + ballAlt * 0.14
     ballShadow.scale.set(shScale, shScale, 1)
     ;(ballShadow.material as T.MeshBasicMaterial).opacity = clamp(0.84 / (1 + ballAlt * 0.42), 0.12, 0.84)
@@ -2480,7 +2482,7 @@ export function createPark(low: boolean): Park {
 
     // Outfield crowd celebration wave. Freeze for the obituary.
     const crowdEnergy = isDead ? 0 : celebrateAge < 3.0 ? clamp(1 - celebrateAge / 3.0, 0, 1) : 0
-    stadium.updateCrowd(crowdEnergy, isDead ? 0 : animTick)
+    if(!frame.coastTick)stadium.updateCrowd(crowdEnergy, isDead ? 0 : animTick)
 
     // Scoreboard 10-bulb marquee reactivity (1 instanced draw call)
     for (let i = 0; i < 10; i++) {
@@ -2603,7 +2605,7 @@ export function createPark(low: boolean): Park {
     }
     if (frame.play?.result === 'homer' || frame.play?.result === 'clear') {
       const energy = clamp(1 - seconds / 2.8, 0, 1)
-      stadium.updateCrowd(energy, frame.tick + Math.floor(seconds * 120))
+      stadium.updateCrowd(energy, frame.coastTick ?? frame.tick + Math.floor(seconds * 120))
     }
   }
 

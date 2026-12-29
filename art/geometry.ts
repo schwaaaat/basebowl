@@ -621,7 +621,7 @@ export type StadiumHandles = {
   gutterGlowLeft: T.MeshBasicMaterial
   gutterGlowRight: T.MeshBasicMaterial
   setDeadFans: (seats: ReadonlySet<number> | readonly number[]) => void
-  hitFan: (seat:number) => void
+  hitFan: (seat:number,tick:number) => void
   updateCrowd: (energy: number, tick: number) => void
 }
 
@@ -1216,77 +1216,130 @@ export function buildStadium(
   crowd.name = 'Bleacher jerseys'
   heads.name = 'Bleacher heads'
 
-  // A dark hollow and a scarlet cap with gold button stay on the vacated seat.
-  parts.add(0x0b1423,0,-.054,0,.51,.065,.76)
-  parts.add(0xb72c3d,0,0,0,1,.76,1,0,0,0,new T.SphereGeometry(.21,8,4,0,Math.PI*2,0,Math.PI/2))
-  parts.add(0xffae45,0,.012,.184,.328,.031,.23)
-  parts.add(0xffdf96,0,.16,0,.072,.041,.072)
-  const markers = inst(crowdCount)
-  markers.name = 'Fallen fan caps'
-  markers.count = 0
-  markers.frustumCulled = false
-  const putFan = (i:number, dead:boolean) => {
-    const seat = seats[i]
-    const p = seat.pos
-    const h = seat.headPos
-    const yaw = seat.theta + Math.PI
-    fallen[i] = dead ? 1 : 0
-    dummy.position.set(p.x,dead ? p.y-.22 : p.y,p.z)
-    dummy.rotation.set(0,yaw,0)
-    dummy.scale.set(1,dead ? .19 : 1,dead ? 1.42 : 1)
+  // One shared rig per seat. Keep the jersey and skin colors through the fall
+  // so the eye can follow the same person from contact to the concrete.
+  const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  for (const side of [-1,1]) {
+    parts.add(0x1c2034,side*.079,.51,.204,.052,.073,.03)
+    parts.add(0x273755,side*.106,-.31,.074,.17,.23,.32)
+    parts.add(0xfff4d8,side*.106,-.405,.16,.18,.064,.27)
+  }
+  const features = inst(crowdCount)
+  parts.add(0x182037,0,0,0,.092,.07,.027)
+  parts.add(0xc23831,0,.276,0,.38,.14,.36)
+  parts.add(0xffbd3b,0,.222,.148,.39,.04,.29)
+  const hats = inst(crowdCount)
+  parts.add(0xffc088,0,-.23,0,.115,.27,.126)
+  parts.add(0xffedcf,0,-.385,0,.14,.13,.15)
+  const arms = inst(crowdCount*2)
+  // A dropped soda, popcorn and a spreading red splat stay with each seat.
+  parts.add(0x97152a,0,0,0,1.08,.018,.83,0,0,0,new T.CylinderGeometry(.5,.5,1,9))
+  for(let j=0;j<10;j++){
+    const a=j*2.4, r=.39+.12*(j%4)
+    parts.add(j%3 ? 0xce2434 : 0xffdf74,Math.cos(a)*r,.014,Math.sin(a)*r*.74,.055+j*.011,.036,.072,0,-a)
+  }
+  parts.add(0xf0373b,.37,.091,.26,.16,.26,.16,1.5,.48)
+  parts.add(0xffefd7,.43,.091,.38,.19,.04,.19,1.5,.48)
+  const litter = inst(crowdCount)
+  litter.name='Concession casualties'
+  const rig=[crowd,heads,features,hats,arms,litter]
+  for(const mesh of rig){
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    mesh.frustumCulled=false
+  }
+  scene.add(crowd,heads)
+  const joint = new T.Object3D()
+  const struckAt = new Float64Array(crowdCount).fill(-Infinity)
+  const panicAt = new Float64Array(crowdCount).fill(-Infinity)
+  const shove = new Float32Array(crowdCount)
+  const mount = (mesh:T.InstancedMesh,i:number,x:number,y:number,z:number,tilt=0) => {
+    joint.position.set(x,y,z)
+    joint.rotation.z=tilt
+    joint.updateMatrix()
+    mesh.setMatrixAt(i,joint.matrix.premultiply(dummy.matrix))
+  }
+  const pose = (i:number,age:number,hop=0,duck=0) => {
+    const s=seats[i], p=s.pos, dead=fallen[i]!==0
+    const sign=i%3===1 ? -1 : 1
+    const u=dead ? Math.min(1,Math.max(0,age)/.57) : 0
+    const arc=4*u*(1-u)
+    const rebound=dead && age>.57 && age<.79 ? Math.sin((age-.57)*Math.PI/.22) : 0
+    const yaw=s.theta+Math.PI+sign*u*(.38+i%5*.19)
+    const roll=dead ? -u*(1.57+(i%4===1 && !reduced ? Math.PI*2 : 0))-.19*rebound : duck*.75
+    const offset=sign*(.21*u+.25*arc)
+    dummy.position.set(p.x+offset*Math.cos(s.theta),p.y+hop-.075*u+arc*(.76+i%4*.135)+.135*rebound-duck*.14,p.z-offset*Math.sin(s.theta))
+    dummy.rotation.set(roll,yaw,dead ? arc*sign*.95 : shove[i]*duck*.65,'YXZ')
+    dummy.scale.setScalar(1)
     dummy.updateMatrix()
     crowd.setMatrixAt(i,dummy.matrix)
-    crowd.setColorAt(i,tint.setHex(dead ? 0x151f2e : shirt[(Math.imul(i+17,2654435761)>>>12)%shirt.length]))
-    dummy.position.set(h.x,dead ? p.y-.148 : h.y,h.z)
-    dummy.scale.set(1,dead ? .18 : 1,1)
-    dummy.updateMatrix()
-    heads.setMatrixAt(i,dummy.matrix)
-    heads.setColorAt(i,tint.setHex(dead ? 0x222c37 : skin[i%4]))
-    if (dead) place(markers,markers.count++,p.x,p.y-.05,p.z,yaw)
+    mount(heads,i,0,.49,0)
+    mount(features,i,0,0,0)
+    mount(hats,i,0,.409,0)
+    const reach=dead ? 1.1+arc*1.4+sign*.39 : .16+hop*5+duck*2.6
+    mount(arms,i*2,-.22,.175,0,-reach)
+    mount(arms,i*2+1,.22,.175,0,reach+sign*.14)
+    if(dead){
+      dummy.position.set(p.x,p.y-.28,p.z)
+      dummy.rotation.set(0,yaw,0)
+      dummy.scale.setScalar(Math.min(1,u*1.42))
+      dummy.updateMatrix()
+      litter.setMatrixAt(i,dummy.matrix)
+    }else litter.setMatrixAt(i,hidden)
   }
-  const uploadFans = () => {
-    crowd.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = true
-    crowd.instanceColor!.needsUpdate = heads.instanceColor!.needsUpdate = true
-    markers.instanceMatrix.needsUpdate = true
+  const hidden=new T.Matrix4().makeScale(0,0,0)
+  const uploadFans = () => { for(const mesh of rig)mesh.instanceMatrix.needsUpdate=true }
+  for (let i=0;i<crowdCount;i++) {
+    crowd.setColorAt(i,tint.setHex(shirt[(Math.imul(i+17,2654435761)>>>12)%shirt.length]))
+    heads.setColorAt(i,tint.setHex(skin[i%4]))
+    pose(i,0)
   }
-  for (let i=0;i<crowdCount;i++) putFan(i,false)
   uploadFans()
-  scene.add(crowd,heads)
-  const hitFan = (i:number) => {
-    if (!Number.isInteger(i) || i<0 || i>=crowdCount || fallen[i]) return
-    putFan(i,true)
-    uploadFans()
+  let lastStep = -1, lastEnergy = -1, activeUntil = -1
+  const hitFan = (i:number,tick:number) => {
+    fallen[i]=1
+    if(reduced){pose(i,1);uploadFans();return}
+    struckAt[i]=tick
+    activeUntil=tick+185
+    const p=seats[i].pos
+    for(const s of seats){
+      const dx=s.pos.x-p.x,dz=s.pos.z-p.z
+      const dist=Math.hypot(dx,dz,s.pos.y-p.y)
+      if (dist>3.6 || fallen[s.seat]) continue
+      panicAt[s.seat]=tick+dist*6
+      shove[s.seat]=Math.sign(dx*Math.cos(s.theta)-dz*Math.sin(s.theta))
+    }
   }
   const setDeadFans = (ids:ReadonlySet<number> | readonly number[]) => {
     requested.fill(0)
-    for (const i of ids) if (i>=0 && i<crowdCount) requested[i] = 1
-    let changed = false
-    for (let i=0;i<crowdCount;i++) if (requested[i] !== fallen[i]) { changed = true; break }
-    if (!changed) return
-    markers.count = 0
-    for (let i=0;i<crowdCount;i++) {
-      if (requested[i] || fallen[i]) putFan(i,!!requested[i])
-    }
+    for(const i of ids)requested[i]=1
+    activeUntil=-1
+    struckAt.fill(-Infinity)
+    panicAt.fill(-Infinity)
+    fallen.set(requested)
+    for(let i=0;i<crowdCount;i++)pose(i,1)
     uploadFans()
+    lastStep=-1
   }
 
-  // Resting transforms match the collision centres exactly. Only live spectators cheer.
-  let lastStep = -1, lastEnergy = -1
   const updateCrowd = (energy: number, tick: number) => {
-    const step = energy > 0 ? tick : 0
-    if (step === lastStep && lastEnergy === energy) return
-    lastStep = step
-    lastEnergy = energy
-    const jerseys = crowd.instanceMatrix.array, faces = heads.instanceMatrix.array
-    for (let i=0;i<crowdCount;i++) {
-      if (fallen[i]) continue
-      const seat = seats[i]
-      const wave = Math.max(0,Math.sin(step*.138-seat.theta*7+i%7*.29))
-      const hop = wave*wave*energy*.64
-      jerseys[i*16+13] = seat.pos.y+hop
-      faces[i*16+13] = seat.headPos.y+hop
+    if(reduced)energy=0
+    const step=energy>0 || activeUntil>=0 ? tick : 0
+    if(step===lastStep && energy===lastEnergy)return
+    lastStep=step
+    lastEnergy=energy
+    for(let i=0;i<crowdCount;i++){
+      if(fallen[i]){
+        if(Number.isFinite(struckAt[i]))pose(i,(tick-struckAt[i])/120)
+        continue
+      }
+      const s=seats[i]
+      const wave=Math.max(0,Math.sin(step*.098-s.theta*7+i%7*.29))
+      const t=(step-panicAt[i])/120
+      const duck=t>0 && t<1.24 ? Math.min(1,t*12,(1.24-t)*2.4) : 0
+      pose(i,0,wave*wave*energy*.34*(1-duck),duck)
     }
-    crowd.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = true
+    if(tick>activeUntil)activeUntil=-1
+    uploadFans()
   }
 
   const trussMat = matStandard({ color: 0x202b36, roughness: 0.6, metalness: 0.5 })
