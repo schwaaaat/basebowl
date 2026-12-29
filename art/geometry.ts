@@ -1,6 +1,9 @@
 import * as T from 'three'
 import { BASES, FENCE, PIN_HEIGHT, center, rack } from '../src/contracts'
-import type { ArtRegistry, ParkTextures } from './textures'
+import { allBleacherSeats, BLEACHER_TIERS, SEATS_PER_TIER } from '../src/bleachers'
+import { timingColors, timingStops, type ArtRegistry, type ParkTextures } from './textures'
+import type { PitchPreview } from '../src/contracts'
+import { sampleLaneCurve } from '../src/swipe'
 
 /**
  * Hand-crafted USBC bowling pin silhouette centered at y = 0 (-PIN_HEIGHT/2 .. +PIN_HEIGHT/2)
@@ -248,6 +251,14 @@ class Parts {
   }
 }
 
+export function createSouvenirGeometry(reg:ArtRegistry) {
+  const parts = new Parts()
+  parts.add(0xde2f37,0,0,0,1,.87,1,0,0,0,new T.SphereGeometry(.26,10,6,0,Math.PI*2,0,Math.PI/2))
+  parts.round(0xffcb40,0,.022,.221,.451,.047,.326)
+  parts.round(0xfff2ba,0,.228,0,.067,.04,.067)
+  return parts.bake(reg)
+}
+
 /** Articulated stylized baseball/bowling athlete rig with feet planted cleanly at y = 0. */
 export function createHumanoidRig(
   reg: ArtRegistry,
@@ -409,6 +420,199 @@ export function createHumanoidRig(
   return { root, body, leftLeg, rightLeg, leftArm, rightArm, head, hat, shadow, marker, ring }
 }
 
+/** Physical z is the common timing scale, including deliveries at nonstandard speeds. */
+export function createLaneHud(scene:T.Scene, reg:ArtRegistry, textures:ParkTextures) {
+  const hud = new T.Group()
+  hud.visible = false
+  hud.name = 'Maple timing'
+  scene.add(hud)
+  const plane = reg.geo(new T.PlaneGeometry(1,1)).rotateX(-Math.PI/2)
+  const ink = (opacity:number) => reg.mat(new T.MeshBasicMaterial({transparent:true,opacity,depthWrite:false}))
+  const overlay = (opacity:number) => {
+    const mesh = new T.Mesh(plane,ink(opacity))
+    hud.add(mesh)
+    return mesh
+  }
+  const bands = overlay(1)
+  bands.material.map = textures.timing ?? null
+  bands.visible = !!textures.timing
+  bands.position.set(0,.037,-.15)
+  bands.scale.set(2.4,1,4.1)
+  bands.renderOrder = 3
+  const hot = overlay(.85)
+  hot.renderOrder = 2
+  const leadingEdge = overlay(.95)
+  leadingEdge.renderOrder = 4
+  leadingEdge.scale.set(1.03,1,.053)
+  // Repeat the current target at the tip. The page HUD can crop the last
+  // strip and a leaning batter can obscure one edge of the physical plate.
+  const readout = new T.Mesh(reg.geo(new T.PlaneGeometry(1,1)).rotateX(-Math.PI/2),ink(1))
+  readout.material.map = textures.timing ?? null
+  readout.renderOrder = 6
+  hud.add(readout)
+  let displayed = -1
+  const chevron = new T.Shape()
+  chevron.moveTo(0,-.35)
+  chevron.lineTo(-.145,.12)
+  chevron.lineTo(-.145,.34)
+  chevron.lineTo(0,.067)
+  chevron.lineTo(.145,.34)
+  chevron.lineTo(.145,.12)
+  chevron.closePath()
+  const chevronGeo = reg.geo(new T.ShapeGeometry(chevron)).rotateX(-Math.PI/2)
+  const outline = new T.InstancedMesh(chevronGeo,reg.mat(new T.MeshBasicMaterial({color:0x422108})),7)
+  hud.add(outline)
+  const arrows = new T.InstancedMesh(chevronGeo,reg.mat(new T.MeshBasicMaterial()),7)
+  const bloom = new T.InstancedMesh(plane,ink(.7),7)
+  bloom.material.alphaMap = textures.falloff
+  bloom.material.blending = T.AdditiveBlending
+  hud.add(arrows,bloom)
+  const pose = new T.Object3D()
+  const tint = new T.Color()
+  for(let i=0;i<7;i++) {
+    const d = i-3
+    pose.position.set(d*.322,.015,-3.96-Math.abs(d)*.685)
+    pose.scale.setScalar(1)
+    pose.updateMatrix()
+    arrows.setMatrixAt(i,pose.matrix)
+    pose.position.y = .012
+    pose.scale.set(1.16,1,1.22)
+    pose.updateMatrix()
+    outline.setMatrixAt(i,pose.matrix)
+    pose.position.y = .018
+    pose.scale.set(.85,1,1.68)
+    pose.updateMatrix()
+    bloom.setMatrixAt(i,pose.matrix)
+  }
+
+  // Aim starts just beyond the target bands. A bright spine remains visible
+  // over both the terracotta and the luminous maple boards.
+  const fan = new T.Group()
+  hud.add(fan)
+  const cone = new T.Shape()
+  cone.moveTo(-.21,2.19)
+  cone.lineTo(.21,2.19)
+  cone.lineTo(1.46,9)
+  cone.lineTo(0,9.85)
+  cone.lineTo(-1.46,9)
+  cone.closePath()
+  const wedge = new T.Mesh(reg.geo(new T.ShapeGeometry(cone)).rotateX(-Math.PI/2),ink(.31))
+  const spine = new T.Mesh(plane,ink(.91))
+  spine.position.set(0,.003,-5.62)
+  spine.scale.set(.093,1,6.84)
+  const pointer = new T.Mesh(chevronGeo,ink(.98))
+  pointer.scale.set(5.3,1,2.32)
+  pointer.rotation.y = Math.PI
+  pointer.position.set(0,.005,-9.19)
+  fan.add(wedge,spine,pointer)
+  fan.position.y = .046
+  fan.renderOrder = 0
+
+  const update = (z:number, live:boolean, locked:boolean) => {
+    hud.visible = live
+    if (!live) return
+    const crossing = z>=timingStops[0] && z<=timingStops[5]
+    let strip = 0
+    while(strip<4 && z>timingStops[strip+1]) strip++
+    const start = timingStops[strip], end = timingStops[strip+1]
+    hot.visible = leadingEdge.visible = crossing
+    hot.position.set(0,.034,(start+end)/2)
+    hot.scale.set(2.39,1,end-start)
+    hot.material.color.setHex(timingColors[strip])
+    leadingEdge.position.set(0,.04,z)
+    fan.visible = z>=-5.05 && z<=1.9
+    fan.rotation.y = -clampAngle(z)
+    // Shorten the throw at wide angles so the live tag stays inside the
+    // portrait camera without changing the projected direction.
+    const range = Math.min(1,.41/Math.max(.01,Math.abs(Math.sin(fan.rotation.y))))
+    fan.scale.z = range
+    readout.visible = fan.visible && !!textures.timing
+    if (readout.visible) {
+      readout.position.set(-Math.sin(fan.rotation.y)*7.1*range,.062,-Math.cos(fan.rotation.y)*7.1*range)
+      if (displayed!==strip) {
+        displayed = strip
+        const mid = (start+end)/2, radius = strip%2 ? .203 : .313
+        const uv = readout.geometry.attributes.uv
+        for (let i=0;i<4;i++) uv.setXY(i,(.851+(i%2 ? .334 : -.334)+1.2)/2.4,
+          1-(mid+(i<2 ? -radius : radius)+2.2)/4.1)
+        uv.needsUpdate = true
+        readout.scale.set(strip%2 ? 1.75 : 1.31,1,1.32)
+      }
+    }
+    wedge.material.color.copy(hot.material.color)
+    spine.material.color.copy(hot.material.color)
+    pointer.material.color.copy(hot.material.color)
+    const near = T.MathUtils.smoothstep(z,-7.5,-5.1)*(1-T.MathUtils.smoothstep(z,-5,-3))
+    const flash = 1-T.MathUtils.smoothstep(Math.abs(z+5.05),.15,.48)
+    for(let i=0;i<7;i++) {
+      const wave = Math.max(0,1-Math.abs(z+3.96+Math.abs(i-3)*.685))
+      tint.setHex(locked ? 0xffdb54 : 0x673015)
+      tint.lerp(gold,Math.max(near*.81,wave))
+      tint.lerp(white,flash)
+      arrows.setColorAt(i,tint)
+      bloom.setColorAt(i,tint)
+    }
+    bloom.material.opacity = .08+.23*near
+    arrows.instanceColor!.needsUpdate = bloom.instanceColor!.needsUpdate = true
+  }
+  const gold = new T.Color(0xffb100), white = new T.Color(0xfffdea)
+  // One base direction per 18/180 of the 14 metre pitch, gaps at half steps.
+  function clampAngle(z:number) {
+    return Math.PI/4 * T.MathUtils.clamp(z/1.4,-1.25,1.25)
+  }
+
+  const guide = new T.Group()
+  guide.name = 'Swipe preview'
+  guide.visible = false
+  scene.add(guide)
+  const count = 32
+  const dotGeo = reg.geo(new T.CircleGeometry(1,16)).rotateX(-Math.PI/2)
+  const dots = new T.InstancedMesh(dotGeo,ink(.98),count+1)
+  const segments = new T.InstancedMesh(plane,ink(.55),count)
+  const target = new T.Mesh(reg.geo(new T.RingGeometry(.34,.43,32)).rotateX(-Math.PI/2),ink(.98))
+  dots.frustumCulled = segments.frustumCulled = false
+  guide.add(dots,segments,target)
+  // sampleLaneCurve is linear in aim and spin. Sample its two basis curves
+  // once per weight so pointer movement never constructs arrays of points.
+  const straight = sampleLaneCurve({aimX:1,spin:0,weight:12,speed:1},count)
+  const bends = {
+    8:sampleLaneCurve({aimX:0,spin:1,weight:8,speed:1},count),
+    12:sampleLaneCurve({aimX:0,spin:1,weight:12,speed:1},count),
+    16:sampleLaneCurve({aimX:0,spin:1,weight:16,speed:1},count),
+  }
+  const preview = (p:PitchPreview|null) => {
+    guide.visible = !!p?.active
+    if (!p?.active) return
+    hud.visible = false
+    const bend = bends[p.weight]
+    let x0 = 0,z0 = straight[0].z
+    for(let i=0;i<=count;i++) {
+      const x = straight[i].x*p.aimX+bend[i].x*p.spin
+      const z = straight[i].z
+      pose.position.set(x,.054,z)
+      pose.rotation.set(0,0,0)
+      pose.scale.setScalar(i%4===0 ? .126 : .081)
+      pose.updateMatrix()
+      dots.setMatrixAt(i,pose.matrix)
+      if (i>0) {
+        pose.position.set((x+x0)*.5,.048,(z+z0)*.5)
+        pose.rotation.y = Math.atan2(x-x0,z-z0)
+        pose.scale.set(.061,1,Math.hypot(x-x0,z-z0))
+        pose.updateMatrix()
+        segments.setMatrixAt(i-1,pose.matrix)
+      }
+      x0 = x
+      z0 = z
+    }
+    target.position.set(x0,.052,z0)
+    target.material.color.setHex(x0<=-.46 ? 0xff163d : 0x00eaff)
+    dots.material.color.copy(target.material.color)
+    segments.material.color.copy(target.material.color)
+    dots.instanceMatrix.needsUpdate = segments.instanceMatrix.needsUpdate = true
+  }
+  return { update, preview, guide, hud }
+}
+
 export type StadiumHandles = {
   deckLights: T.InstancedMesh
   caps: T.InstancedMesh
@@ -416,6 +620,8 @@ export type StadiumHandles = {
   scoreboardLampMesh: T.InstancedMesh
   gutterGlowLeft: T.MeshBasicMaterial
   gutterGlowRight: T.MeshBasicMaterial
+  setDeadFans: (seats: ReadonlySet<number> | readonly number[]) => void
+  hitFan: (seat:number) => void
   updateCrowd: (energy: number, tick: number) => void
 }
 
@@ -553,7 +759,9 @@ export function buildStadium(
 
   const laneLength = 17.6
   const laneWidth = 2.35
-  const centerLane = new T.Mesh(reg.geo(new T.PlaneGeometry(laneWidth, laneLength)), mapleMat)
+  const laneMat = reg.mat(mapleMat.clone())
+  laneMat.map = textures.lane ?? null
+  const centerLane = new T.Mesh(reg.geo(new T.PlaneGeometry(laneWidth, laneLength)), laneMat)
   centerLane.rotation.x = -Math.PI / 2
   centerLane.position.set(0, 0.004, -6.9)
   if (!low) centerLane.receiveShadow = true
@@ -809,7 +1017,7 @@ export function buildStadium(
   const seatTierMat = matStandard({ color: 0x1e354a, roughness: 0.78, metalness: 0.06 })
   const roofTrimMat = matStandard({ color: 0xd9cdb2, roughness: 0.65, metalness: 0.1 })
 
-  const tierCount = low ? 3 : 5
+  const tierCount = BLEACHER_TIERS
   const bleacherHalfArc = Math.PI * 0.31
   for (let i = 0; i < tierCount; i++) {
     const rInner = 39.2 + i * 2.5
@@ -962,8 +1170,30 @@ export function buildStadium(
     place(tunnels,i,side*29.97,0,-20.08,-side*.083)
   }
 
+  // Home-side backstop frames reverse-angle bowling and the first-base carry.
+  // Its bounding box is behind the batting camera, outside the normal draw list.
+  parts.add(steel,0,2.07,0,66,4.2,1.1)
+  parts.add(teal,0,1.42,-.61,66,2.9,.22)
+  parts.add(cream,0,2.9,-.66,66,.11,.32)
+  for (let x=-32;x<=32;x+=2) {
+    parts.add(steel,x,1.4,-.74,.048,2.85,.082)
+    parts.add(0x122333,x,3.63,-.57,1.88,.9,.08)
+    if (x%8===0) parts.add(steel,x,5.11,0,.21,2.1,.21)
+  }
+  parts.add(steel,0,6.19,0,66,.32,3.25)
+  parts.add(red,0,6.22,-1.64,66,.19,.09)
+  for (let x=-30;x<=30;x+=4) parts.add(cream,x,6.005,-1.36,2.8,.074,.145)
+  const backstop = new T.Mesh(parts.bake(reg),painted)
+  backstop.position.z = 18
+  scene.add(backstop)
+  const sign = new T.Mesh(reg.geo(new T.PlaneGeometry(8.4,2.6)),
+    reg.mat(new T.MeshBasicMaterial({map:textures.canopy ?? null,color:textures.canopy ? 0xffffff : teal})))
+  sign.rotation.y = Math.PI
+  sign.position.set(0,4.51,16.98)
+  scene.add(sign)
+
   // Aisles split the spectators into eight sections.
-  const crowdCount = tierCount * 224
+  const crowdCount = BLEACHER_TIERS * SEATS_PER_TIER
   const crowd = new T.InstancedMesh(
     reg.geo(new T.CylinderGeometry(.27,.214,.7,6)),
     reg.mat(new T.MeshLambertMaterial()),
@@ -977,66 +1207,93 @@ export function buildStadium(
   crowd.instanceMatrix.setUsage(T.DynamicDrawUsage)
   heads.instanceMatrix.setUsage(T.DynamicDrawUsage)
 
-  const crowdBaseY = new Float32Array(crowdCount)
-  const crowdBaseTheta = new Float32Array(crowdCount)
-  {
-    const col = new T.Color()
-    const palette = [0xd64545, 0xf2c84b, 0x3b82c4, 0xe8edf2, 0x2c6e49, 0xe07a3d, 0x263547]
-    const skinPalette = [0xffc588, 0x9d573e, 0xdb865b, 0xffd7b8]
-    let s = 9001
-    const nextR = () => {
-      s = (s * 16807) % 2147483647
-      return (s - 1) / 2147483646
-    }
-    for (let i = 0; i < crowdCount; i++) {
-      const tier = Math.floor(i / 224)
-      const row = i % 2
-      const radius = 39.8 + tier * 2.5 + row
-      const theta = Math.PI - .88 + Math.floor((i%224)/28)*.22 + .022 + Math.floor((i%28)/2)*.0135
-      const bx = Math.sin(theta) * radius
-      const by = 2.20 + tier * 1.25 + nextR() * .045
-      const bz = Math.cos(theta) * radius
-      crowdBaseY[i] = by
-      crowdBaseTheta[i] = theta
+  const seats = allBleacherSeats()
+  const fallen = new Uint8Array(crowdCount)
+  const requested = new Uint8Array(crowdCount)
+  const shirt = [0xd64545,0xf2c84b,0x3b82c4,0xe8edf2,0x2c6e49,0xe07a3d,0x263547]
+  const skin = [0xffc588,0x9d573e,0xdb865b,0xffd7b8]
+  const tint = new T.Color()
+  crowd.name = 'Bleacher jerseys'
+  heads.name = 'Bleacher heads'
 
-      dummy.position.set(bx, by, bz)
-      dummy.rotation.set(0, theta + Math.PI, 0)
-      dummy.scale.set(1, 1, 1)
-      dummy.updateMatrix()
-      crowd.setMatrixAt(i, dummy.matrix)
-      col.setHex(palette[Math.floor(nextR() * palette.length)])
-      crowd.setColorAt(i, col)
-
-      dummy.position.y = by + 0.49
-      dummy.updateMatrix()
-      heads.setMatrixAt(i, dummy.matrix)
-      heads.setColorAt(i, col.setHex(skinPalette[i % 4]))
+  // A dark hollow and a scarlet cap with gold button stay on the vacated seat.
+  parts.add(0x0b1423,0,-.054,0,.51,.065,.76)
+  parts.add(0xb72c3d,0,0,0,1,.76,1,0,0,0,new T.SphereGeometry(.21,8,4,0,Math.PI*2,0,Math.PI/2))
+  parts.add(0xffae45,0,.012,.184,.328,.031,.23)
+  parts.add(0xffdf96,0,.16,0,.072,.041,.072)
+  const markers = inst(crowdCount)
+  markers.name = 'Fallen fan caps'
+  markers.count = 0
+  markers.frustumCulled = false
+  const putFan = (i:number, dead:boolean) => {
+    const seat = seats[i]
+    const p = seat.pos
+    const h = seat.headPos
+    const yaw = seat.theta + Math.PI
+    fallen[i] = dead ? 1 : 0
+    dummy.position.set(p.x,dead ? p.y-.22 : p.y,p.z)
+    dummy.rotation.set(0,yaw,0)
+    dummy.scale.set(1,dead ? .19 : 1,dead ? 1.42 : 1)
+    dummy.updateMatrix()
+    crowd.setMatrixAt(i,dummy.matrix)
+    crowd.setColorAt(i,tint.setHex(dead ? 0x151f2e : shirt[(Math.imul(i+17,2654435761)>>>12)%shirt.length]))
+    dummy.position.set(h.x,dead ? p.y-.148 : h.y,h.z)
+    dummy.scale.set(1,dead ? .18 : 1,1)
+    dummy.updateMatrix()
+    heads.setMatrixAt(i,dummy.matrix)
+    heads.setColorAt(i,tint.setHex(dead ? 0x222c37 : skin[i%4]))
+    if (dead) place(markers,markers.count++,p.x,p.y-.05,p.z,yaw)
+  }
+  const uploadFans = () => {
+    crowd.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = true
+    crowd.instanceColor!.needsUpdate = heads.instanceColor!.needsUpdate = true
+    markers.instanceMatrix.needsUpdate = true
+  }
+  for (let i=0;i<crowdCount;i++) putFan(i,false)
+  uploadFans()
+  scene.add(crowd,heads)
+  const hitFan = (i:number) => {
+    if (!Number.isInteger(i) || i<0 || i>=crowdCount || fallen[i]) return
+    putFan(i,true)
+    uploadFans()
+  }
+  const setDeadFans = (ids:ReadonlySet<number> | readonly number[]) => {
+    requested.fill(0)
+    for (const i of ids) if (i>=0 && i<crowdCount) requested[i] = 1
+    let changed = false
+    for (let i=0;i<crowdCount;i++) if (requested[i] !== fallen[i]) { changed = true; break }
+    if (!changed) return
+    markers.count = 0
+    for (let i=0;i<crowdCount;i++) {
+      if (requested[i] || fallen[i]) putFan(i,!!requested[i])
     }
-    crowd.instanceMatrix.needsUpdate = true
-    if (crowd.instanceColor) crowd.instanceColor.needsUpdate = true
-    heads.instanceMatrix.needsUpdate = true
-    if (heads.instanceColor) heads.instanceColor.needsUpdate = true
-    scene.add(crowd, heads)
+    uploadFans()
   }
 
-  let crowdTick = -1
+  // Resting transforms match the collision centres exactly. Only live spectators cheer.
+  let lastStep = -1, lastEnergy = -1
   const updateCrowd = (energy: number, tick: number) => {
-    const step = energy > .01 ? tick : Math.floor(tick / 8) * 8
-    if (step === crowdTick) return
-    crowdTick = step
-    const seats = crowd.instanceMatrix.array, faces = heads.instanceMatrix.array
+    const step = energy > 0 ? tick : 0
+    if (step === lastStep && lastEnergy === energy) return
+    lastStep = step
+    lastEnergy = energy
+    const jerseys = crowd.instanceMatrix.array, faces = heads.instanceMatrix.array
     for (let i=0;i<crowdCount;i++) {
-      const wave = Math.max(0,Math.sin(step*.138-crowdBaseTheta[i]*7+i%7*.29))
-      const hop = wave*wave*(.043+energy*.64)
-      seats[i*16+13] = crowdBaseY[i]+hop
-      faces[i*16+13] = crowdBaseY[i]+.49+hop
+      if (fallen[i]) continue
+      const seat = seats[i]
+      const wave = Math.max(0,Math.sin(step*.138-seat.theta*7+i%7*.29))
+      const hop = wave*wave*energy*.64
+      jerseys[i*16+13] = seat.pos.y+hop
+      faces[i*16+13] = seat.headPos.y+hop
     }
     crowd.instanceMatrix.needsUpdate = heads.instanceMatrix.needsUpdate = true
   }
 
   const trussMat = matStandard({ color: 0x202b36, roughness: 0.6, metalness: 0.5 })
   const sbGroup = new T.Group()
-  sbGroup.position.set(0, 0, -42.4)
+  // The board and posts must sit behind all five playable tiers.
+  sbGroup.position.set(0,0,-54.8)
+  sbGroup.scale.set(1.13,1.32,1.12)
 
   const sbLegs = new T.InstancedMesh(reg.geo(new T.BoxGeometry(0.65, 6.6, 0.65)), trussMat, 3)
   for (let i = 0; i < 3; i++) {
@@ -1156,5 +1413,5 @@ export function buildStadium(
     scene.add(mastInst)
   }
 
-  return { deckLights, caps, pennants, scoreboardLampMesh, gutterGlowLeft, gutterGlowRight, updateCrowd }
+  return { hitFan, setDeadFans, deckLights, caps, pennants, scoreboardLampMesh, gutterGlowLeft, gutterGlowRight, updateCrowd }
 }
