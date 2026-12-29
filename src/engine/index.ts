@@ -69,7 +69,9 @@ const path = distance(home,center(1))
 const runnerSpeed = 5
 // One burst after a live double or triple. Ramp from a jog to a sprint over
 // 0.4 seconds. Integrate the same speed curve for travel and time to the bag.
-const sprintSpeed=9.6
+// A triple is three legs against the same throw, so its runner needs a longer
+// stride to reach a close finish. See reports/sprint-third.md.
+const sprintSpeed=(base?:Base)=>base===3?14:9.6
 const ramp=.4
 export const DASH_OPEN=38,DASH_CLOSE=108
 export function dashWindow(f:Frame){
@@ -77,10 +79,10 @@ export function dashWindow(f:Frame){
   const elapsed=f.tick+1-f.rackTick
   if(elapsed<=DASH_CLOSE)return elapsed<DASH_OPEN?'ready':'go'
 }
-function runningDistance(ticks:number,burst:number){
+function runningDistance(ticks:number,burst:number,top:number){
   const ramped=Math.min(ramp,burst)
   // Keep the original arithmetic order for the replay's exact foot positions.
-  return ticks*runnerSpeed/HZ+(sprintSpeed-runnerSpeed)*(ramped*ramped/(2*ramp)+burst-ramped)
+  return ticks*runnerSpeed/HZ+(top-runnerSpeed)*(ramped*ramped/(2*ramp)+burst-ramped)
 }
 const zero = {x:0,y:0,z:0}
 
@@ -386,17 +388,17 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     if(!hit) return pitch(input)
     integrate()
     const {tick,base,ball:p} = frame
-    const elapsed=(tick-hit)/HZ
+    const elapsed=(tick-hit)/HZ,top=sprintSpeed(base)
     if(base && base>1 && frame.rackTick && !frame.dashTick && !frame.dive && input.dashTick===tick){
       const sinceRack=tick-frame.rackTick
       if(sinceRack>=DASH_OPEN && sinceRack<=DASH_CLOSE){
         frame.dashTick=tick
         const left=path*base-elapsed*runnerSpeed
-        const rampMeters=ramp*(sprintSpeed+runnerSpeed)/2
-        frame.arrivalTick=tick+Math.ceil(HZ*(ramp+(left-rampMeters)/sprintSpeed))
+        const rampMeters=ramp*(top+runnerSpeed)/2
+        frame.arrivalTick=tick+Math.ceil(HZ*(ramp+(left-rampMeters)/top))
       }
     }
-    const travel=runningDistance(tick-hit,frame.dashTick?(tick-frame.dashTick)/HZ:0)
+    const travel=runningDistance(tick-hit,frame.dashTick?(tick-frame.dashTick)/HZ:0,top)
     const leg = Math.min((base??3)-1,Math.floor(travel/path))
     frame.runner = advance(leg ? center(leg as Base) : home,center((leg+1) as Base),travel-leg*path)
     const range = distance(home,p)
