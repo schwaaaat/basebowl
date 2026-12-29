@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && vite build --config vite.game.ts",
     "test": "tsx --test tests/*.test.ts",
     "balance": "tsx src/balance.ts",
     "e2e": "playwright test"

@@ -1,4 +1,5 @@
-import './style.css'
+import css from './style.css?inline'
+document.head.appendChild(document.createElement('style')).textContent=css
 import { CONTACT,HZ,type Frame,type Play,type Swing,type Result } from './contracts'
 import { createSimulation,DIVE_MAX,DIVE_MIN,initEngine } from './engine'
 import { decide } from './defense'

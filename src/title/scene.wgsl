@@ -87,7 +87,7 @@ fn ball(xy:vec2f,bg:vec3f)->vec3f{
     b+=v*h*.87;
     p+=dir*h*.87;
   }
-  if(h>.002){return bg;}
+  if(h>.002){return select(bg,vec3f(.004),length(xy)<.94);}
   let st=seam(normalize(b));
   let drillD=holes(p);
   let thread=1.-smoothstep(-.003,.002,st.y);
@@ -126,7 +126,24 @@ fn ball(xy:vec2f,bg:vec3f)->vec3f{
 @fragment fn fs(@builtin(position) frag:vec4f)->@location(0) vec4f{
  let uv=vec2f(frag.x/u.size.x,1.-frag.y/u.size.y);
  let p=(uv-u.center)*u.size/u.size.y;
- let col=ball(p/u.radius,park(p,uv));
+ let wave=max(0.,u.pitch-3.52);
+ let delta=length(p+vec2f(0,u.radius))-.84*wave;
+ let impact=exp(-abs(delta)*9.)*sin(delta*88.)*smoothstep(0.,.1,wave)*(1.-smoothstep(.6,1.5,wave));
+ let deck=park(p,uv+vec2f(0,impact*.04))+gold*.23*impact;
+ var col=ball(p/u.radius,deck);
+ if(u.pitch>2.35 && u.pitch<4.3){
+   let pre=1.-smoothstep(2.35,3.19,u.pitch);
+   let post=smoothstep(0.,.78,wave);
+   let q=rot(-.48-pre*1.3+post*2.)*(p+vec2f(u.radius+.053+pre*.94-post*2.,pre*.36-post*.6));
+   let radius=.024+.071*smoothstep(-.97,-.38,q.x);
+   let edge=length(vec2f(max(q.x,0.),q.y));
+   if(edge<radius){
+     let grain=noise(vec3f(q.x*6.,q.y*310.,1.));
+     let maple=vec3f(.91,.62,.33)*(.68+grain*.23+q.y/radius*.48);
+     col=maple+ivory*.5*exp(-abs(q.y/radius-.51)*16.);
+     if(q.x<-.29 && q.x>-.33){col*=.22;}
+   }
+ }
  return vec4f(col,1);
 }
 
@@ -157,7 +174,6 @@ fn park(p:vec2f,uv:vec2f)->vec3f{
   let board=floor(a*4.);
   let grain=noise(vec3f(a*125.+noise(vec3f(a*6.,z*.8,1.))*4.,z*2.,3.));
   let joint=fract(vec2f(a*4.,z*.28+rand(vec2f(board,2))));
-  let ripple=sin(length(vec2f(x,d-.23))*58.-u.time*17.);
   let gaps=smoothstep(0.,.018,min(joint.x,1.-joint.x))*smoothstep(0.,.006,joint.y);
   var wood=vec3f(.69,.39,.18)*(.6+grain*.32+rand(vec2f(board,1))*.2)*(.63+.37*gaps);
   wood+=ivory*(.25+grain*.55)*exp(-abs(mast+.02*grain)*14.)*(.55+.45*noise(vec3f(z*39.,a*3.,2.)));
@@ -166,7 +182,10 @@ fn park(p:vec2f,uv:vec2f)->vec3f{
   wood*=1.-.82*smoothstep(.0,.03,edge);
   wood+=ivory*.35*exp(-abs(edge)*67.);
   let shadow=vec2f(x*.82,(p.y+u.radius)*4.);
-  wood*=.09+.91*smoothstep(.08,1.58,length(shadow)/u.radius);
-  wood+=vec3f(.13,.22,.17)*exp(-abs(x)*5.);
+  wood*=.035+.965*smoothstep(.19,1.54,length(shadow)/u.radius);
+  let reflected=vec2f(x,p.y+2.*u.radius);
+  let blur=noise(vec3f(z*139.,a*17.,3.));
+  let mask=1.-smoothstep(.93,1.1,length(reflected)/u.radius+blur*.09);
+  wood=mix(wood,vec3f(.025,.064,.052)*(.6+blur)+gold*.07*blur,mask*.84);
   return mix(sky,wood,smoothstep(0.,.12,d));
 }

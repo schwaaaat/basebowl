@@ -77,4 +77,3 @@ export async function createScene(canvas:HTMLCanvasElement,progress:(n:number)=>
     }}
   }catch(e){destroy();throw e}
 }
-

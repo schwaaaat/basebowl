@@ -26,6 +26,8 @@ type Bus = {
 export function createAudio() {
   let bus: Bus | null = null
   let muted = false
+  let level = 1
+  try { level = Math.min(1, Math.max(0, Number(localStorage.getItem('dbl.volume') ?? 100) / 100)) } catch {}
   let paused = false
   let silenced = false
   let voices = 0
@@ -63,7 +65,7 @@ export function createAudio() {
     const t = bus.ctx.currentTime
     bus.master.gain.cancelScheduledValues(t)
     if (muted) bus.master.gain.setValueAtTime(0, t)
-    else bus.master.gain.setTargetAtTime(1, t, 0.012)
+    else bus.master.gain.setTargetAtTime(level, t, 0.012)
   }
 
   function applyCrowd() {
@@ -177,7 +179,7 @@ export function createAudio() {
       compressor.ratio.value = 7
       compressor.attack.value = 0.003
       compressor.release.value = 0.14
-      master.gain.value = muted ? 0 : 1
+      master.gain.value = muted ? 0 : level
       sfx.gain.value = 1
       crowd.gain.value = muted ? 0 : STADIUM
       roll.gain.value = 0
