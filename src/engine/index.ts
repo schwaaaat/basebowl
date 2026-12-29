@@ -2,7 +2,7 @@ import R from '@dimforge/rapier3d-compat'
 import {
   BALL_RADIUS as radius, BASES, center, CONTACT, FENCE, HZ, PIN_HEIGHT, rack,
   type Base, type Decisions, type Frame, type GameEvent, type Pin, type Play,
-  type Simulation, type Swing, type Throw, type Vec,
+  type PitchZone, type Shift, type Simulation, type Swing, type Throw, type Vec,
 } from '../contracts'
 
 let ready: Promise<void> | undefined
@@ -16,6 +16,19 @@ export const DIVE_MIN = 6
 export const DIVE_MAX = 54
 export const DIVE_GAIN = 20
 export const DIVE_PENALTY = 14
+export const SHIFT_POS:Record<Shift,Vec> = {
+  left:{x:-6.5,y:0,z:-16.5},
+  center:{x:0,y:0,z:-21.5},
+  right:{x:6.5,y:0,z:-16.5},
+}
+
+export function pitchZoneFor(seed:number,override?:PitchZone):PitchZone{
+  if(override) return override
+  if(seed%5===0) return 'inside'
+  if(seed<=1000) return 'middle'
+  return Math.imul(seed,0x9e3779b1)<0 ? 'outside' : 'middle'
+}
+
 export function batAngle(tick:number){
   return (tick-CONTACT)*Math.PI/(4*SIDE)
 }
@@ -33,7 +46,7 @@ function advance(a:Vec,b:Vec,metres:number){
 
 // The offensive shot starts at the actual pitch position. Correct for its
 // depth, then compress a few degrees near each lane to widen the sweet spot.
-function launch(frame:Frame, variation:number){
+function launch(frame:Frame, variation:number, carryZone?:PitchZone){
   const offset = frame.tick-CONTACT
   const lane = Math.round(offset/SIDE)
   const target = center((2-lane) as Base)
@@ -43,20 +56,34 @@ function launch(frame:Frame, variation:number){
   const deflection = variation * (.037 + .23*Math.sqrt(1-frame.lean))
   const angle = Math.atan2(target.x-frame.ball.x,frame.ball.z-target.z)
     + (batAngle(frame.tick)-lane*Math.PI/4)*(.55+.05*Math.abs(error)) + deflection
-  const speed = (12+frame.lean*(18+12*Math.max(0,1-Math.abs(offset)/6)))*(1-.025*Math.abs(error))
+  const carry = carryZone==='outside' && lane===1 ? 1.05 : carryZone==='middle' && lane===0 ? 1.03 : 1
+  const speed = (12+frame.lean*(18+12*Math.max(0,1-Math.abs(offset)/6)))*(1-.025*Math.abs(error))*carry
   const lift = Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*frame.lean
   return {x:Math.sin(angle)*speed,y:lift*(19+4*variation),z:-Math.cos(angle)*speed}
 }
 
-export function createSimulation(seed:number, decisions:Decisions):Simulation{
+export function createSimulation(seed:number, decisions:Decisions, opts:Pick<Swing,'shift'|'pitchZone'>={}):Simulation{
   const random = Math.imul(seed ^ 0x51ac,0x9e3779b1) >>> 0
   const variation = random/2**31-1
-  const pitchX = seed%5===0 ? -.61 : variation*.12
+  let carryZone:PitchZone|undefined
+  let pitchX:number
   const frame:Frame = {
     tick:0,ball:{x:0,y:radius,z:-14},pins:BASES.flatMap(rack),
     ballVel:{x:0,y:0,z:14*HZ/CONTACT},
-    fielder:{x:0,y:0,z:-18},runner:{...home},lean:0,inside:seed%5===0,events:[],
+    fielder:{x:0,y:0,z:-18},runner:{...home},lean:0,inside:false,events:[],
   }
+  function configure(shift?:Shift,override?:PitchZone){
+    if(shift){
+      frame.shift = shift
+      frame.fielder = {...SHIFT_POS[shift]}
+    }
+    const zone = pitchZoneFor(seed,override)
+    frame.pitchZone = zone
+    frame.inside = zone==='inside'
+    pitchX = frame.inside ? -.61 : zone==='outside' ? .24 : variation*.12
+    carryZone = seed>1000 || override ? zone : undefined
+  }
+  configure(opts.shift,opts.pitchZone)
   const world = new R.World({x:0,y:-9.81,z:0})
   world.timestep = 1/HZ
   world.integrationParameters.maxCcdSubsteps = 4
@@ -95,7 +122,10 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
   }
   function pitch(input:Swing){
     const t = frame.tick
-    if(t===1) emit('pitch')
+    if(t===1){
+      if(input.shift || input.pitchZone) configure(input.shift,input.pitchZone??opts.pitchZone)
+      emit('pitch')
+    }
     if(input.bailTick!=null && input.bailTick<=t) bailed = true
     if(!swung) frame.lean = Math.max(0,Math.min(1,(t-input.holdTick)/144))
     if(bailed) frame.lean = 0
@@ -106,7 +136,7 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
       emit('swing',{power:frame.lean})
       if(Math.abs(t-CONTACT)<=WINDOW){
         hit = t
-        const velocity = launch(frame,variation)
+        const velocity = launch(frame,variation,carryZone)
         ball.setTranslation(frame.ball,true)
         ball.applyImpulse({x:velocity.x*ball.mass(),y:velocity.y*ball.mass(),z:velocity.z*ball.mass()},true)
         frame.ballVel = {...ball.linvel()}
@@ -135,6 +165,7 @@ export function createSimulation(seed:number, decisions:Decisions):Simulation{
       if(!pin) return
       frame.base = pin.base
       frame.arrivalTick = hit+Math.ceil(path*pin.base*HZ/runnerSpeed)
+      frame.originalArrivalTick = frame.arrivalTick
       emit('rack',{base:pin.base,id:pin.id})
     })
     bodies.forEach((body,i)=>{
