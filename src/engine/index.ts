@@ -13,10 +13,17 @@ export async function initEngine(){
 
 export const WINDOW = 24
 export const ARROW_TICK = 115
-export const ARROW_WINDOW = 30
+export const ARROW_WINDOW = 32
+/** Ticks either side of the arrows that still count as a perfect lock. */
+const ARROW_PLATEAU = 4
 const clamp = (n:number,min:number,max:number)=>Math.max(min,Math.min(max,n))
-export function powerAtTick(tick:number){
-  return clamp(1-.55*((tick-ARROW_TICK)/ARROW_WINDOW)**2,.35,1)
+/** The tick a pitch crosses the seven inlaid arrows. A faster ball gets there sooner. */
+export function arrowTickFor(contactTick = CONTACT){
+  return Math.round(contactTick*ARROW_TICK/CONTACT)
+}
+export function powerAtTick(tick:number,contactTick = CONTACT){
+  const late = Math.max(0,Math.abs(tick-arrowTickFor(contactTick))-ARROW_PLATEAU)
+  return clamp(1-.45*(late/(ARROW_WINDOW-ARROW_PLATEAU))**2,.45,1)
 }
 
 const weights = {
@@ -29,6 +36,10 @@ export function weightForSeed(seed:number,override?:BallWeight):BallWeight{
   if(seed<=1000) return 12
   const mixed = Math.imul(seed,0x85ebca6b)
   return ([8,12,16] as const)[((mixed ^ (mixed>>>16))>>>0)%3]
+}
+/** When a weight's ordinary pitch reaches the plate: 168, 180 or 194. */
+export function contactTickFor(weight:BallWeight = 12){
+  return Math.round(CONTACT/weights[weight].speed)
 }
 export const SIDE = 18
 export const DIVE_MIN = 6
@@ -82,6 +93,37 @@ function launch(frame:Frame, variation:number, carryZone?:PitchZone){
   const lift = Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*frame.lean*profile.loft
   const hrBoost = (frame.powerLocked!=null || carryZone!==undefined) && frame.lean>=.9 && Math.abs(Math.abs(offset)-9)<=1.5
   return {x:Math.sin(angle)*speed,y:lift*(hrBoost?21.5+2*variation:19+4*variation),z:-Math.cos(angle)*speed}
+}
+
+// What the meter promises, kept. Six ticks either side of a base still meets
+// its rack squarely, and the diamonds between bases clear the fence.
+const BAND = 6
+const flight = {
+  8: {homer:.8,rise:1.09},
+  12:{homer:.88,rise:1},
+  16:{homer:.9,rise:.985},
+}
+function liveLaunch(frame:Frame, variation:number, carryZone?:PitchZone){
+  const offset = frame.tick-(frame.contactTick??CONTACT)
+  const lane = Math.round(offset/SIDE)
+  const error = offset-lane*SIDE
+  const gap = Math.abs(error)>BAND
+  const weight = frame.weight??12, profile = weights[weight], power = frame.lean
+  const target = center((2-lane) as Base)
+  // Second is 24 m away and the others 17, so its aim is held tighter. Every step off
+  // centre leaves an easier spare: a wide graze is hard to pick up and would pay best.
+  // Later than first starts behind the plate, close to the foul line, so it gets less rope.
+  const aim = gap ? (batAngle(CONTACT+offset)-lane*Math.PI/4)*(.55+.05*Math.abs(error)) : error*(lane===0?.0045:offset>SIDE?.0035:.0065)
+  // A weak lock costs a little speed and control, never the whole swing.
+  const scatter = variation*(gap?.037:.016+.015*Math.sqrt(1-power))
+  const angle = Math.atan2(target.x-frame.ball.x,frame.ball.z-target.z)+aim+scatter+(frame.spin??0)*.018
+  const carry = carryZone==='outside' && lane===1 ? 1.05 : carryZone==='middle' && lane===0 ? 1.03 : 1
+  const diamond = Math.abs(Math.abs(offset)-9)<=1
+  const homer = diamond && power>=flight[weight].homer
+  const speed = homer ? 30*profile.exit
+    : (12+(1-.35*(1-power))*(18+(gap||lane?0:12*Math.max(0,1-Math.abs(offset)/14))))*(1-.025*Math.abs(error))*carry*profile.exit
+  const lift = Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*power*profile.loft*19
+  return {x:Math.sin(angle)*speed,y:homer?flight[weight].rise*(21.5+variation):lift,z:-Math.cos(angle)*speed}
 }
 
 type Options = Pick<Swing,'shift'|'pitchZone'|'weight'|'pitch'|'deadFans'>
@@ -169,6 +211,8 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
   function result(kind:Play['result']){
     return finish({result:kind,tick:frame.tick,down,...(frame.base && {base:frame.base})})
   }
+  // Showcase seeds without an arrow lock keep the original flight, tick for tick.
+  const live = ()=>seed>1000 || frame.powerLocked!=null
   function pitch(input:Swing){
     const t = frame.tick
     if(t===1){
@@ -184,7 +228,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     }
     if(input.bailTick!=null && input.bailTick<=t) bailed = true
     if(frame.powerLocked==null && (input.power!=null || input.powerTick!=null) && t>=(input.powerTick??1)){
-      frame.powerLocked = clamp(input.power??powerAtTick(input.powerTick!),.25,1)
+      frame.powerLocked = clamp(input.power??powerAtTick(input.powerTick!,contactTick),.25,1)
       emit('powerLock',{power:frame.powerLocked})
     }
     if(!swung) frame.lean = frame.powerLocked??clamp((t-input.holdTick)/144,0,1)
@@ -197,7 +241,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       emit('swing',{power:frame.lean})
       if(Math.abs(t-contactTick)<=WINDOW){
         hit = t
-        const velocity = launch(frame,variation,carryZone)
+        const velocity = (live()?liveLaunch:launch)(frame,variation,carryZone)
         ball.setTranslation(frame.ball,true)
         ball.applyImpulse({x:velocity.x*ball.mass(),y:velocity.y*ball.mass(),z:velocity.z*ball.mass()},true)
         frame.ballVel = {...ball.linvel()}

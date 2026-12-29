@@ -1,5 +1,5 @@
 import {CONTACT,HZ,type BallWeight,type Base,type Frame,type PitchZone,type Play,type Shift} from './contracts'
-import {DIVE_GAIN,SIDE} from './engine'
+import {DIVE_GAIN,SIDE,arrowTickFor,contactTickFor} from './engine'
 import type {CareerStats} from './stats'
 
 const NAMES=['Home','First','Second','Third']
@@ -16,6 +16,10 @@ const pad=(n:number)=>String(n).padStart(2,'0')
 export type SwingTelemetry = {
   powerLocked?:number,weight?:BallWeight,fanHits?:number,
   releaseTick:number|null,
+  /** When this pitch reaches the plate, `Frame.contactTick`. Left out, the ball's weight decides, then CONTACT. */
+  expectedContactTick?:number,
+  /** When the arrow power was locked. With it the call can say sooner or later. */
+  powerTick?:number,
   /** Zero when the bat never met the ball. */
   contactTick:number,
   lean:number,quality?:number,exitSpeed?:number,play:Play,
@@ -28,6 +32,26 @@ export type SwingTelemetry = {
 const WEIGHTS:Record<BallWeight,string>={8:'Flyer',12:'Curve',16:'Anvil'}
 export function formatWeightBadge(weight?:BallWeight):string{
   return weight===undefined?'':join(weight+' lb',WEIGHTS[weight])
+}
+
+const plateTick=({expectedContactTick,weight}:SwingTelemetry)=>
+  expectedContactTick??(weight===undefined?CONTACT:contactTickFor(weight))
+const signed=(n:number)=>(n>0?'+':'')+n
+const ticks=(n:number)=>signed(n)+(Math.abs(n)===1?' tick':' ticks')
+
+/** Lesson one of two: the lock at the arrows. */
+function arrowRead(params:SwingTelemetry):string{
+  const {powerLocked=0,powerTick}=params, pct=Math.round(powerLocked*100)+'%'
+  if(powerLocked>=.995) return 'Locked 100%'
+  const off=powerTick===undefined?0:powerTick-arrowTickFor(plateTick(params))
+  return `Lock ${off<0?'later':off>0?'sooner':'right'} at the arrows (${pct})`
+}
+/** Lesson two: the release, measured to the band it was nearest. */
+function plateRead(offset:number):string{
+  const side=offset<0?-1:1, toHomer=offset-side*SIDE/2
+  if(Math.abs(toHomer)<=2) return toHomer===0?'Dead center on ◆ HR':`${ticks(toHomer)} ${toHomer<0?'early':'late'} for ◆ HR`
+  const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE))), error=offset-lane*SIDE, band=(2-lane)+'B'
+  return error===0?'Dead center on '+band:`${ticks(error)} ${error<0?'early':'late'} for ${band}`
 }
 
 export function formatSwingTelemetry(params:SwingTelemetry):{primary:string,detail:string}{
@@ -47,28 +71,35 @@ function swingCall(params:SwingTelemetry):{primary:string,detail:string}{
     ?{primary:'Bailed · Strike',detail:'No swing · Batter intact'}
     :{primary:'No swing · Strike',detail:'Release in a colored zone'}
 
-  const offset=(params.releaseTick??(params.contactTick||CONTACT))-CONTACT
+  const plate=plateTick(params), locked=params.powerLocked!==undefined
+  const offset=(params.releaseTick??(params.contactTick||plate))-plate
   const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE)))
   const error=offset-lane*SIDE
-  const timing=error===0?'Dead center'
-    :`${error>0?'+':''}${error} ${Math.abs(error)===1?'tick':'ticks'} · ${error<0?'Early':'Late'}`
+  const timing=locked?join(arrowRead(params),plateRead(offset))
+    :error===0?'Dead center':`${ticks(error)} · ${error<0?'Early':'Late'}`
+  const aimed=locked?timing:timing+' for '+NAMES[2-lane]
   if(result==='whiff') return {
     primary:error<0?'Too early · Hold a little longer':'Too late · Release sooner',
-    detail:timing+' for '+NAMES[2-lane],
+    detail:aimed,
   }
 
   const speed=params.exitSpeed!==undefined&&params.exitSpeed>0&&Number.isFinite(params.exitSpeed)
     &&Math.round(params.exitSpeed)+' m/s'
   // Lift lives in the gaps, nine ticks from a lane. That is the target here, not a mistake.
   if(result==='homer') return {primary:'Home run · Fence cleared',
-    detail:join('Between lanes',`${offset>0?'+':''}${offset} ticks from Second`,speed)}
+    detail:join(locked?timing:join('Between lanes',signed(offset)+' ticks from Second'),speed)}
 
   if(result==='foul'||result==='miss'){
+    // Between the bases the ball only pays if it clears the fence, so the diamond is the target and power is half of it.
+    const toHomer=Math.abs(offset)-SIDE/2
+    if(locked&&result==='miss'&&Math.abs(toHomer)<=2) return {
+      primary:Math.abs(toHomer)<=1?'Fly ball short · Lock more power at the arrows':'Just off ◆ HR · No rack behind it',
+      detail:join(timing,speed)}
     // Near the lane center only a short reach sends the ball astray. Further out, timing is the lesson.
-    const primary=Math.abs(error)<=2&&lean<.95?'Short reach · Hold from the start for control'
+    const primary=Math.abs(error)<=2&&lean<.95?(locked?'Short reach · Lock closer to the arrows':'Short reach · Hold from the start for control')
       :error===0?(result==='foul'?'Foul · Good timing, bad angle':'No rack · Good timing, bad angle')
       :error<0?'Too early · Hold a little longer':'Too late · Release sooner'
-    return {primary,detail:join(timing+' for '+NAMES[2-lane],speed,reach)}
+    return {primary,detail:join(aimed,speed,!locked&&reach)}
   }
 
   const quality=params.quality??1-Math.abs(error)/(SIDE/2)
