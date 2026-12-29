@@ -57,6 +57,7 @@ export type PachinkoState = {
   combo: number
   dead: Set<number>
   lastHitTick: number
+  controlled?: boolean
 }
 
 /** Where the stands begin, how deep each tier is, and the net behind the top row. */
@@ -109,6 +110,14 @@ function roll(seed: number, seat: number, combo: number, salt: number): number {
   return ((h ^ (h >>> 15)) >>> 0) / 4294967296
 }
 
+/** Free flight beyond the fence, before any stand or spectator contact. */
+export function stepFlight(pos: Vec, vel: Vec, dt: number) {
+  vel.y -= GRAVITY * dt
+  pos.x += vel.x * dt
+  pos.y += vel.y * dt
+  pos.z += vel.z * dt
+}
+
 /**
  * Steps one 120 Hz tick of home-run bleacher pachinko physics.
  * Returns any newly struck FanHit on this tick (mutating state.pos, state.vel, state.dead, state.combo).
@@ -118,10 +127,7 @@ export function stepBleacherPachinko(state: PachinkoState, tick: number, dt: num
   const { pos, vel } = state
   const feel = FEEL[state.weight]
   const before = Math.hypot(pos.x, pos.z)
-  vel.y -= GRAVITY * dt
-  pos.x += vel.x * dt
-  pos.y += vel.y * dt
-  pos.z += vel.z * dt
+  stepFlight(pos, vel, dt)
 
   // Work in the grandstand's own axes: outward (radial) and along the rows.
   let r = Math.hypot(pos.x, pos.z) || 1e-6
@@ -185,11 +191,13 @@ export function stepBleacherPachinko(state: PachinkoState, tick: number, dt: num
   if (tick - state.lastHitTick < 30 && vel.y > (state.weight === 16 ? 2.6 : 0.5)) return null
   if (Math.hypot(vel.x, vel.y, vel.z) < LETHAL_SPEED) return null
 
+  // Fans lean farther into a reachable line drive through the middle tiers.
+  const reach = feel.reach + (state.controlled ? .12 : 0)
   let best: BleacherSeat | null = null
-  let nearest = feel.reach * feel.reach
+  let nearest = reach * reach
   for (const s of allBleacherSeats()) {
     const dy = pos.y - s.headPos.y
-    if (dy > feel.reach || dy < -feel.reach || state.dead.has(s.seat)) continue
+    if (dy > reach || dy < -reach || state.dead.has(s.seat)) continue
     const dx = pos.x - s.headPos.x
     const dz = pos.z - s.headPos.z
     const d2 = dx * dx + dy * dy + dz * dz
@@ -200,7 +208,7 @@ export function stepBleacherPachinko(state: PachinkoState, tick: number, dt: num
   }
   if (!best) return null
 
-  const fade = feel.fade ** state.combo
+  const fade = (feel.fade + (state.controlled ? .1 : 0)) ** state.combo
   state.dead.add(best.seat)
   state.combo += 1
   state.lastHitTick = tick
@@ -209,7 +217,7 @@ export function stepBleacherPachinko(state: PachinkoState, tick: number, dt: num
   // other side of the same head should send the ball in the opposite direction.
   const dx = pos.x - best.headPos.x, dz = pos.z - best.headPos.z
   const skim = clamp((dx*oz - dz*ox) / (BALL_RADIUS + FAN_HEAD_RADIUS), -1, 1)
-  const normal = clamp((dx*ox + dz*oz) / feel.reach, -1, 1)
+  const normal = clamp((dx*ox + dz*oz) / reach, -1, 1)
   const jitter = roll(state.seed, best.seat, state.combo, 1) * 2 - 1
   const depth = roll(state.seed, best.seat, state.combo, 2)
   const lift = roll(state.seed, best.seat, state.combo, 3)
