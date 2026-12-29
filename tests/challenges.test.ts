@@ -64,13 +64,14 @@ function press(id:ChallengeId,moves:readonly Press[],dive?:number){
   return verdict
 }
 
-for(const {id,windows,locks=LOCKS,tap,classic,dives=[undefined]} of ORIGINAL_SOLUTIONS)
+for(const {id,lead=[],center,windows,locks=LOCKS,tap,classic,dives=[undefined]} of ORIGINAL_SOLUTIONS)
   test(`${id} is won by a lock anywhere in its window, by a classic hold${tap===null?'':' and by a quick tap'}`,()=>{
+    assert.ok(center===undefined||windows.some(([from,to])=>from<=center&&center<=to),'a perfect swing at the base in the hint wins')
     for(const dive of dives){
       for(const [from,to] of windows) for(let release=from;release<=to;release++) for(const lock of locks)
-        assert.equal(press(id,[{at:release,lock}],dive),'won',`released ${release}, lock ${lock} off, dive ${dive}`)
-      assert.equal(press(id,[{field:classic}],dive),'won',`classic, dive ${dive}`)
-      if(tap!==null) assert.equal(press(id,[{tap}],dive),'won',`tap, dive ${dive}`)
+        assert.equal(press(id,[...lead,{at:release,lock}],dive),'won',`released ${release}, lock ${lock} off, dive ${dive}`)
+      assert.equal(press(id,[...lead,{field:classic}],dive),'won',`classic, dive ${dive}`)
+      if(tap!==null) assert.equal(press(id,[...lead,{tap}],dive),'won',`tap, dive ${dive}`)
     }
     if(tap===null) for(const at of [-9,9]) assert.equal(press(id,[{tap:at}]),'lost','a tap is short of the fence')
   })
@@ -141,16 +142,20 @@ test('bases-loaded-two-outs is won by a double or by two singles',()=>{
   assert.deepEqual([out.plays,out.verdicts,out.state.over],[['out2'],['lost'],true])
 })
 
-test('inside-survivor wants second base: not a strikeout, an early swing, a homer or a funeral',()=>{
+test('inside-survivor wants a hit on the last strike: not before, not a strikeout and not a funeral',()=>{
   const patient=attempt('inside-survivor',[bail,bail,at(180)])
   assert.deepEqual([patient.plays,patient.verdicts],[['taken','taken','clear2'],['continue','continue','won']])
-  assert.deepEqual(attempt('inside-survivor',[at(181)]).verdicts,['won'])
+  // The very same swing on the first pitch is a hit, and a failure.
+  const hasty=attempt('inside-survivor',[at(180)])
+  assert.deepEqual([hasty.plays,hasty.verdicts],[['clear2'],['lost']])
   assert.deepEqual(attempt('inside-survivor',[bail,bail,bail]).verdicts,['continue','continue','lost'])
   const greedy=attempt('inside-survivor',[bail,at(CONTACT+20)])
   assert.deepEqual([greedy.plays,greedy.verdicts],[['taken','death'],['continue','lost']])
-  const c=get('inside-survivor'), start=createChallengeInning(c)
-  for(const play of [{result:'safe',base:1},{result:'clear',base:3},{result:'homer'},{result:'out',base:2}] as Play[])
-    assert.equal(checkChallenge(c,{before:start,after:apply(start,{...play,down:0,tick:0}),play}),'lost',play.result+(play.base??''))
+  const c=get('inside-survivor')
+  for(const strikes of [0,1,2]) for(const play of [{result:'safe',base:1},{result:'clear',base:3},{result:'homer'}] as Play[]){
+    const start={...createChallengeInning(c),strikes}
+    assert.equal(checkChallenge(c,{before:start,after:apply(start,play),play}),strikes===2?'won':'lost',play.result+' at '+strikes)
+  }
 })
 
 test('ghost-rally is won by a big hit or by two singles',()=>{
@@ -160,7 +165,7 @@ test('ghost-rally is won by a big hit or by two singles',()=>{
   assert.deepEqual([singles.plays,singles.verdicts],[['safe1','safe1'],['continue','won']])
   assert.deepEqual(singles.state.deaths,[1])
   // One out to start, so one more is allowed.
-  assert.deepEqual(attempt('ghost-rally',[at(179),at(197)]).verdicts,['continue','lost'])
+  assert.deepEqual(attempt('ghost-rally',[at(181),at(181)]).verdicts,['continue','lost'])
 })
 
 test('yard-work is won over the fence and lost on the ground',()=>{

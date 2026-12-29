@@ -38,7 +38,7 @@ export const CHALLENGES:readonly Challenge[]=[
   {id:'clean-sweep',title:'Clean Sweep Clinic',brief:'Drop all ten pins on one swing.',
     hint:'Lock at the arrows. Release early, for third.',seeds:[22]},
   {id:'clutch-slide',title:'Beat the Throw',brief:'Dive into first and arrive before the last pin falls.',
-    hint:'Release late, for first. Dive on the cue, not before.',seeds:[1041]},
+    hint:'Release just early of first. Dive on the cue, not before.',seeds:[1041]},
   {id:'beat-the-shift',title:'Hit Away From the Shift',brief:'The fielder is shaded right. Reach second or third.',
     hint:'First is covered. Release early, for third.',seeds:[24],shift:'right'},
   {id:'split-survivor',title:'Spare Me',brief:'Reach second with pins still standing.',
@@ -46,10 +46,10 @@ export const CHALLENGES:readonly Challenge[]=[
   {id:'bases-loaded-two-outs',title:'Full House, Two Down',brief:'Bases loaded, two outs. Plate two before the third.',
     hint:'A single scores one. A double scores two.',seeds:[6],
     start:{outs:2,bases:[3,2,1],batter:4}},
-  {id:'inside-survivor',title:'Brushback Discipline',brief:'All inside pitches. Stop at second base, alive.',
-    hint:'Hold your nerve. Early is third, late is a funeral.',seeds:[235]},
+  {id:'inside-survivor',title:'Brushback Discipline',brief:'Every pitch is inside. Take two strikes, then get a hit.',
+    hint:'Bail twice. Then swing early enough to enjoy it.',seeds:[235]},
   {id:'ghost-rally',title:'Posthumous RBI',brief:'Batter 1 is deceased and on second. Drive them home.',
-    hint:'A double brings them in. So do two singles.',seeds:[63],
+    hint:'A double brings them in. So do two singles.',seeds:[294],
     start:{outs:1,bases:[null,1,null],deaths:[1],batter:2}},
   {id:'yard-work',title:'Clear the 37m Fence',brief:'Hit a fair ball over the outfield wall.',
     hint:'Lock near 100%. Release on a gold diamond.',seeds:[1]},
@@ -79,8 +79,8 @@ function achieved(challenge:Challenge,ctx:ChallengeContext):boolean{
     // Safe means the throw came and went with pins still up. All ten is a clear, and clears do not count.
     case 'split-survivor': return result==='safe'&&base===2
     case 'bases-loaded-two-outs': return after.runs>=2
-    // Early is the easy way out of an inside pitch, so third does not count.
-    case 'inside-survivor': return (result==='safe'||result==='clear')&&base===2
+    // The hit must come on the last strike. Swinging at the first one is not discipline, and nor is striking out.
+    case 'inside-survivor': return before.strikes===2&&(result==='safe'||result==='clear'||result==='homer')
     // A runner only ever leaves the bases by scoring.
     case 'ghost-rally': return before.bases.some(id=>id!==null&&before.deaths.includes(id)&&!after.bases.includes(id))
     case 'yard-work': return result==='homer'
