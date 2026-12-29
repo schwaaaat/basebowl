@@ -1,9 +1,10 @@
 import test from 'node:test'
+import { createHash } from 'node:crypto'
 import assert from 'node:assert/strict'
-import { center, FENCE, HZ, type Decisions, type GameEvent, type Swing } from '../src/contracts'
+import { center, CONTACT, FENCE, HZ, type Decisions, type GameEvent, type Swing } from '../src/contracts'
 import { decide } from '../src/defense'
 import { resolve } from '../src/rules'
-import { createSimulation, DIVE_GAIN, DIVE_MAX, DIVE_MIN, DIVE_PENALTY, initEngine, replay } from '../src/engine'
+import { createSimulation, DIVE_GAIN, DIVE_MAX, DIVE_MIN, DIVE_PENALTY, initEngine, pitchZoneFor, replay, SHIFT_POS } from '../src/engine'
 
 await initEngine()
 const decisions:Decisions = {
@@ -18,6 +19,99 @@ const decisions:Decisions = {
   }
 }
 const swing = (releaseTick:number|null,seed=1,holdTick=0):Swing=>({seed,holdTick,releaseTick})
+
+test('unshifted seeds 1–25 preserve every legacy frame from 09deb49',()=>{
+  // Captured before Pass 5, including tick zero, all physics poses and all events.
+  const hash = createHash('sha256')
+  for(let seed=1;seed<=25;seed++){
+    const input = swing([162,180,198][seed%3],seed)
+    const sim = createSimulation(seed,{decide,resolve})
+    try {
+      assert.deepEqual(sim.frame.fielder,{x:0,y:0,z:-18})
+      do {
+        const {pitchZone,originalArrivalTick,...legacy} = sim.frame
+        hash.update(JSON.stringify(legacy))
+        if(sim.frame.play) break
+        sim.step(input)
+      } while(sim.frame.tick<2400)
+      assert.ok(sim.frame.play)
+    } finally { sim.dispose() }
+  }
+  assert.equal(hash.digest('hex'),'532324a9b4131f153c4610755ca40bda96278a625ec7267919082dc50ac8b3d2')
+})
+
+test('pre-pitch shifts and tick-one replay shifts agree and change pickup times',()=>{
+  const d = {decide,resolve}
+  for(const release of [162,180,198]){
+    const input = swing(release)
+    const pickups = []
+    for(const shift of ['left','center','right'] as const){
+      const sim = createSimulation(1,d,{shift})
+      const events:GameEvent[] = []
+      try {
+        assert.equal(sim.frame.shift,shift)
+        assert.deepEqual(sim.frame.fielder,SHIFT_POS[shift])
+        while(!sim.frame.play && sim.frame.tick<2400) events.push(...sim.step(input).events)
+        assert.deepEqual(replay({...input,shift},d),{play:sim.frame.play,events})
+        pickups.push(events.find(e=>e.kind==='pickup')?.tick)
+      } finally { sim.dispose() }
+    }
+    const expected = release===162 ? [317,426,undefined] : release===180 ? [482,443,484] : [541,463,359]
+    assert.deepEqual(pickups,expected)
+  }
+})
+
+test('first input can override the preview, with no mid-pitch repositioning',()=>{
+  for(const shift of ['left','center','right'] as const){
+    const sim = createSimulation(5,{decide,resolve},{shift:shift==='left'?'right':'left',pitchZone:'inside'})
+    try {
+      assert.equal(sim.frame.inside,true)
+      const f = sim.step({...swing(null,5),shift,pitchZone:'outside'})
+      assert.equal(f.shift,shift)
+      assert.deepEqual(f.fielder,SHIFT_POS[shift])
+      assert.equal(f.inside,false)
+      for(let t=2;t<=CONTACT;t++){
+        const prev = f.ballVel!
+        const x = f.ball.x
+        sim.step({...swing(null,5),shift:'center',pitchZone:'middle'})
+        assert.ok(Math.abs((f.ball.x-x)*HZ-(prev.x+f.ballVel!.x)/2)<1e-10)
+        assert.equal(f.ballVel!.z,14*HZ/CONTACT)
+      }
+      assert.deepEqual(f.fielder,SHIFT_POS[shift])
+      assert.equal(f.pitchZone,'outside')
+      assert.equal(f.ball.x,.24)
+      assert.equal(f.ball.z,0)
+    } finally { sim.dispose() }
+  }
+})
+
+test('pitch zones protect showcase seeds and vary live deliveries deterministically',()=>{
+  const counts = {inside:0,middle:0,outside:0}
+  for(let seed=1;seed<=1000;seed++){
+    assert.equal(pitchZoneFor(seed),seed%5===0?'inside':'middle')
+    const zone = pitchZoneFor(seed+1000)
+    assert.equal(pitchZoneFor(seed+1000),zone)
+    assert.equal(zone==='inside',seed%5===0)
+    counts[zone]++
+  }
+  assert.ok(counts.middle>380 && counts.outside>380)
+  assert.equal(pitchZoneFor(5,'outside'),'outside')
+  assert.equal(pitchZoneFor(1,'inside'),'inside')
+})
+
+test('carry rewards only the matching exit lane, including an explicit middle override',()=>{
+  for(const [zone,release,speed] of [
+    ['outside',198,31.5],['outside',180,42],['middle',180,43.26],['middle',162,30],['inside',162,30],
+  ] as const){
+    const sim = createSimulation(1,{decide,resolve},{pitchZone:zone})
+    try {
+      assert.equal(sim.frame.pitchZone,zone)
+      while(sim.frame.tick<release) sim.step(swing(release))
+      const v = sim.frame.ballVel!
+      assert.ok(Math.abs(Math.hypot(v.x,v.z)-speed)<1e-5)
+    } finally { sim.dispose() }
+  }
+})
 
 function live(input:Swing){
   const sim = createSimulation(input.seed,{decide,resolve})
@@ -218,6 +312,7 @@ test('perfect dive beats the last pin and replays at 30, 60 and 144 fps',()=>{
     assert.deepEqual(f.dive,{tick:551,quality:'perfect',deltaTicks:-DIVE_GAIN})
     assert.deepEqual(f.events,[{kind:'dive',tick:551,base:1,quality:1}])
     assert.equal(f.arrivalTick,605-DIVE_GAIN)
+    assert.equal(f.originalArrivalTick,605)
     const start = f.runner
     const goal = center(1)
     for(let tick=552;tick<=585;tick++){
@@ -250,6 +345,7 @@ test('one tick early slows the runner without reversing and costs a close single
         assert.deepEqual(f.events,[{kind:'dive',tick,base:1,quality:0}])
         assert.deepEqual(f.dive,{tick,quality:'early',deltaTicks:DIVE_PENALTY})
         assert.equal(f.arrivalTick,604+DIVE_PENALTY)
+        assert.equal(f.originalArrivalTick,604)
       }
     }
     assert.deepEqual(f.play,{result:'out',base:1,down:10,tick:608})
