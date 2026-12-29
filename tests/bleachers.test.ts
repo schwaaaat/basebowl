@@ -135,3 +135,14 @@ test('a cascade is pure, repeatable and independent of the clock',()=>{
   assert.equal(simulateBleacherPachinko(pos,vel,8,9,dead,0).hits.length,0)
   assert.ok(FAN_HEAD_RADIUS>0)
 })
+
+test('glancing blows to opposite sides of one fan separate even with identical spin and seed',()=>{
+  const {headPos, theta}=bleacherSeat(500)
+  const tangent={x:Math.cos(theta),z:-Math.sin(theta)}
+  for(const weight of WEIGHTS) for(const side of [-1,1]){
+    const pos={x:headPos.x+side*.22*tangent.x,y:headPos.y+.5,z:headPos.z+side*.22*tangent.z}
+    const s:PachinkoState={pos,vel:{x:0,y:-8,z:0},weight,seed:3,combo:0,dead:new Set(),lastHitTick:-Infinity}
+    assert.equal(stepBleacherPachinko(s,1,1/HZ)?.seat,500)
+    assert.ok(side*(s.vel.x*tangent.x+s.vel.z*tangent.z)>0)
+  }
+})

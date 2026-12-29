@@ -45,7 +45,7 @@ export type BoardState = {runs:number,outs:number,strikes:number,deaths:number,b
 export type Frame = {
   tick:number,ball:Vec,ballVel?:Vec,pins:Pin[],fielder:Vec,runner:Vec,lean:number,inside:boolean,
   shift?:Shift,pitchZone?:PitchZone,weight?:BallWeight,spin?:number,contactTick?:number,powerLocked?:number,
-  base?:Base,rackTick?:number,dashTick?:number,arrivalTick?:number,originalArrivalTick?:number,windup?:Windup,dive?:Dive,fanHits?:FanHit[],
+  base?:Base,rackTick?:number,dashTick?:number,arrivalTick?:number,originalArrivalTick?:number,windup?:Windup,dive?:Dive,fanHits?:FanHit[],coastTick?:number,
   play?:Play,events:GameEvent[]
 }
 export type Simulation = {frame:Frame,step:(input:Swing)=>Frame,coast?:()=>Frame,dispose:()=>void}

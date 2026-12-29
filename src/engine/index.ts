@@ -446,7 +446,8 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     // Keep the ruling clock frozen. Only body poses and visual motion advance.
     if(homer){
       pachinko ??= {pos:{...frame.ball},vel:{...frame.ballVel!},weight:frame.weight!,seed,combo:0,dead,lastHitTick:-Infinity}
-      const fan = stepBleacherPachinko(pachinko,frame.tick+coastTicks,1/HZ)
+      frame.coastTick = frame.tick + coastTicks
+      const fan = stepBleacherPachinko(pachinko,frame.coastTick,1/HZ)
       frame.ball = {...pachinko.pos}
       frame.ballVel = {...pachinko.vel}
       if(fan){

@@ -67,7 +67,7 @@ const FIRST_ROW = 39.8
 /** Half the grandstand's arc, just past the last seat. */
 const HALF_ARC = 0.9
 const GRAVITY = 9.81
-const COOLDOWN = 5
+const COOLDOWN = 9
 /** Slower than this and the fan catches it. It is also what ends every cascade. */
 const LETHAL_SPEED = 2.6
 
@@ -80,9 +80,9 @@ type Feel = {
   /** Pop and kick shrink by this with every hit. Sized so real homers settle inside the engine's 600-tick coast. */ fade: number
 }
 const FEEL: Record<BallWeight, Feel> = {
-  8: { pop: 6.8, kick: 5.6, keep: 0.5, rest: 0.5, reach: 1, fade: 0.45 },
-  12: { pop: 4.6, kick: 3.6, keep: 0.6, rest: 0.45, reach: 1, fade: 0.6 },
-  16: { pop: 3.6, kick: 1.7, keep: 0.8, rest: 0.4, reach: 1.08, fade: 0.55 },
+  8: { pop: 6.8, kick: 5.6, keep: 0.5, rest: 0.5, reach: .78, fade: 0.45 },
+  12: { pop: 4.6, kick: 3.6, keep: 0.6, rest: 0.45, reach: .8, fade: 0.6 },
+  16: { pop: 3.6, kick: 1.7, keep: 0.8, rest: 0.4, reach: .84, fade: 0.55 },
 }
 
 const deckHeight = (tier: number) => 1.9 + tier * 1.25 + BALL_RADIUS
@@ -205,13 +205,19 @@ export function stepBleacherPachinko(state: PachinkoState, tick: number, dt: num
   state.combo += 1
   state.lastHitTick = tick
 
-  const side = roll(state.seed, best.seat, state.combo, 1) * 2 - 1
+  // Resolve the glancing component in the row's tangent plane. A hit on the
+  // other side of the same head should send the ball in the opposite direction.
+  const dx = pos.x - best.headPos.x, dz = pos.z - best.headPos.z
+  const skim = clamp((dx*oz - dz*ox) / (BALL_RADIUS + FAN_HEAD_RADIUS), -1, 1)
+  const normal = clamp((dx*ox + dz*oz) / feel.reach, -1, 1)
+  const jitter = roll(state.seed, best.seat, state.combo, 1) * 2 - 1
   const depth = roll(state.seed, best.seat, state.combo, 2)
   const lift = roll(state.seed, best.seat, state.combo, 3)
+  const side = clamp(skim * 1.65 + jitter * .36, -1, 1)
   along = along * feel.keep + feel.kick * fade * (Math.sign(side) * 0.45 + side * 0.55)
   // Kicked back toward the field more often than up the stairs.
-  out = clamp(out * feel.keep, -3, state.weight === 16 ? 9 : 6) + feel.kick * fade * (depth - 0.6) * 0.7
-  vel.y = feel.pop * fade * (0.85 + 0.3 * lift)
+  out = clamp(out * feel.keep, -3, state.weight === 16 ? 9 : 6) + fade * (normal * 1.35 + feel.kick * (depth - 0.6) * 0.54)
+  vel.y = feel.pop * fade * (0.96 + 0.21 * lift - .2 * Math.abs(skim))
   // Keep the next landing between the front row and the back one, not on the field or in the walkway.
   const air = (2 * vel.y) / GRAVITY + 0.15
   out = clamp(out, (FRONT + 0.4 - r) / air, (FIRST_ROW + (BLEACHER_TIERS - 1) * TIER_DEPTH + 1 - r) / air)
