@@ -63,6 +63,29 @@ test('Next Pitch alone takes a strike without swinging',async({page})=>{
   await expect(page.locator('#headline')).toContainText(/called strike|no swing/i)
 })
 
+test('Enter starts the next pitch while Space only swings and never advances from ready or result',async({page})=>{
+  await page.goto(file+'?seed=1')
+  await ready(page)
+  // Pressing Space while ready must not pitch or swing.
+  await page.keyboard.press('Space')
+  await expect(page.locator('#game')).toHaveAttribute('data-mode','ready')
+  // Pressing Enter starts the pitch without swinging.
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#game')).toHaveAttribute('data-mode','pitch')
+  await expect(page.locator('#swing')).toContainText(/Hold at arrows/i)
+  // Bail cleanly to result, then verify Space cannot accidentally advance to seed 2.
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#game')).toHaveAttribute('data-mode','result',{timeout:15000})
+  await page.waitForTimeout(300)
+  await page.keyboard.press('Space')
+  await expect(page.locator('#game')).toHaveAttribute('data-mode','result')
+  await expect(page.locator('#game')).toHaveAttribute('data-seed','1')
+  // Enter advances cleanly to seed 2.
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#game')).toHaveAttribute('data-mode','pitch')
+  await expect(page.locator('#game')).toHaveAttribute('data-seed','2')
+})
+
 test('Pitch Mode delivers an upward swipe',async({page})=>{
   const play=await title(page)
   const toggle=page.locator('#play-pitch, #pitch-mode, #pitch-toggle, [data-mode="pitch"]').first()

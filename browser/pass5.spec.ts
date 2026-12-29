@@ -62,7 +62,8 @@ const mode=(page:Page,value:string)=>expect(game(page)).toHaveAttribute('data-mo
 const seedOf=async(page:Page)=>Number(await game(page).getAttribute('data-seed'))
 
 async function hold(page:Page,tick:number){
-  await page.keyboard.down('Space')
+  await page.mouse.move(490,420)
+  await page.mouse.down()
   await advance(page,atTick(tick-.5))
 }
 /** Stops within one frame of the ruling. */
@@ -75,7 +76,7 @@ async function untilRuled(page:Page,step=40){
 }
 async function play(page:Page,tick:number){
   await hold(page,tick)
-  await page.keyboard.up('Space')
+  await page.mouse.up()
   await untilRuled(page)
   await advance(page,800)
 }
@@ -84,17 +85,17 @@ test('P0-1: swinging early at an inside pitch is a strike, not a funeral',async(
   await open(page,'?seed=5')
   await hold(page,120)
   await expect(page.locator('#swing')).toContainText('Inside pitch!')
-  await page.keyboard.up('Space')
+  await page.mouse.up()
   await untilRuled(page)
   await expect(page.locator('#headline')).toHaveText(/^Swing & miss$/i)
   await expect(page.locator('#strikes')).toHaveAttribute('aria-label','1')
   await expect(page.locator('#lost')).toHaveText('0 / 9 dead')
 })
 
-test('P1-1: a dive tap just after the ruling keeps the verdict, and a later press pitches',async({page})=>{
+test('P1-1: a dive tap just after the ruling keeps the verdict, and a later Enter pitches',async({page})=>{
   await open(page,'?seed=13')
   await hold(page,197)
-  await page.keyboard.up('Space')
+  await page.mouse.up()
   await untilRuled(page,8)
   const headline=(await page.locator('#headline').textContent())!
   for(const ms of [0,100,90]){
@@ -107,16 +108,15 @@ test('P1-1: a dive tap just after the ruling keeps the verdict, and a later pres
     await expect(page.locator('#headline')).toHaveText(headline)
   }
   await advance(page,300)
-  await page.keyboard.down('Space')
+  await page.keyboard.press('Enter')
   await mode(page,'pitch')
   await expect(game(page)).toHaveAttribute('data-seed','14')
-  await page.keyboard.up('Space')
 })
 
 test('P1-2: the dive cue asks for a tap only while a tap is good',async({page})=>{
   await open(page,'?seed=13')
   await hold(page,197)
-  await page.keyboard.up('Space')
+  await page.mouse.up()
   // The race bar spans 408 ticks from contact on a single, so it gives the ticks left.
   const cues=await page.evaluate(()=>{
     const get=(s:string)=>document.querySelector<HTMLElement>(s)!
@@ -148,7 +148,7 @@ test('P1-6: a bail with Esc held down replays as the same bail',async({page})=>{
     await page.keyboard.down('Escape')
   }
   await page.keyboard.up('Escape')
-  await page.keyboard.up('Space')
+  await page.mouse.up()
   await untilRuled(page)
   await advance(page,800)
   const same=async()=>{
@@ -171,7 +171,7 @@ test('P1-6: a bail with Esc held down replays as the same bail',async({page})=>{
   await hold(page,199)
   await mode(page,'result')
   await expect(page.locator('#headline')).toHaveText(/^Posthumous first$/i)
-  await page.keyboard.up('Space')
+  await page.mouse.up()
 })
 
 test('P1-7: the jumbotron returns to the ruling after a replay',async({page})=>{
@@ -283,16 +283,17 @@ test('the almanac opens, and the daily challenge starts a clean inning and files
 })
 
 // Fixed Pass 5 findings verified as active regression tests.
-test('N1: space pitches after Help closes, instead of opening it again',async({page})=>{
+test('N1: Enter pitches after Help closes, instead of opening Help again, and Space never opens Help',async({page})=>{
   await open(page,'?seed=1')
   for(const close of [()=>page.locator('#resume').click(),()=>page.keyboard.press('Escape'),()=>page.mouse.click(8,400)]){
     await page.locator('#help').click()
     await close()
     await expect(page.locator('dialog')).toBeHidden()
-    await page.keyboard.down('Space')
+    await page.keyboard.press('Space')
+    await expect(page.locator('dialog')).toBeHidden()
+    await page.keyboard.press('Enter')
     await mode(page,'pitch')
     await expect(page.locator('dialog')).toBeHidden()
-    await page.keyboard.up('Space')
     await page.keyboard.press('Escape')
     await untilRuled(page)
     await advance(page,800)

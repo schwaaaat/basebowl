@@ -49,9 +49,11 @@ const mode=(page:Page,value:string)=>expect(page.locator('#game')).toHaveAttribu
 const texts=(page:Page,ids:string[])=>page.evaluate(ids=>ids.map(id=>document.querySelector(id)!.textContent),ids)
 
 async function swing(page:Page,tick:number){
-  await page.keyboard.down('Space')
+  const vp=page.viewportSize()??{width:1280,height:800}
+  await page.mouse.move(vp.width/2,vp.height/2)
+  await page.mouse.down()
   await advance(page,atTick(tick-.5))
-  await page.keyboard.up('Space')
+  await page.mouse.up()
 }
 async function finish(page:Page){
   await page.evaluate(()=>{
@@ -139,7 +141,7 @@ test('instant replay by key and button never counts a play twice, mid-inning or 
   await expect(page.locator('#swing')).toContainText('New inning')
 })
 
-test('space during a replay drops it and starts exactly one live pitch',async({page,watch})=>{
+test('enter during a replay drops it and starts exactly one live pitch while space only exits replay',async({page,watch})=>{
   watch(page)
   await open(page,1)
   await play(page,162)
@@ -151,19 +153,22 @@ test('space during a replay drops it and starts exactly one live pitch',async({p
     await mode(page,ms===300?'pitch':'flight')
     if(ms===300){await finish(page);expect(await scores(page)).toEqual(before)}
   }
-  await page.keyboard.down('Space')
+  await page.keyboard.press('Space')
+  await mode(page,'result')
+  await expect(page.locator('#replay-tag')).toBeHidden()
+  await expect(page.locator('#game')).toHaveAttribute('data-seed','1')
+  await page.keyboard.press('KeyR')
+  await advance(page,300)
+  await page.keyboard.press('Enter')
   await mode(page,'pitch')
   await expect(page.locator('#game')).toHaveAttribute('data-seed','2')
   await expect(page.locator('#replay-tag')).toBeHidden()
-  await expect(page.locator('#swing')).toContainText('Release to swing')
+  await expect(page.locator('#swing')).toContainText(/Hold at arrows/i)
   await expect(page.locator('#runs')).toHaveText('0')
-  await advance(page,atTick(198.5))
-  await page.keyboard.up('Space')
+  await page.keyboard.press('Escape')
   await finish(page)
-  await expect(page.locator('#headline')).toHaveText(/Safe! \+1/i)
-  await expect(page.locator('#runs')).toHaveText('1')
-  await expect(page.locator('#batter')).toHaveText(/#03/)
   await expect(page.locator('#game')).toHaveAttribute('data-seed','2')
+  await expect(page.locator('#strikes')).toHaveAttribute('aria-label','1')
 })
 
 test('help closes by backdrop, Esc and button without touching the game, and M toggles sound',async({page,watch})=>{
@@ -192,7 +197,7 @@ test('help closes by backdrop, Esc and button without touching the game, and M t
   await expect(sound).toHaveAttribute('aria-pressed','true')
   // Help pauses a pitch in progress, and the pitch survives it.
   await expect(page.locator('#swing')).toBeEnabled()
-  await page.keyboard.press('Space')
+  await page.keyboard.press('Enter')
   await advance(page,300)
   const needle=()=>page.locator('#needle').getAttribute('style')
   await page.locator('#help').click()
@@ -242,11 +247,12 @@ async function layout(browser:Browser,watch:(page:Page)=>void,width:number,heigh
     expect(await page.evaluate(()=>[document.documentElement.scrollWidth<=innerWidth,document.documentElement.scrollHeight<=innerHeight])).toEqual([true,true])
   }
   await check('ready','#panel','#swing')
-  await page.keyboard.down('Space')
+  await page.mouse.move(width/2,height/2)
+  await page.mouse.down()
   await advance(page,atTick(100))
   await check('pitch','#panel','#swing','#bail')
   await advance(page,atTick(177.5)-atTick(100))
-  await page.keyboard.up('Space')
+  await page.mouse.up()
   await advance(page,2200)
   await mode(page,'flight')
   await check('race','#live')

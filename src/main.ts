@@ -210,13 +210,15 @@ async function start(){
     const idle=next==='ready'||next==='result'
     pitchBtn.hidden=pitching || next==='pitch'
     pitchBtn.disabled=!idle
-    pitchBtn.textContent=progress!=='continue'?'Retry':state.over?'New inning':next==='result'?'Next pitch':'Pitch'
+    $('#pitch-btn span').textContent=progress!=='continue'?'Retry':state.over?'New inning':next==='result'?'Next pitch':'Pitch'
     weights.hidden=!pitching
     for(const el of weights.querySelectorAll('button'))el.disabled=!idle
     if(idle){
       delete game.dataset.batStep
       label=state.over?'New inning':'Swing'
-      hint='Tap Pitch, hold at the 7 arrows, then release on a band'
+      hint=matchMedia('(pointer: coarse)').matches
+        ?'Tap Pitch, hold at the 7 arrows, then release on a band'
+        :'Press Enter for next pitch · Hold Space at the 7 arrows · Release on a band'
     }
     if(pitching && !replaying){
       delete game.dataset.batStep
@@ -570,7 +572,7 @@ async function start(){
     }
     audio.unlock()
     if(mode==='result'){
-      if(!deliverOnly && !bowl && rest<.24 && contactTick>0)return false
+      if(!bowl && rest<.24 && contactTick>0)return false
       if(state.over || progress!=='continue'){
         resetToNewInning()
       }else{
@@ -662,6 +664,10 @@ async function start(){
     swipe.push({x:e.clientX,y:e.clientY,t:e.timeStamp})
     return decodeSwipe(swipe,innerWidth,innerHeight,delivery.weight)
   }
+  function nudgePitch(){
+    if(reduced.matches)return
+    pitchBtn.animate([{transform:'scale(1)'},{transform:'scale(1.06)'},{transform:'scale(1)'}],{duration:190,easing:'ease-out'})
+  }
   pitchBtn.onclick=()=>{
     pitchBtn.blur()
     if(!pitching && (mode==='ready'||mode==='result'))begin(true)
@@ -683,6 +689,7 @@ async function start(){
       preview(delivery)
       return
     }
+    if(el.closest('#swing') && (mode==='ready'||mode==='result') && !replaying){nudgePitch();return}
     if(begin()){pointer=e.pointerId;origin=e.clientY;game.setPointerCapture(pointer)}
   }
   game.onpointermove=e=>{
@@ -720,12 +727,32 @@ async function start(){
       if(key==='KeyQ'||key==='KeyE')adjust({spin:Math.max(-1,Math.min(1,delivery.spin+(key==='KeyQ'?.2:-.2)))})
       if(/^Digit[123]$/.test(key))adjust({weight:([8,12,16] as const)[Number(key[5])-1]})
     }
+    if((e.code==='Enter'||e.code==='KeyN') && !e.repeat){
+      if(document.activeElement?.matches('nav button:focus-visible'))return
+      if(!pitching && (mode==='ready'||mode==='result'||replaying)){
+        e.preventDefault()
+        if(pointer===null)begin(true)
+      }
+      return
+    }
     if(e.code!=='Space'||e.repeat)return
     if(document.activeElement?.matches('nav button:focus-visible,#pitch-btn:focus-visible'))return
     e.preventDefault()
     if(pointer!==null)return
-    if(pitching)bowl(delivery)
-    else begin()
+    if(pitching){bowl(delivery);return}
+    if(replaying){
+      replaying=false
+      view.setInning?.(state)
+      contactTick=0
+      change('result')
+      telemetryEl.textContent=lastTelemetry
+      renderBox()
+      replayBtn.hidden=!lastReplayable
+      syncJumbotron(lastBoardTitle||undefined,lastBoardDetail||undefined)
+      return
+    }
+    if(mode==='ready'||mode==='result'){nudgePitch();return}
+    begin()
   }
   window.onkeyup=e=>{if(e.code==='Space' && pointer===null)release()}
   function batCue(f:Frame){
