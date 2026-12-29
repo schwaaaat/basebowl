@@ -1,4 +1,4 @@
-import { broadcastArt, ease, mix, sat, dark, white, gold, mint } from './broadcastArt'
+import { broadcastArt, ease, mix, sat, white, gold } from './broadcastArt'
 
 export type CosmosCue =
   | 'clear'
@@ -81,7 +81,7 @@ type BallOpts = {
   spin?: number
   face?: 'holes' | 'grin' | 'angry' | 'hal' | 'cool' | 'reptile' | 'medusa' | 'smug' | 'shock'
   flame?: boolean
-  crown?: boolean
+  crater?: boolean
 }
 
 type PinOpts = {
@@ -90,6 +90,7 @@ type PinOpts = {
   arm?: number
   leg?: number
   helmet?: boolean
+  antenna?: boolean
   goggles?: boolean
   crest?: boolean
   diver?: boolean
@@ -105,7 +106,7 @@ type PinOpts = {
 
 function makeKit(c: CanvasRenderingContext2D) {
   const art = broadcastArt(c)
-  const { transform, box, oval, line, vertical, radial, label, mono, paint } = art
+  const { box, oval, line, vertical, radial, label, mono, paint } = art
 
   function poly(pts: readonly [number, number][], fill: string | CanvasGradient | null, stroke?: string, lw = 2) {
     if (!pts.length) return
@@ -203,9 +204,17 @@ function makeKit(c: CanvasRenderingContext2D) {
 
     oval(0, 0, r, r, radial(-r * 0.34, -r * 0.36, r * 1.35, ...cols), INK, max(1.6, r * 0.08))
 
+    if (opts?.crater) {
+      // Glowing magma fissures & rocky pockmarks on asteroid ball
+      line(-r * 0.62, r * 0.18, -r * 0.18, r * 0.38, '#ff731c', 2.4)
+      line(r * 0.24, -r * 0.54, r * 0.58, -r * 0.18, '#ff8e2b', 2.2)
+      oval(-r * 0.54, -r * 0.2, r * 0.16, r * 0.12, '#3d251e', '#1a0d0a', 1.2)
+      oval(r * 0.46, r * 0.32, r * 0.18, r * 0.13, '#3d251e', '#1a0d0a', 1.2)
+    }
+
     // Specular curved crescent highlight
     c.save()
-    c.globalAlpha = 0.72
+    c.globalAlpha = opts?.crater ? 0.32 : 0.72
     oval(-r * 0.34, -r * 0.36, r * 0.24, r * 0.13, white)
     c.restore()
 
@@ -220,7 +229,6 @@ function makeKit(c: CanvasRenderingContext2D) {
         oval(hx + ox, hy + oy, hr, hr, '#050812', 'rgba(255,255,255,.45)', 1)
       }
     } else if (face === 'hal') {
-      // Menacing rogue AI bowling ball lens
       oval(0, 0, r * 0.56, r * 0.56, '#141a26', '#9ab2cc', 2)
       oval(0, 0, r * 0.42, r * 0.42, radial(0, 0, r * 0.44, '#ffffc4', '#ff2a2a', '#6b0000'))
       oval(-r * 0.12, -r * 0.14, r * 0.11, r * 0.08, white)
@@ -252,7 +260,6 @@ function makeKit(c: CanvasRenderingContext2D) {
         paint(null, INK, max(2, r * 0.09))
       }
     } else if (face === 'cool' || face === 'medusa') {
-      // Shades or glowing hypnotic eyes
       if (face === 'cool') {
         for (const s of [-1, 1]) {
           rrect(s > 0 ? r * 0.06 : -r * 0.56, -r * 0.28, r * 0.5, r * 0.3, 4, '#0c1020', gold, 1.8)
@@ -274,30 +281,12 @@ function makeKit(c: CanvasRenderingContext2D) {
         oval(s * r * 0.3, -r * 0.16, r * 0.06, r * 0.14, INK)
         line(s * r * 0.52, -r * 0.35, s * r * 0.08, -r * 0.22, INK, max(2.2, r * 0.11))
       }
-      // Three nostrils as glowing holes
       for (const [nx, ny] of [
         [-r * 0.1, r * 0.06],
         [r * 0.1, r * 0.06],
       ]) {
         oval(nx, ny, r * 0.06, r * 0.08, '#102612')
       }
-    }
-
-    if (opts?.crown) {
-      poly(
-        [
-          [-r * 0.55, -r * 0.78],
-          [-r * 0.42, -r * 1.18],
-          [-r * 0.15, -r * 0.92],
-          [0, -r * 1.24],
-          [r * 0.15, -r * 0.92],
-          [r * 0.42, -r * 1.18],
-          [r * 0.55, -r * 0.78],
-        ],
-        gold,
-        INK,
-        1.8,
-      )
     }
 
     c.restore()
@@ -327,7 +316,6 @@ function makeKit(c: CanvasRenderingContext2D) {
     c.rotate(rot)
     c.scale(scale * (opts?.sx ?? 1), scale * (opts?.sy ?? 1))
 
-    // Legs
     if (leg !== 0) {
       for (const s of [-1, 1]) {
         const sw = sin(leg + (s > 0 ? PI : 0)) * 9
@@ -336,7 +324,6 @@ function makeKit(c: CanvasRenderingContext2D) {
       }
     }
 
-    // Arms
     if (arm !== 0 || mood === 'panic' || mood === 'smug') {
       const aL = sin(arm) * 10
       const aR = cos(arm) * 10
@@ -345,7 +332,6 @@ function makeKit(c: CanvasRenderingContext2D) {
       line(10, 2, 22, mood === 'panic' ? -14 - aL * 0.45 : -2 + aR * 0.5, armCol, 3)
     }
 
-    // Optional dino dorsal spikes
     if (opts?.dino) {
       for (let i = 0; i < 4; i++) {
         const dy = -18 + i * 10
@@ -362,19 +348,20 @@ function makeKit(c: CanvasRenderingContext2D) {
       }
     }
 
-    // Body shading
     if (opts?.skeleton) {
       pinBodyPath()
-      paint('#1d242e', '#d8e0d0', 1.8)
-      // Skull & ribs inside silhouette
-      oval(0, -21, 7.5, 7.5, '#f2f0de', INK, 1.4)
-      oval(-2.8, -21.5, 2, 2.2, INK)
-      oval(2.8, -21.5, 2, 2.2, INK)
-      line(0, -13, 0, 20, '#f2f0de', 3)
+      paint('#261d17', '#c4ab8b', 1.8)
+      oval(0, -21, 7.8, 7.8, '#f5f0dc', INK, 1.4)
+      for (const sx of [-2.8, 2.8]) {
+        line(sx - 1.6, -23, sx + 1.6, -20, INK, 1.5)
+        line(sx + 1.6, -23, sx - 1.6, -20, INK, 1.5)
+      }
+      box(-3, -15, 6, 2, INK)
+      line(0, -13, 0, 20, '#f5f0dc', 3.2)
       for (let r = 0; r < 4; r++) {
         const ry = -4 + r * 6
-        const rw = 6 + (r === 1 || r === 2 ? 4 : 1)
-        line(-rw, ry, rw, ry, '#f2f0de', 2.4)
+        const rw = 6 + (r === 1 || r === 2 ? 4.5 : 1.5)
+        line(-rw, ry, rw, ry, '#f5f0dc', 2.5)
       }
     } else {
       const g = c.createLinearGradient(-15, 0, 15, 0)
@@ -406,22 +393,25 @@ function makeKit(c: CanvasRenderingContext2D) {
       pinBodyPath()
       paint(g)
 
-      // Neck stripes clipped to pin
       c.save()
       pinBodyPath()
       c.clip()
       const sCol = opts?.stone ? '#5b616a' : opts?.frozen ? '#2f82b8' : opts?.charred ? '#2b2424' : RED
       box(-14, -13.5, 28, 3.3, sCol)
       box(-14, -8.4, 28, 3.3, sCol)
-      c.fillStyle = 'rgba(255,255,255,.45)'
       oval(-4.8, 3, 2.3, 20, 'rgba(255,255,255,.42)')
+      if (opts?.stone) {
+        // Jagged granite fissure crack across stone pin
+        line(-6, -2, 2, 4, '#3a404a', 1.6)
+        line(2, 4, -3, 12, '#3a404a', 1.6)
+        line(-3, 12, 5, 19, '#3a404a', 1.4)
+      }
       c.restore()
 
       pinBodyPath()
       paint(null, INK, 1.8)
     }
 
-    // Face on head (around y = -21)
     if (!opts?.skeleton) {
       if (mood === 'ko' || mood === 'frozen' || mood === 'skull') {
         for (const sx of [-3.4, 3.4]) {
@@ -460,7 +450,12 @@ function makeKit(c: CanvasRenderingContext2D) {
       }
     }
 
-    // Accessories
+    if (opts?.antenna) {
+      for (const s of [-1, 1]) {
+        line(s * 3, -29, s * 7, -37, '#64ff7a', 1.8)
+        oval(s * 7, -38, 2.4, 2.4, '#a6ff8c', INK, 1)
+      }
+    }
     if (opts?.helmet) {
       oval(0, -21, 13, 12.5, 'rgba(180,242,255,.28)', '#d9f8ff', 1.8)
       oval(-5, -26, 3.2, 1.8, 'rgba(255,255,255,.78)')
@@ -493,9 +488,8 @@ function makeKit(c: CanvasRenderingContext2D) {
       line(0, -28, 0, -14, '#7a4d12', 1.3)
     }
     if (opts?.frozen) {
-      // Translucent ice cube casing
       rrect(-17, -34, 34, 62, 5, 'rgba(170,242,255,.32)', '#d6fbff', 1.8)
-      line(-11, -26, -3, -14, 'rgba(255,255,255,.7)', 2)
+      line(-11, -26, -3, -14, 'rgba(255,255,255,.72)', 2)
       line(4, -2, 12, 12, 'rgba(255,255,255,.55)', 1.8)
     }
 
@@ -511,7 +505,7 @@ type Kit = ReturnType<typeof makeKit>
 // 0: EXTINCT! (clear / boom) — Dinosaurs & KT Asteroid
 // ============================================================================
 function sceneExtinct(c: CanvasRenderingContext2D, k: Kit, t: number) {
-  const { box, oval, line, poly, rrect, vertical, radial, label, mono, burst, ring, ball, pin, stars } = k
+  const { box, oval, line, poly, rrect, vertical, label, mono, burst, ring, ball, pin, stars } = k
   const impact = 0.45
   const [sx, sy] = shake(t, impact, 0.2, 7)
 
@@ -519,12 +513,11 @@ function sceneExtinct(c: CanvasRenderingContext2D, k: Kit, t: number) {
   c.translate(sx, sy)
 
   if (t < 0.56) {
-    // Act 1-2: Lush prehistoric Cretaceous jungle + incoming meteor
-    const skyHeat = ramp(t, 0.22, 0.26)
+    const skyHeat = ramp(t, 0.2, 0.24)
     box(0, 0, W, H, vertical(0, 180, skyHeat > 0.5 ? '#3a0c26' : '#12224d', '#d9534f', '#ffb85c'))
     stars(11, 24, t, 105)
 
-    // Distant volcano
+    // Distant smoking volcano
     poly(
       [
         [205, 165],
@@ -542,7 +535,7 @@ function sceneExtinct(c: CanvasRenderingContext2D, k: Kit, t: number) {
       oval(277 + sin(pu * 5 + i) * 12, 65 - pu * 45, 7 + pu * 11, 5 + pu * 7, `rgba(90,70,95,${0.65 * (1 - pu)})`)
     }
 
-    // Lush ground & palm ferns
+    // Lush prehistoric ground & palm trees
     box(0, 158, W, 115, vertical(158, 270, '#2e8c4b', '#174f32', '#0b261b'))
     for (const [px, py, flip] of [
       [34, 158, 1],
@@ -555,100 +548,112 @@ function sceneExtinct(c: CanvasRenderingContext2D, k: Kit, t: number) {
       }
     }
 
-    // Stone age date marker (safe of top-left stamp)
     rrect(284, 162, 58, 24, 5, '#8a8f96', INK, 1.8)
     label('66M BC', 313, 175, 11, '#1a2029', 50, mono)
 
-    // Three cheerful dino-pins vibing before noticing the sky
-    const notice = t > 0.24
+    const notice = t > 0.2
     const bob = abs(sin(t * 12)) * (notice ? 6 : 3)
     const panic = notice ? 'panic' : 'happy'
-    pin(118, 148 - bob, 0.95, { dino: true, mood: panic, arm: notice ? t * 28 : 0, leg: notice ? t * 18 : 0 })
-    pin(172, 142 - bob * 0.8, 1.12, { dino: true, mood: panic, arm: notice ? t * 32 + 1 : 0 })
-    pin(228, 152 - bob, 0.9, { dino: true, mood: panic, arm: notice ? t * 26 + 2 : 0 })
-
-    // Flaming bowling-ball asteroid streaking down!
-    const fall = sat(t / impact)
-    const mx = mix(-35, 172, fall * fall)
-    const my = mix(-40, 146, fall * fall)
-    const mr = mix(10, 42, fall)
-    if (t < impact + 0.06) {
-      for (let kIdx = 1; kIdx <= 5; kIdx++) {
-        const u = sat(fall - kIdx * 0.05)
-        oval(
-          mix(-35, 172, u * u),
-          mix(-40, 146, u * u),
-          mr * (1.2 - kIdx * 0.16),
-          mr * (1.2 - kIdx * 0.16),
-          kIdx < 3 ? '#fff39e' : '#ff6b1c88',
-        )
-      }
-      ball(mx, my, mr, {
-        colors: ['#fff7bf', '#ff982b', '#9e2112', '#26080a'],
-        face: 'grin',
-        flame: true,
-      })
+    if (t < impact + 0.02) {
+      pin(118, 148 - bob, 0.95, { dino: true, mood: panic, arm: notice ? t * 28 : 0, leg: notice ? t * 18 : 0 })
+      pin(172, 142 - bob * 0.8, 1.12, { dino: true, mood: panic, arm: notice ? t * 32 + 1 : 0 })
+      pin(228, 152 - bob, 0.9, { dino: true, mood: panic, arm: notice ? t * 26 + 2 : 0 })
+    } else {
+      const fly = sat((t - impact) / 0.12)
+      pin(118 - fly * 120, 148 - fly * 95, 0.95, { rot: -fly * 8, dino: true, mood: 'ko' })
+      pin(172 + fly * 18, 142 - fly * 130, 1.1, { rot: fly * 9, dino: true, mood: 'ko' })
+      pin(228 + fly * 125, 152 - fly * 85, 0.9, { rot: fly * 7, dino: true, mood: 'ko' })
     }
 
-    // Impact detonation
-    if (t >= impact) {
-      const u = sat((t - impact) / 0.11)
-      burst(172, 145, 25 + u * 135, u * 2.5, '#ff6814', '#ffffe0')
-      ring(172, 145, u * 210, u * 130, '#fff7b0', 7, 1 - u)
-      box(0, 0, W, H, `rgba(255,250,210,${max(0, 1 - u * 1.4)})`)
+    // Looming flaming bowling-ball asteroid visible early in upper-left sky!
+    const fall = sat(t / impact)
+    const mx = mix(36, 172, fall * fall)
+    const my = mix(28, 146, fall * fall)
+    const mr = mix(14, 42, fall)
+    for (let kIdx = 1; kIdx <= 5; kIdx++) {
+      const u = sat(fall - kIdx * 0.05)
+      oval(
+        mix(36, 172, u * u),
+        mix(28, 146, u * u),
+        mr * (1.2 - kIdx * 0.16),
+        mr * (1.2 - kIdx * 0.16),
+        kIdx < 3 ? '#fff39e' : '#ff6b1c88',
+      )
+    }
+    ball(mx, my, mr, {
+      colors: ['#fff7bf', '#ff982b', '#9e2112', '#26080a'],
+      face: 'grin',
+      flame: true,
+      crater: true,
+    })
+
+    // Visible KT shockwave detonation (translucent flash so impact reads dramatically at t=0.45!)
+    if (t >= impact - 0.01) {
+      const u = sat((t - (impact - 0.01)) / 0.12)
+      burst(172, 145, 36 + u * 115, u * 2.5, '#ff6814', '#ffffe0')
+      ring(172, 145, 28 + u * 185, 18 + u * 115, '#fff7b0', 6, 1 - u * 0.7)
+      box(0, 0, W, H, `rgba(255,244,190,${max(0, 0.48 - u * 0.5)})`)
     }
   } else {
-    // Act 3 (0.56..1.0): Deadpan smoking crater + fossilized pins embedded in upper cliff!
+    // Act 3: Deadpan museum rock cliff with 3 organic fossil pin skeletons + lava-cracked asteroid!
     const u = sat((t - 0.56) / 0.44)
     box(0, 0, W, H, vertical(0, 270, '#2a222c', '#4c393c', '#291f22'))
-    // Stratigraphic fossil rock wall across upper 175px
     poly(
       [
-        [0, 38],
-        [75, 28],
-        [180, 36],
-        [290, 26],
-        [360, 40],
+        [0, 36],
+        [75, 26],
+        [180, 34],
+        [290, 24],
+        [360, 38],
         [360, 182],
         [0, 182],
       ],
-      vertical(28, 182, '#8b735b', '#6b533e', '#463529'),
+      vertical(24, 182, '#8b735b', '#6b533e', '#463529'),
       INK,
       2,
     )
-    // Sedimentary rock strata lines
-    for (let y = 58; y < 176; y += 22) {
+    for (let y = 56; y < 176; y += 22) {
       line(0, y, W, y + sin(y) * 5, 'rgba(35,22,15,.32)', 2)
     }
-    // Three fossilized pin skeletons neatly embedded in the upper cliff (y=98..136)
+    // Organic rocky fossil cavities in upper 175px
     for (const [fx, fy, fr] of [
-      [84, 108, -0.35],
-      [182, 92, 0.14],
-      [278, 112, 0.42],
+      [84, 102, -0.35],
+      [182, 86, 0.14],
+      [278, 104, 0.42],
     ] as const) {
-      oval(fx, fy, 32, 36, '#3a2b20', '#a88d70', 2)
-      pin(fx, fy, 0.84, { rot: fr, skeleton: true })
+      poly(
+        [
+          [fx - 26, fy - 24],
+          [fx + 6, fy - 34],
+          [fx + 30, fy - 14],
+          [fx + 24, fy + 26],
+          [fx - 12, fy + 32],
+          [fx - 32, fy + 8],
+        ],
+        '#36271d',
+        '#a88d70',
+        2,
+      )
+      pin(fx, fy, 0.86, { rot: fr, skeleton: true })
     }
 
-    // Smoking crater + smug meteor ball sitting right below center
-    box(0, 172, W, 100, vertical(172, 270, '#3d3330', '#1c1716'))
-    oval(180, 176, 78, 18, '#171110', '#634f42', 2)
-    ball(180, 152, 28, {
-      colors: ['#d9c2a8', '#876352', '#3d2822', '#170d0c'],
+    // Smoking crater + smug volcanic cratered meteor ball
+    box(0, 170, W, 102, vertical(170, 270, '#3d3330', '#1c1716'))
+    oval(180, 174, 82, 18, '#171110', '#705849', 2)
+    ball(180, 150, 29, {
+      colors: ['#ffaa66', '#9e5438', '#422019', '#170a09'],
       face: 'smug',
+      crater: true,
     })
-    // Rising smoke wisps
     for (let i = 0; i < 4; i++) {
       const su = (u * 2.1 + i * 0.25) % 1
-      oval(162 + i * 12 + sin(su * 7 + i) * 10, 126 - su * 65, 8 + su * 14, 6 + su * 10, `rgba(180,170,165,${0.48 * (1 - su)})`)
+      oval(162 + i * 12 + sin(su * 7 + i) * 10, 122 - su * 62, 8 + su * 13, 6 + su * 9, `rgba(180,170,165,${0.48 * (1 - su)})`)
     }
-    // Single charred palm leaf drifting lazily
-    const lx = 220 + sin(u * 9) * 18
-    const ly = 36 + u * 85
+    const lx = 228 + sin(u * 9) * 18
+    const ly = 34 + u * 80
     oval(lx, ly, 12, 4, '#473d32', INK, 1.3)
 
-    // Brief white fade-in from explosion
-    const flash = max(0, 1 - (t - 0.56) * 12)
+    const flash = max(0, 0.55 - (t - 0.56) * 8)
     if (flash > 0) box(0, 0, W, H, `rgba(255,248,220,${flash})`)
   }
   c.restore()
@@ -658,12 +663,10 @@ function sceneExtinct(c: CanvasRenderingContext2D, k: Kit, t: number) {
 // 1: REJECTED (foul / zap) — Aliens beam up pin, recoil in disgust, chuck in gutter
 // ============================================================================
 function sceneRejected(c: CanvasRenderingContext2D, k: Kit, t: number) {
-  const { box, oval, line, poly, rrect, vertical, radial, label, mono, ring, ball, pin, stars } = k
-  // Starry desert night
+  const { box, oval, line, poly, rrect, vertical, label, mono, ring, ball, pin, stars } = k
   box(0, 0, W, H, vertical(0, 178, '#05081a', '#121842', '#381e54'))
   stars(22, 38, t, 165)
 
-  // Desert mesa & highway floor
   poly(
     [
       [0, 168],
@@ -680,32 +683,29 @@ function sceneRejected(c: CanvasRenderingContext2D, k: Kit, t: number) {
     2,
   )
   box(0, 166, W, 108, vertical(166, 270, '#462652', '#261433', '#12091c'))
-  // Glowing neon gutter trench on right
   poly(
     [
-      [230, 166],
+      [226, 166],
       [325, 166],
       [360, 270],
-      [205, 270],
+      [202, 270],
     ],
     vertical(166, 270, '#101424', '#05070e'),
     '#ff4791',
     2,
   )
 
-  // Saguaro cactus silhouette on left
   rrect(36, 118, 12, 54, 5, '#193b36', INK, 1.8)
   rrect(22, 132, 16, 8, 4, '#193b36', INK, 1.5)
   rrect(22, 118, 8, 22, 4, '#193b36', INK, 1.5)
 
-  // UFO motion: hovers center 0..0.54, zooms away right-up 0.56..0.78
-  const flee = ramp(t, 0.58, 0.24)
-  const ufoX = mix(176, 440, flee * flee)
-  const ufoY = mix(64 + sin(t * 14) * 3, 28, flee)
+  // UFO zips off briskly right after rejecting pin (gone cleanly before t=0.63!)
+  const flee = ramp(t, 0.54, 0.12)
+  const ufoX = mix(176, 445, flee * flee)
+  const ufoY = mix(64 + sin(t * 14) * 3, 24, flee)
 
-  // Tractor beam (green pull 0..0.38, red REJECT blast 0.40..0.56)
-  const rejectPhase = t >= 0.39 && t < 0.58
-  if (t < 0.57) {
+  const rejectPhase = t >= 0.39 && t < 0.56
+  if (t < 0.55) {
     const beamCol = rejectPhase ? '#ff3855' : '#4dff9a'
     poly(
       [
@@ -716,24 +716,25 @@ function sceneRejected(c: CanvasRenderingContext2D, k: Kit, t: number) {
       ],
       vertical(ufoY + 14, 182, beamCol + 'aa', beamCol + '11'),
     )
-    // Tractor rings
     for (let i = 0; i < 4; i++) {
-      const ru = rejectPhase ? ((t * 5 + i * 0.25) % 1) : 1 - ((t * 3 + i * 0.25) % 1)
+      const ru = rejectPhase ? (t * 5 + i * 0.25) % 1 : 1 - ((t * 3 + i * 0.25) % 1)
       ring(ufoX, mix(ufoY + 24, 174, ru), mix(18, 44, ru), 6, beamCol, 2, 0.8)
     }
   }
 
-  // UFO saucer body + horrified green alien ball pilots in glass dome
   if (ufoX < 430) {
     c.save()
     c.translate(ufoX, ufoY)
     c.rotate(flee * -0.25)
-    // Dome
     oval(0, -14, 34, 24, 'rgba(130,255,220,.32)', '#a8ffe6', 2)
-    // Two alien balls inside dome
-    ball(-11, -13, 10, { colors: ['#d8ffab', '#4ee658', '#15752a', '#072e11'], face: rejectPhase ? 'shock' : 'smug' })
-    ball(12, -13, 10, { colors: ['#d8ffab', '#4ee658', '#15752a', '#072e11'], face: rejectPhase ? 'shock' : 'smug' })
-    // Metallic saucer hull
+    // Two little green alien balls with cute glowing antennae
+    for (const ax of [-11, 12]) {
+      line(ax - 3, -22, ax - 5, -30, '#64ff7a', 1.6)
+      line(ax + 3, -22, ax + 5, -30, '#64ff7a', 1.6)
+      oval(ax - 5, -30, 2, 2, '#d8ffab')
+      oval(ax + 5, -30, 2, 2, '#d8ffab')
+      ball(ax, -12, 10, { colors: ['#d8ffab', '#4ee658', '#15752a', '#072e11'], face: rejectPhase ? 'shock' : 'smug' })
+    }
     oval(0, 4, 62, 16, vertical(-10, 20, '#d8e6f5', '#687b99', '#253047'), INK, 2.2)
     for (let i = -3; i <= 3; i++) {
       const lit = Math.floor(t * 20 + i) % 2 === 0
@@ -746,7 +747,6 @@ function sceneRejected(c: CanvasRenderingContext2D, k: Kit, t: number) {
     c.restore()
   }
 
-  // Pin trajectory: sucked up 0..0.38, hurled into gutter 0.40..0.56, slumped & stamped 0.56..1
   if (t < 0.39) {
     const up = ramp(t, 0.04, 0.34)
     pin(176 + sin(t * 32) * 4, mix(162, 108, up), 0.92, {
@@ -755,35 +755,40 @@ function sceneRejected(c: CanvasRenderingContext2D, k: Kit, t: number) {
       arm: t * 38,
       leg: t * 32,
     })
-  } else if (t < 0.57) {
-    const yeet = sat((t - 0.39) / 0.18)
+  } else if (t < 0.56) {
+    const yeet = sat((t - 0.39) / 0.17)
     const px = mix(176, 266, yeet)
-    const py = mix(106, 152, yeet) - sin(yeet * PI) * 28
+    const py = mix(106, 134, yeet) - sin(yeet * PI) * 28
     pin(px, py, 0.95, { rot: yeet * 7.5, mood: 'panic', arm: t * 40 })
   } else {
-    // Act 3: Pin slumped miserably in upper-mid gutter area (y=105..165) + giant red REJECTED stamp!
-    const u = sat((t - 0.57) / 0.43)
-    const bounce = sin(u * 18) * Math.exp(-u * 6) * 6
-    // Neon exhaust puff from fleeing UFO in upper-left/center sky
-    rrect(112, 42, 118, 26, 12, 'rgba(120,255,190,.2)', '#6bffb8', 1.6)
-    label('NO THANKS', 171, 56, 13, '#b8ffe0', 106, mono)
+    const u = sat((t - 0.56) / 0.44)
+    const bounce = sin(u * 18) * Math.exp(-u * 6) * 5
 
-    // Pin sitting dazed in the gutter ledge, visible in upper 175px
-    pin(244, 140 + bounce, 1.0, { rot: -0.78, mood: 'dizzy', arm: 0 })
-    // Floating dizzy stars
-    for (let s = 0; s < 3; s++) {
-      const a = t * 8 + (s * PI * 2) / 3
-      k.star(224 + cos(a) * 16, 110 + sin(a) * 6, 5.5, 2.3, 5, a, gold, INK, 1)
+    // Sleek neon exhaust streak + "NO THANKS" cloud cleanly revealed after UFO clears!
+    if (t > 0.61) {
+      const ex = ramp(t, 0.61, 0.08)
+      line(240, 48, 355, 22, `rgba(107,255,184,${0.45 * ex})`, 3)
+      rrect(122, 36, 118, 26, 12, `rgba(107,255,184,${0.22 * ex})`, '#6bffb8', 1.8)
+      label('NO THANKS', 181, 50, 13, '#b8ffe0', 106, mono)
     }
 
-    // Slammed rubber stamp on left-center (y=86..136)
-    const st = back((t - 0.6) / 0.1)
+    // Dazed pin dumped squarely into neon ditch ledge (fully readable in upper 175px)
+    pin(258, 132 + bounce, 0.98, { rot: -0.78, mood: 'dizzy' })
+    // Neon pink front gutter lip overlapping lower base slightly
+    line(226, 166, 325, 166, '#ff4791', 2.5)
+    for (let s = 0; s < 3; s++) {
+      const a = t * 8 + (s * PI * 2) / 3
+      k.star(236 + cos(a) * 16, 102 + sin(a) * 6, 5.5, 2.3, 5, a, gold, INK, 1)
+    }
+
+    // Slammed red rubber stamp on left-center
+    const st = back((t - 0.58) / 0.1)
     c.save()
-    c.translate(122, 118)
+    c.translate(116, 118)
     c.rotate(-0.18)
     c.scale(st, st)
-    rrect(-56, -20, 112, 40, 5, 'rgba(255,35,65,.18)', '#ff3855', 3.5)
-    label('PASS', 0, 1, 22, '#ff4d6a', 96)
+    rrect(-54, -20, 108, 40, 5, 'rgba(255,35,65,.2)', '#ff3855', 3.5)
+    label('PASS', 0, 1, 22, '#ff4d6a', 92)
     c.restore()
   }
 }
@@ -792,22 +797,38 @@ function sceneRejected(c: CanvasRenderingContext2D, k: Kit, t: number) {
 // 2: AIRLOCKED (death / whoosh) — Space station decompression & popsicle pin
 // ============================================================================
 function sceneAirlocked(c: CanvasRenderingContext2D, k: Kit, t: number) {
-  const { box, oval, line, poly, rrect, vertical, radial, label, mono, ball, pin, stars } = k
+  const { box, oval, line, poly, rrect, vertical, label, mono, ball, pin, stars } = k
   const eject = 0.41
 
+  function drawAdmiralCap(cx: number, cy: number) {
+    // Crisp peaked admiral's cap with gold braid & shiny visor
+    poly(
+      [
+        [cx - 22, cy],
+        [cx - 26, cy - 11],
+        [cx, cy - 16],
+        [cx + 26, cy - 11],
+        [cx + 22, cy],
+      ],
+      '#13254a',
+      INK,
+      1.8,
+    )
+    box(cx - 21, cy - 3, 42, 4, gold)
+    oval(cx + 3, cy + 2, 22, 4.5, '#070c18', INK, 1.4)
+    oval(cx, cy - 9, 4.5, 4.5, gold, INK, 1)
+  }
+
   if (t < 0.56) {
-    // Inside retro sci-fi space station airlock bay
     const [sx, sy] = shake(t, eject, 0.14, 5)
     c.save()
     c.translate(sx, sy)
 
-    // Metallic corridor walls
     box(0, 0, W, H, vertical(0, 270, '#1f2b42', '#131b2e', '#0c111f'))
     for (let i = 0; i < 6; i++) {
       box(i * 64, 0, 6, 185, '#0b101d')
       box(i * 64 + 6, 0, 2, 185, '#3b4e73')
     }
-    // Hazard floor stripe
     box(0, 182, W, 88, vertical(182, 270, '#2a354d', '#111726'))
     for (let i = -2; i < 14; i++) {
       poly(
@@ -821,7 +842,6 @@ function sceneAirlocked(c: CanvasRenderingContext2D, k: Kit, t: number) {
       )
     }
 
-    // Airlock door on right (opens at eject)
     const open = ramp(t, eject, 0.08)
     rrect(198, 36, 126, 146, 8, '#040712', '#5b7196', 4)
     if (open > 0.02) {
@@ -835,15 +855,13 @@ function sceneAirlocked(c: CanvasRenderingContext2D, k: Kit, t: number) {
       c.clip()
       box(200, 38, 122, 142, '#030612')
       stars(33, 22, t, 180, -90)
-      // Suction wind streaks
       for (let i = 0; i < 8; i++) {
         const wy = 48 + i * 17
-        const wx = mix(60, 320, ((t * 6 + i * 0.19) % 1))
+        const wx = mix(60, 320, (t * 6 + i * 0.19) % 1)
         line(wx, wy, wx + 42, wy, 'rgba(180,238,255,.65)', 2.4)
       }
       c.restore()
     }
-    // Sliding steel door panels
     const gap = open * 60
     box(200, 38, max(0, 61 - gap), 142, '#475a7a')
     box(261 + gap, 38, max(0, 61 - gap), 142, '#475a7a')
@@ -852,35 +870,22 @@ function sceneAirlocked(c: CanvasRenderingContext2D, k: Kit, t: number) {
       label('BAY 09', 261, 108, 11, '#a9c0e6', 80, mono)
     }
 
-    // Red emergency light pulsing
     const alarm = t >= eject - 0.1 ? 0.55 + 0.45 * sin(t * 48) : 0.25
     oval(261, 22, 14, 8, `rgba(255,40,60,${alarm})`, INK, 1.5)
 
-    // Control pedestal + big red EJECT button on left
     rrect(52, 122, 48, 66, 6, '#334361', INK, 2)
     const press = ramp(t, eject - 0.05, 0.05)
     oval(76, 120 + press * 5, 16, 7, RED, INK, 1.8)
 
-    // Smug Captain Ball pressing button
     const lean = ramp(t, eject - 0.1, 0.08)
-    ball(56 + lean * 18, 86 + press * 6, 26, {
+    const capX = 56 + lean * 18
+    const capY = 86 + press * 6
+    ball(capX, capY, 26, {
       colors: ['#95f5ff', '#2688e0', '#11337a', '#071436'],
       face: 'smug',
     })
-    // Captain cap
-    poly(
-      [
-        [34 + lean * 18, 64 + press * 6],
-        [78 + lean * 18, 64 + press * 6],
-        [86 + lean * 18, 54 + press * 6],
-        [30 + lean * 18, 54 + press * 6],
-      ],
-      '#13254a',
-      gold,
-      1.6,
-    )
+    drawAdmiralCap(capX, capY - 22)
 
-    // Pin crewmate getting blasted out the airlock!
     if (t < eject) {
       const tremble = sin(t * 58) * 2
       pin(160 + tremble, 148, 1.0, { mood: 'panic', helmet: true, arm: t * 22 })
@@ -895,12 +900,10 @@ function sceneAirlocked(c: CanvasRenderingContext2D, k: Kit, t: number) {
     }
     c.restore()
   } else {
-    // Act 3 (0.56..1.0): Quiet starry deep space. Frozen popsicle-pin drifts past porthole where Captain sips coffee!
     const u = sat((t - 0.56) / 0.44)
     box(0, 0, W, H, vertical(0, 270, '#02040d', '#080e24', '#030612'))
     stars(37, 56, t, H, -10)
 
-    // Space station steel hull & round glowing porthole on left (y=36..170)
     poly(
       [
         [0, 26],
@@ -912,26 +915,33 @@ function sceneAirlocked(c: CanvasRenderingContext2D, k: Kit, t: number) {
       INK,
       2.5,
     )
-    oval(74, 108, 44, 44, '#1b2c4d', '#8da4c9', 5)
+    // Heavy steel porthole rim with rivets
+    oval(74, 108, 48, 48, '#5f7499', INK, 2.5)
+    for (let r = 0; r < 8; r++) {
+      const a = (r * PI) / 4
+      oval(74 + cos(a) * 43, 108 + sin(a) * 43, 2.2, 2.2, '#b4c9eb', INK, 0.8)
+    }
+    oval(74, 108, 39, 39, '#14233d', INK, 2)
     c.save()
     c.beginPath()
-    c.arc(74, 108, 39, 0, PI * 2)
+    c.arc(74, 108, 38, 0, PI * 2)
     c.clip()
-    box(32, 66, 84, 84, '#14233d')
-    ball(70, 114, 24, { colors: ['#95f5ff', '#2688e0', '#11337a', '#071436'], face: 'smug' })
-    // Tiny steaming coffee mug held calmly inside the window
-    rrect(86, 114, 14, 14, 3, white, INK, 1.5)
-    line(93, 111, 93 + sin(t * 14) * 2, 104, 'rgba(255,255,255,.65)', 1.6)
+    ball(68, 118, 23, { colors: ['#95f5ff', '#2688e0', '#11337a', '#071436'], face: 'smug' })
+    drawAdmiralCap(68, 98)
+    // Steaming mug calmly sipped inside porthole
+    rrect(85, 114, 14, 14, 3, white, INK, 1.5)
+    oval(99, 121, 3.5, 4.5, null, white, 2)
+    line(90, 111, 90 + sin(t * 14) * 2.5, 102, 'rgba(255,255,255,.72)', 1.8)
+    line(95, 111, 95 + cos(t * 14) * 2.5, 100, 'rgba(255,255,255,.62)', 1.5)
     c.restore()
 
-    // Frozen popsicle-pin drifting silently across upper-right space (y=46..158)
-    const px = mix(186, 294, u)
+    // Frozen popsicle-pin drifting silently past window
+    const px = mix(190, 296, u)
     const py = 104 + sin(u * 5) * 8
     pin(px, py, 1.12, { rot: 0.35 + u * 2.1, mood: 'frozen', helmet: true, frozen: true })
-    // Delicate floating frost sparkles
     for (let i = 0; i < 6; i++) {
       const a = i * 1.1 + u * 3
-      k.star(px + cos(a) * 34, py + sin(a) * 28, 4, 1.5, 4, a, '#d6fbff')
+      k.star(px + cos(a) * 36, py + sin(a) * 30, 4.2, 1.5, 4, a, '#d6fbff')
     }
   }
 }
@@ -940,7 +950,7 @@ function sceneAirlocked(c: CanvasRenderingContext2D, k: Kit, t: number) {
 // 3: SPACE JUNK (cleanExit / glass) — Home run smashes proud satellite in orbit
 // ============================================================================
 function sceneSpaceJunk(c: CanvasRenderingContext2D, k: Kit, t: number) {
-  const { box, oval, line, poly, rrect, vertical, radial, label, mono, burst, ring, ball, pin, stars } = k
+  const { box, oval, line, poly, rrect, vertical, radial, label, mono, paint, burst, ring, ball, pin, stars } = k
   const hit = 0.44
   const [sx, sy] = shake(t, hit, 0.16, 7)
 
@@ -949,46 +959,41 @@ function sceneSpaceJunk(c: CanvasRenderingContext2D, k: Kit, t: number) {
   box(0, 0, W, H, vertical(0, 270, '#02030a', '#070e26', '#0c1c42'))
   stars(44, 52, t, 220)
 
-  // Glowing curved Earth horizon at bottom
   oval(180, 326, 248, 134, radial(180, 210, 180, '#72e3ff', '#1c78d4', '#0b2d6e'), '#9ef6ff', 3)
-  // Green continents on Earth curve
   oval(118, 228, 46, 18, '#38b566')
   oval(240, 238, 56, 22, '#34a85c')
 
-  // Distant Moon upper-right (gets chipped after t=0.56!)
+  // Distant Moon upper-right (chipped by the blazing HR ball!)
   const moonHit = t > 0.57
   oval(304, 54, 24, 24, radial(296, 46, 28, '#fffce0', '#d6d0b4', '#8f8973'), INK, 1.6)
   oval(296, 50, 5, 5, '#b8b298')
   oval(312, 62, 4, 4, '#a8a28a')
   if (moonHit) {
-    // Chip missing from moon edge
     oval(283, 46, 9, 9, '#040819')
+    // Tiny moon cheese crumb drifting off!
+    const cu = sat((t - 0.57) / 0.43)
+    oval(276 - cu * 18, 42 - cu * 10, 3.5, 2.8, '#e8e2c5', INK, 1)
   }
 
   const satX = 186
   const satY = 104 + sin(t * 7) * 4
 
   if (t < hit) {
-    // Act 1: Proud Pin-Satellite unfolding solar panels & beaming happy radio pings
     for (const s of [-1, 1]) {
       const px = satX + s * 22
       rrect(s > 0 ? px : px - 68, satY - 14, 68, 28, 3, '#1748a8', '#8ad2ff', 2)
       for (let g = 1; g < 4; g++) line(s > 0 ? px + g * 17 : px - g * 17, satY - 14, s > 0 ? px + g * 17 : px - g * 17, satY + 14, '#5eb7ff', 1)
       line(s > 0 ? px : px - 68, satY, s > 0 ? px + 68 : px, satY, '#5eb7ff', 1)
     }
-    // Gold foil satellite torso + happy pin head
     rrect(satX - 18, satY - 16, 36, 34, 5, vertical(satY - 16, satY + 18, '#fff199', '#e3a624', '#8c560d'), INK, 2)
     pin(satX, satY - 6, 0.72, { mood: 'smug', helmet: true })
     label('PIN-9', satX, satY + 10, 8, INK, 30, mono)
-    // Gentle green radio waves down to Earth
     for (let i = 0; i < 3; i++) {
       const ru = (t * 2.5 + i * 0.33) % 1
       ring(satX, satY + 26 + ru * 42, 10 + ru * 28, 4 + ru * 8, '#66ffaa', 2, 1 - ru)
     }
   } else {
-    // Act 2-3: Shattered solar glass shards + tangled dizzy pin-astronaut in upper 175px!
     const dt = sat((t - hit) / 0.56)
-    // Spinning shattered blue glass solar shards
     for (let i = 0; i < 14; i++) {
       const a = hash(i * 19 + 3) * PI * 2
       const spd = 45 + hash(i * 31) * 95
@@ -1010,20 +1015,28 @@ function sceneSpaceJunk(c: CanvasRenderingContext2D, k: Kit, t: number) {
       )
       c.restore()
     }
-    // Bent dish & spinning pin tangled in glowing wire (right in upper 175px!)
-    const px = satX - dt * 18
+    // Spinning bent satellite dish drifting left
+    c.save()
+    c.translate(satX - 38 - dt * 42, satY + 24 + sin(dt * 7) * 6)
+    c.rotate(-dt * 4)
+    c.beginPath()
+    c.arc(0, 0, 14, 0.2, PI - 0.2)
+    paint('#c8d4e6', INK, 1.8)
+    line(0, 0, 0, -11, '#ffd35c', 2)
+    c.restore()
+
+    const px = satX - dt * 16
     const py = satY + sin(dt * 8) * 6
     pin(px, py, 0.96, { rot: dt * 5.2, mood: 'dizzy', helmet: true, arm: dt * 14 })
-    // Tangled antenna coil around him
     ring(px, py, 24, 14, '#ffd35c', 2.2, 0.9)
-    // Floating cracked "404" telemetry bubble
     if (t > 0.58) {
-      rrect(px + 28, py - 38, 48, 20, 5, '#12203d', '#ff5268', 1.6)
-      label('NO SIG', px + 52, py - 28, 10, '#ff7385', 44, mono)
+      rrect(px + 28, py - 40, 54, 20, 5, '#12203d', '#ff5268', 1.6)
+      const blink = Math.floor(t * 14) % 2 === 0
+      oval(px + 36, py - 30, 3, 3, blink ? '#ff3850' : '#5e1420')
+      label('NO SIG', px + 60, py - 30, 9.5, '#ff8594', 42, mono)
     }
   }
 
-  // Blazing home-run chrome ball rocketing from Earth through satellite toward the Moon!
   if (t > 0.24 && t < 0.72) {
     const bu = sat((t - 0.24) / 0.44)
     const bx = mix(24, 345, bu)
@@ -1037,8 +1050,8 @@ function sceneSpaceJunk(c: CanvasRenderingContext2D, k: Kit, t: number) {
 
   if (t >= hit && t < hit + 0.18) {
     const u = (t - hit) / 0.18
-    burst(satX, satY, 18 + u * 64, u * 3, '#4ef2ff', '#ffffff')
-    ring(satX, satY, u * 115, u * 80, '#a8f8ff', 4, 1 - u)
+    burst(satX, satY, 22 + u * 68, u * 3, '#4ef2ff', '#ffffff')
+    ring(satX, satY, u * 120, u * 84, '#a8f8ff', 4, 1 - u)
   }
 
   c.restore()
@@ -1048,16 +1061,14 @@ function sceneSpaceJunk(c: CanvasRenderingContext2D, k: Kit, t: number) {
 // 4: STONED! (out / zap) — Medusa bowling ball petrifies smug Spartan pin
 // ============================================================================
 function sceneStoned(c: CanvasRenderingContext2D, k: Kit, t: number) {
-  const { box, oval, line, poly, rrect, vertical, radial, label, mono, burst, ball, pin } = k
+  const { box, oval, line, poly, rrect, vertical, label, mono, burst, ball, pin } = k
   const zap = 0.42
   const [sx, sy] = shake(t, zap, 0.15, 5)
 
   c.save()
   c.translate(sx, sy)
 
-  // Greek Olympus golden-blue temple sky
   box(0, 0, W, H, vertical(0, 178, '#2868c7', '#7ac7f5', '#ffefc4'))
-  // Marble temple pediment & columns in background
   poly(
     [
       [42, 46],
@@ -1074,41 +1085,60 @@ function sceneStoned(c: CanvasRenderingContext2D, k: Kit, t: number) {
     line(cx - 4, 56, cx - 4, 174, '#b8ac95', 1)
     line(cx + 4, 56, cx + 4, 174, '#b8ac95', 1)
   }
-  // Marble temple floor
   box(0, 172, W, 100, vertical(172, 270, '#e8dfc8', '#bdb299', '#8a806b'))
   for (let i = -4; i <= 4; i++) line(180 + i * 28, 172, 180 + i * 74, 270, '#9e937c', 1.4)
 
-  // Medusa bowling ball on right (writhing green snake hair!)
+  // Medusa bowling ball with curvy S-shaped writhing snakes & forked tongues!
   const mx = 264
   const my = 114 + sin(t * 6) * 3
   for (let s = 0; s < 7; s++) {
-    const baseA = -PI * 0.92 + (s / 6) * PI * 0.84
-    const wag = sin(t * 18 + s * 1.4) * 10
-    const sx1 = mx + cos(baseA) * 28
-    const sy1 = my + sin(baseA) * 28
-    const sx2 = mx + cos(baseA) * 52 + wag * 0.5
-    const sy2 = my + sin(baseA) * 48 - abs(wag) * 0.4
-    line(sx1, sy1, sx2, sy2, INK, 8)
-    line(sx1, sy1, sx2, sy2, '#4ad954', 5)
-    oval(sx2, sy2, 4.5, 3.5, '#76ff6b', INK, 1.3)
-    oval(sx2 + (baseA > -PI * 0.5 ? 2 : -2), sy2 - 1, 1.2, 1.2, RED)
+    const baseA = -PI * 0.94 + (s / 6) * PI * 0.88
+    const wag = sin(t * 16 + s * 1.5) * 14
+    const nx = -sin(baseA)
+    const ny = cos(baseA)
+    const x0 = mx + cos(baseA) * 26
+    const y0 = my + sin(baseA) * 26
+    const c1x = mx + cos(baseA) * 40 + nx * wag
+    const c1y = my + sin(baseA) * 40 + ny * wag
+    const c2x = mx + cos(baseA) * 52 - nx * wag * 0.9
+    const c2y = my + sin(baseA) * 52 - ny * wag * 0.9
+    const x2 = mx + cos(baseA) * 58 + nx * wag * 0.4
+    const y2 = my + sin(baseA) * 58 + ny * wag * 0.4
+
+    c.beginPath()
+    c.moveTo(x0, y0)
+    c.bezierCurveTo(c1x, c1y, c2x, c2y, x2, y2)
+    c.strokeStyle = INK
+    c.lineWidth = 8.5
+    c.stroke()
+    c.strokeStyle = s % 2 === 0 ? '#4ad954' : '#32b84a'
+    c.lineWidth = 5
+    c.stroke()
+
+    // Snake head + tiny flicking red tongue
+    oval(x2, y2, 5.2, 3.8, '#76ff6b', INK, 1.4)
+    oval(x2 + cos(baseA) * 1.5, y2 - 1, 1.3, 1.3, INK)
+    if (sin(t * 22 + s * 2) > 0.2) {
+      const tx = x2 + cos(baseA) * 10
+      const ty = y2 + sin(baseA) * 10
+      line(x2 + cos(baseA) * 4, y2 + sin(baseA) * 4, tx, ty, RED, 1.3)
+    }
   }
-  const medusaCool = t > 0.62
+  const medusaCool = t > 0.6
   ball(mx, my, 32, {
     colors: ['#baffb0', '#3ec464', '#166e3c', '#092e1d'],
     face: medusaCool ? 'cool' : 'medusa',
   })
 
-  // Spartan Pin Hero on left: marches in smugly 0..0.41, turns to solid stone at 0.42..0.58!
   const walk = ramp(t, 0.0, 0.36)
   const px = mix(54, 118, walk)
   const py = 128
   const stoned = t >= zap + 0.05
 
-  // Marble pedestal appears underneath once petrified
   if (stoned) {
     rrect(px - 24, py + 24, 48, 22, 3, '#c7bfb0', INK, 1.8)
-    // Museum velvet rope posts
+    rrect(px - 15, py + 29, 30, 12, 2, '#d49a3a', INK, 1.2)
+    label('OUT', px, py + 35.5, 8.5, INK, 26, mono)
     box(px - 44, py + 12, 5, 34, gold)
     box(px + 39, py + 12, 5, 34, gold)
     c.beginPath()
@@ -1128,19 +1158,18 @@ function sceneStoned(c: CanvasRenderingContext2D, k: Kit, t: number) {
     rot: stoned ? -0.14 : 0,
   })
 
-  // Twin emerald petrifying laser beams at t = 0.41..0.58
   if (t >= zap - 0.02 && t < 0.58) {
     const beamU = 1 - sat((t - (zap + 0.08)) / 0.1)
     for (const ex of [mx - 9, mx + 9]) {
       line(ex, my - 4, px, py - 18, `rgba(115,255,90,${beamU})`, 9)
       line(ex, my - 4, px, py - 18, `rgba(240,255,220,${beamU})`, 3)
     }
-    burst(px, py - 12, 26 * beamU, t * 16, '#59ff4d', '#f2ffe8')
+    burst(px, py - 12, 28 * beamU, t * 16, '#59ff4d', '#f2ffe8')
   }
 
-  // Act 3 gag: A tiny deadpan pigeon lands calmly on the stone pin's head!
-  if (t > 0.62) {
-    const land = ramp(t, 0.62, 0.12)
+  // Deadpan pigeon calmly perched on stone pin's Spartan crest!
+  if (t > 0.6) {
+    const land = ramp(t, 0.6, 0.11)
     const bx = mix(20, px + 3, land)
     const by = mix(30, py - 54, land) - sin(land * PI) * 18
     oval(bx, by, 9, 6, '#909eb0', INK, 1.4)
@@ -1165,28 +1194,42 @@ function sceneStoned(c: CanvasRenderingContext2D, k: Kit, t: number) {
 // 5: KAIJU! (homer / boom) — Giant bowling-ball Kaiju atomic-bats pin skyline
 // ============================================================================
 function sceneKaiju(c: CanvasRenderingContext2D, k: Kit, t: number) {
-  const { box, oval, line, poly, rrect, vertical, radial, burst, ring, ball, pin } = k
+  const { box, oval, line, poly, vertical, radial, burst, ring, ball, pin, star } = k
   const blast = 0.44
   const [sx, sy] = shake(t, blast, 0.22, 8)
 
   c.save()
   c.translate(sx, sy)
 
-  // Electric sunset neon skyline
   box(0, 0, W, H, vertical(0, 185, '#160830', '#631454', '#ff5b3b', '#ffbe55'))
-  // Giant glowing sunset sun disc
   oval(245, 92, 54, 54, radial(245, 92, 54, '#fff8c4', '#ff9b3d', '#ff475a00'))
 
-  // City bay water at bottom
+  // Retro neon Tokyo skyline silhouettes behind the pin-buildings for colossal scale!
+  const towers: readonly [number, number, number][] = [
+    [152, 24, 62],
+    [178, 28, 84],
+    [212, 22, 56],
+    [264, 30, 74],
+    [306, 26, 66],
+    [334, 24, 52],
+  ]
+  for (const [tx, tw, th] of towers) {
+    const ty = 178 - th
+    box(tx, ty, tw, th, '#1b1130')
+    for (let wy = ty + 6; wy < 172; wy += 10) {
+      for (let wx = tx + 4; wx < tx + tw - 5; wx += 7) {
+        if ((wx + wy) % 3 !== 0) box(wx, wy, 3.5, 5, (wx + wy) % 2 === 0 ? '#ffe46b' : '#4cf8ff')
+      }
+    }
+  }
+
   box(0, 178, W, 94, vertical(178, 270, '#10254a', '#060d20'))
 
-  // Colossal bowling-ball Kaiju rising on left-center!
   const rise = ramp(t, 0.0, 0.25)
   const kx = 104
   const ky = mix(220, 110, rise) + sin(t * 9) * 3
   const charge = ramp(t, 0.24, 0.18)
 
-  // Glowing dorsal energy fins behind Kaiju
   for (let i = 0; i < 5; i++) {
     const fy = ky - 46 + i * 18
     const finCol = charge > 0.2 ? '#42f6ff' : '#2ea853'
@@ -1202,21 +1245,21 @@ function sceneKaiju(c: CanvasRenderingContext2D, k: Kit, t: number) {
     )
   }
 
-  // Kaiju massive spiked body & head (expressive giant bowling ball!)
   oval(kx - 4, ky + 48, 52, 42, '#1d6938', INK, 2.6)
+  // Little clawed Kaiju arm flexed forward
+  line(kx + 28, ky + 42, kx + 52, ky + 34, INK, 11)
+  line(kx + 28, ky + 42, kx + 52, ky + 34, '#2eb854', 7)
   ball(kx, ky, 46, {
     colors: ['#90ff94', '#2eb854', '#12592c', '#062113'],
     face: 'reptile',
   })
 
-  // Kaiju roaring atomic mouth
   const roar = t >= 0.34 && t < 0.64 ? 1 : 0.3
   oval(kx + 22, ky + 16, 18, 12 * roar, '#1b0818', INK, 2)
   if (charge > 0.2 && t < 0.62) {
     oval(kx + 26, ky + 16, 11 * charge, 8 * charge, '#8cfaff')
   }
 
-  // Pin-skyscrapers on right: intact 0..0.44, blasted sky-high 0.44..1.0!
   const bldgs: readonly [number, number, number][] = [
     [208, 148, 0.95],
     [252, 134, 1.12],
@@ -1229,7 +1272,6 @@ function sceneKaiju(c: CanvasRenderingContext2D, k: Kit, t: number) {
     }
   } else {
     const dt = sat((t - blast) / 0.56)
-    // Smoking rubble island in background
     poly(
       [
         [182, 182],
@@ -1242,7 +1284,6 @@ function sceneKaiju(c: CanvasRenderingContext2D, k: Kit, t: number) {
       INK,
       2,
     )
-    // Pin-skyscrapers blasting wildly into orbit!
     for (let i = 0; i < bldgs.length; i++) {
       const [bx, by, bs] = bldgs[i]
       const fx = bx + (i * 22 + 45) * dt * 1.4
@@ -1251,7 +1292,6 @@ function sceneKaiju(c: CanvasRenderingContext2D, k: Kit, t: number) {
     }
   }
 
-  // Massive atomic cyan plasma bowling-beam at t=0.43..0.60!
   if (t >= blast - 0.02 && t < 0.62) {
     const bu = 1 - sat((t - (blast + 0.08)) / 0.1)
     poly(
@@ -1268,19 +1308,31 @@ function sceneKaiju(c: CanvasRenderingContext2D, k: Kit, t: number) {
     ring(256, 126, (1 - bu) * 140 + 25, (1 - bu) * 90 + 18, '#6ef7ff', 5, bu)
   }
 
-  // Act 3 gag (0.62..1.0): Victorious Kaiju flexing & chewing a bent radio tower while tiny choppers flee!
   if (t > 0.6) {
-    // Bent radio tower toothpick sticking out of Kaiju's grin
+    // Bent radio tower toothpick sticking out of Kaiju's grin!
     line(kx + 24, ky + 16, kx + 76, ky + 4, '#dfe8f5', 3)
     line(kx + 58, ky + 8, kx + 66, ky - 4, '#ff4252', 2.4)
-    // Two tiny fleeing neon helicopters in upper-right sky (y=36..86)
+    // Two fleeing helicopters with bright searchlights + twinkling sky "ding!" glints
     const hu = sat((t - 0.6) / 0.4)
     for (let hIdx = 0; hIdx < 2; hIdx++) {
-      const hx = mix(205 + hIdx * 36, 380, hu)
+      const hx = mix(205 + hIdx * 36, 345, hu)
       const hy = 46 + hIdx * 28 + sin(t * 22 + hIdx) * 3
+      poly(
+        [
+          [hx + 8, hy + 2],
+          [hx + 34, hy + 18],
+          [hx + 22, hy + 24],
+        ],
+        'rgba(255,250,180,.28)',
+      )
       oval(hx, hy, 11, 5.5, '#ff4d61', INK, 1.4)
       line(hx - 14, hy - 7, hx + 14, hy - 7, white, 1.8)
       line(hx - 10, hy, hx - 20, hy - 2, '#ff4d61', 2.4)
+    }
+    if (t > 0.72) {
+      const twinkle = 0.6 + 0.4 * sin(t * 24)
+      star(315, 34, 9 * twinkle, 2.5, 4, 0, '#fff9b8')
+      star(282, 24, 6 * twinkle, 1.8, 4, 0.3, '#8efaff')
     }
   }
 
@@ -1291,8 +1343,7 @@ function sceneKaiju(c: CanvasRenderingContext2D, k: Kit, t: number) {
 // 6: BLACK HOLE (whiff / whoosh) — Pin whiffs & spaghettifies into singularity
 // ============================================================================
 function sceneBlackHole(c: CanvasRenderingContext2D, k: Kit, t: number) {
-  const { box, oval, line, rrect, vertical, radial, label, mono, ring, ball, pin, stars } = k
-  const suck = 0.44
+  const { box, oval, line, poly, rrect, vertical, radial, label, mono, ring, ball, pin, stars } = k
 
   box(0, 0, W, H, vertical(0, 270, '#070214', '#160736', '#06020f'))
   stars(66, 55, t, H)
@@ -1300,7 +1351,6 @@ function sceneBlackHole(c: CanvasRenderingContext2D, k: Kit, t: number) {
   const hx = 180
   const hy = 104
 
-  // Accretion disk glow behind event horizon
   for (let i = 4; i >= 1; i--) {
     const rad = 26 + i * 16 + sin(t * 10 + i) * 2
     oval(
@@ -1313,11 +1363,9 @@ function sceneBlackHole(c: CanvasRenderingContext2D, k: Kit, t: number) {
       6 - i,
     )
   }
-  // Swirling orange-violet event horizon core
   oval(hx, hy, 44, 44, radial(hx, hy, 44, '#000000', '#000000', '#ff8c24', '#8f2bff00'))
   oval(hx, hy, 25, 25, '#000000', '#ffc966', 2.2)
 
-  // Incoming chrome pitch zooms cleanly past the pin!
   if (t < 0.56) {
     const pu = sat(t / 0.52)
     const bx = mix(24, 345, pu)
@@ -1325,17 +1373,28 @@ function sceneBlackHole(c: CanvasRenderingContext2D, k: Kit, t: number) {
     ball(bx, by, 14, { colors: ['#e8fcff', '#45d0ff', '#1a429e', '#081236'], spin: t * 28 })
   }
 
-  // Pin swings wildly at t=0.25..0.38, whiffs, and SPAGHETTIFIES into the black hole at t=0.38..0.60!
   if (t < 0.38) {
     const swing = ramp(t, 0.24, 0.12)
     const px = 114
     const py = 148
+    // Glowing holographic home plate floating under batter pin
+    poly(
+      [
+        [px - 16, py + 24],
+        [px + 16, py + 24],
+        [px + 14, py + 32],
+        [px, py + 38],
+        [px - 14, py + 32],
+      ],
+      'rgba(100,248,255,.28)',
+      '#72f8ff',
+      1.6,
+    )
     pin(px, py, 0.96, { mood: swing > 0.2 ? 'panic' : 'smug', rot: swing * 0.55, arm: swing * 5 })
-    // Miniature glowing bat swinging through empty air
     c.save()
     c.translate(px + 10, py - 2)
     c.rotate(-1.2 + swing * 3.1)
-    rrect(0, -3.5, 34, 7, 3, '#e8b668', INK, 1.5)
+    rrect(0, -3.5, 36, 7, 3, '#e8b668', INK, 1.5)
     c.restore()
   } else if (t < 0.62) {
     const u = sat((t - 0.38) / 0.24)
@@ -1352,26 +1411,43 @@ function sceneBlackHole(c: CanvasRenderingContext2D, k: Kit, t: number) {
     })
     ring(hx, hy, 28 + u * 55, 14 + u * 26, '#ffad42', 3, 1 - u)
   } else {
-    // Act 3 (0.62..1.0): Black hole burps out a tiny floating red neck-stripe ribbon & "0-1" hologram!
     const u = sat((t - 0.62) / 0.38)
     const burp = back(u / 0.25)
-    // Tiny burp bubble
-    oval(hx + 44, hy - 34, 24 * burp, 14 * burp, 'rgba(255,235,170,.2)', '#ffd270', 1.8)
-    label('BURP', hx + 44, hy - 33, 10, '#ffe89e', 42, mono)
-
-    // Floating red neck-stripe ring drifting slowly away in upper space
+    // Comic "BURP!" cloud with tail pointing to black hole!
     c.save()
-    c.translate(hx - 48 - u * 26, hy - 22 - sin(u * 6) * 8)
+    c.translate(hx + 52, hy - 38)
+    c.scale(burp, burp)
+    poly(
+      [
+        [-28, 12],
+        [-38, 22],
+        [-16, 15],
+      ],
+      'rgba(255,235,170,.28)',
+      '#ffd270',
+      1.6,
+    )
+    oval(0, 0, 32, 16, '#261442', '#ffd270', 2)
+    label('BURP!', 0, 1, 13, '#ffe89e', 56, mono)
+    c.restore()
+
+    // Floating red neck-stripe ribbon & tiny drifting bat!
+    c.save()
+    c.translate(hx - 54 - u * 22, hy - 22 - sin(u * 6) * 8)
     c.rotate(u * 3.2)
     rrect(-14, -4, 28, 8, 3, RED, INK, 1.5)
     c.restore()
+    c.save()
+    c.translate(hx + 76 + u * 16, hy + 24 + cos(u * 5) * 6)
+    c.rotate(-0.4 + u * 2.5)
+    rrect(-16, -3, 32, 6, 3, '#e8b668', INK, 1.4)
+    c.restore()
 
-    // Glowing "STRIKE 1" / "0-1" hologram on right
-    rrect(246, 86, 70, 32, 6, 'rgba(40,14,72,.78)', '#4ef2ff', 1.8)
-    label('WHIFF', 281, 102, 14, '#8ffaff', 62, mono)
+    // Sleek holographic count badge
+    rrect(252, 82, 64, 28, 6, 'rgba(40,14,72,.78)', '#4ef2ff', 1.8)
+    label('0 - 1', 284, 96, 14, '#8ffaff', 56, mono)
   }
 
-  // Front lip of accretion disk crossing in front of black core
   c.beginPath()
   c.ellipse(hx, hy, 56, 15, 0, 0.1, PI - 0.1)
   c.strokeStyle = '#ffbe55'
@@ -1383,25 +1459,24 @@ function sceneBlackHole(c: CanvasRenderingContext2D, k: Kit, t: number) {
 // 7: SPLIT ATOM (split / boom) — Nuclear lab cleaves 1 pin into glowing 7-10 split
 // ============================================================================
 function sceneSplitAtom(c: CanvasRenderingContext2D, k: Kit, t: number) {
-  const { box, oval, line, poly, rrect, vertical, radial, label, mono, burst, ring, ball, pin } = k
+  const { box, oval, line, rrect, vertical, radial, label, burst, ring, ball, pin, star } = k
   const fission = 0.45
   const [sx, sy] = shake(t, fission, 0.18, 7)
 
   c.save()
   c.translate(sx, sy)
 
-  // Retro 1950s atomic laboratory backdrop
   box(0, 0, W, H, vertical(0, 185, '#0b1e1b', '#14382f', '#0a1f1b'))
   for (let x = 24; x < W; x += 48) line(x, 0, x, 185, 'rgba(80,255,170,.08)', 1)
   for (let y = 24; y < 185; y += 36) line(0, y, W, y, 'rgba(80,255,170,.08)', 1)
 
-  // Glowing green oscilloscope panel upper right
-  rrect(254, 24, 86, 44, 5, '#05140e', '#48ff9c', 1.8)
+  // Oscilloscope mounted cleanly higher so "10" never touches it
+  rrect(258, 12, 86, 38, 5, '#05140e', '#48ff9c', 1.8)
   c.beginPath()
   for (let i = 0; i <= 24; i++) {
-    const ox = 260 + i * 3.1
-    const amp = t >= fission ? 13 : 5
-    const oy = 46 + sin(i * 0.9 + t * 38) * amp
+    const ox = 264 + i * 3.1
+    const amp = t >= fission ? 11 : 4.5
+    const oy = 31 + sin(i * 0.9 + t * 38) * amp
     if (i === 0) c.moveTo(ox, oy)
     else c.lineTo(ox, oy)
   }
@@ -1409,9 +1484,7 @@ function sceneSplitAtom(c: CanvasRenderingContext2D, k: Kit, t: number) {
   c.lineWidth = 2
   c.stroke()
 
-  // Lab steel bench floor
   box(0, 178, W, 94, vertical(178, 270, '#36454a', '#1b2429'))
-  // Twin chrome particle-collider magnet coils on far left & right
   for (const s of [-1, 1]) {
     const cx = s < 0 ? 22 : 338
     rrect(cx - 18, 72, 36, 98, 6, vertical(72, 170, '#c2d4e0', '#546978', '#23303b'), INK, 2)
@@ -1419,9 +1492,7 @@ function sceneSplitAtom(c: CanvasRenderingContext2D, k: Kit, t: number) {
   }
 
   if (t < fission) {
-    // Act 1: Nerdy pin scientist smiling proudly in center while glowing ball accelerates!
     const bob = sin(t * 10) * 2
-    // Orbiting electron rings around the center pin
     for (const ang of [-0.5, 0.5]) {
       c.save()
       c.translate(180, 128)
@@ -1432,7 +1503,6 @@ function sceneSplitAtom(c: CanvasRenderingContext2D, k: Kit, t: number) {
     }
     pin(180, 134 + bob, 1.08, { mood: t > 0.34 ? 'panic' : 'happy', goggles: true, arm: t > 0.34 ? t * 30 : 0 })
 
-    // Subatomic glowing bowling ball shooting from left coil right at him!
     if (t > 0.22) {
       const bu = sat((t - 0.22) / (fission - 0.22))
       const bx = mix(36, 178, bu * bu)
@@ -1440,32 +1510,41 @@ function sceneSplitAtom(c: CanvasRenderingContext2D, k: Kit, t: number) {
       ball(bx, 128, 13, { colors: ['#ffffff', '#72fff2', '#1794b8', '#072a45'], face: 'holes', spin: t * 40 })
     }
   } else {
-    // Act 2-3: Miniature glowing mushroom cloud in center + two frazzled split pins blasted to opposite coils!
     const dt = sat((t - fission) / 0.55)
     const fly = ease(dt * 3.2)
 
-    // Glowing nuclear fission mushroom cloud dead center (upper 175px)
-    const stemH = mix(10, 82, ease(dt * 2.4))
+    // Layered glowing mushroom cloud dead center (upper 175px)
+    const stemH = mix(10, 76, ease(dt * 2.4))
+    const capS = ease(dt * 2.8)
     rrect(164, 166 - stemH, 32, stemH, 10, vertical(166 - stemH, 166, '#fff399', '#ff9830', '#5a4438'), INK, 1.8)
-    oval(180, 166 - stemH, 54 * ease(dt * 2.8) + 12, 30 * ease(dt * 2.8) + 8, radial(180, 158 - stemH, 58, '#ffffde', '#a6ff78', '#33c464'), INK, 2)
-    ring(180, 132 - stemH * 0.3, 42 + sin(dt * 10) * 6, 10, '#d8ff99', 2.5, 0.85)
+    ring(180, 136 - stemH * 0.28, 38 + sin(dt * 10) * 5, 9, '#d8ff99', 2.4, 0.85)
+    // Billowing multi-puff atomic cloud cap
+    oval(148, 168 - stemH, 28 * capS + 6, 20 * capS + 5, '#68e86b', INK, 1.8)
+    oval(212, 168 - stemH, 28 * capS + 6, 20 * capS + 5, '#68e86b', INK, 1.8)
+    oval(180, 160 - stemH, 48 * capS + 10, 28 * capS + 7, radial(180, 152 - stemH, 52, '#ffffde', '#a6ff78', '#33c464'), INK, 2)
 
-    // Two charred, frazzled pins slammed onto far left (7) and far right (10) magnet walls!
-    const lx = mix(172, 64, fly)
-    const rx = mix(188, 296, fly)
-    pin(lx, 130 + sin(dt * 18) * (1 - fly) * 6, 0.96, { rot: -0.22, mood: 'dizzy', goggles: true, charred: true })
-    pin(rx, 130 + sin(dt * 18) * (1 - fly) * 6, 0.96, { rot: 0.22, mood: 'dizzy', goggles: true, charred: true })
-    // Label "7" and "10" floating above the split pins
+    // Two frazzled charred pins blasted to opposite edges ("7" and "10")
+    const lx = mix(164, 66, fly)
+    const rx = mix(196, 294, fly)
+    pin(lx, 132 + sin(dt * 18) * (1 - fly) * 6, 0.96, { rot: -0.22, mood: 'dizzy', goggles: true, charred: true })
+    pin(rx, 132 + sin(dt * 18) * (1 - fly) * 6, 0.96, { rot: 0.22, mood: 'dizzy', goggles: true, charred: true })
+
     if (t > 0.56) {
-      label('7', 64, 72, 22, '#9eff78', 30, 'Impact, sans-serif', INK)
-      label('10', 296, 72, 22, '#9eff78', 36, 'Impact, sans-serif', INK)
+      label('7', 66, 78, 22, '#9eff78', 30, 'Impact, sans-serif', INK)
+      label('10', 294, 78, 22, '#9eff78', 36, 'Impact, sans-serif', INK)
+      // Rising Geiger radioactive sparkles
+      for (let g = 0; g < 4; g++) {
+        const gu = (dt * 2 + g * 0.25) % 1
+        star(66 + (g % 2 ? 228 : 0) + sin(g * 9 + dt * 8) * 14, 128 - gu * 54, 4.5, 1.8, 4, dt * 6, '#c4ff6b')
+      }
     }
 
-    // Flash at fission moment
+    // Translucent punchy fission flash at t=0.45 (doesn't blank out the frame!)
     if (dt < 0.22) {
       const f = 1 - dt / 0.22
-      burst(180, 128, 30 + (1 - f) * 110, dt * 6, '#7dff6b', '#ffffff')
-      box(0, 0, W, H, `rgba(220,255,220,${f * 0.85})`)
+      burst(180, 128, 34 + (1 - f) * 105, dt * 6, '#7dff6b', '#ffffff')
+      ring(180, 128, 24 + (1 - f) * 140, 24 + (1 - f) * 90, '#c8ff8c', 5, f)
+      box(0, 0, W, H, `rgba(210,255,210,${f * 0.36})`)
     }
   }
   c.restore()
@@ -1475,17 +1554,22 @@ function sceneSplitAtom(c: CanvasRenderingContext2D, k: Kit, t: number) {
 // 8: ATLAS KO (fielderDown / crash) — Titan Atlas drops the Earth on himself!
 // ============================================================================
 function sceneAtlasKO(c: CanvasRenderingContext2D, k: Kit, t: number) {
-  const { box, oval, line, poly, rrect, vertical, radial, burst, ring, ball, pin, star } = k
+  const { box, oval, line, poly, vertical, radial, burst, ring, ball, pin, star } = k
   const bonk = 0.44
-  const [sx, sy] = shake(t, bonk + 0.06, 0.22, 8)
+  const [sx, sy] = shake(t, bonk + 0.06, 0.2, 8)
 
   c.save()
   c.translate(sx, sy)
 
-  // Classical Greek starry twilight temple summit
   box(0, 0, W, H, vertical(0, 185, '#111b47', '#354894', '#e88b5a'))
   k.stars(88, 30, t, 120)
-  // Marble mountain cliff plinth
+
+  // Distant Greek temple ruin pillars on left/right cliff flanks
+  for (const px of [38, 322]) {
+    box(px - 8, 132, 16, 40, '#9c927d')
+    box(px - 11, 128, 22, 6, '#bfb49b')
+  }
+
   poly(
     [
       [0, 270],
@@ -1498,55 +1582,49 @@ function sceneAtlasKO(c: CanvasRenderingContext2D, k: Kit, t: number) {
     2.4,
   )
 
-  const dropU = ramp(t, bonk + 0.03, 0.13)
-  const bounce = t > bonk + 0.16 ? abs(sin((t - bonk - 0.16) * 20)) * Math.exp(-(t - bonk - 0.16) * 7) * 12 : 0
-  const globeY = mix(68, 132, dropU * dropU) - bounce
+  const dropU = ramp(t, bonk + 0.02, 0.12)
+  const bounce = t > bonk + 0.14 ? abs(sin((t - bonk - 0.14) * 20)) * Math.exp(-(t - bonk - 0.14) * 7) * 12 : 0
+  const globeY = mix(68, 130, dropU * dropU) - bounce
 
-  // Atlas pin: proudly holding up Earth 0..0.44, flattened underneath Earth 0.47..1.0!
-  if (t < bonk + 0.09) {
+  if (t < bonk + 0.08) {
     const strain = sin(t * 24) * 1.5
-    // Raised muscular stick arms supporting the Earth
     line(166, 134, 146, 98, INK, 5)
     line(194, 134, 214, 98, INK, 5)
     pin(180 + strain, 146, 1.15, { mood: t > bonk - 0.04 ? 'ko' : 'smug', crest: true })
   } else {
-    // Only Atlas's comical flattened shoes & dizzy white gloves sticking out from under the Earth!
-    oval(122, 168, 15, 7, '#283654', INK, 1.8)
-    oval(238, 168, 15, 7, '#283654', INK, 1.8)
-    oval(134, 154, 9, 6, white, INK, 1.5)
-    oval(226, 154, 9, 6, white, INK, 1.5)
+    // Only Atlas's flattened shoes & white gloves sticking out from under the Earth!
+    oval(122, 166, 15, 7, '#283654', INK, 1.8)
+    oval(238, 166, 15, 7, '#283654', INK, 1.8)
+    oval(134, 152, 9, 6, white, INK, 1.5)
+    oval(226, 152, 9, 6, white, INK, 1.5)
   }
 
-  // Giant glossy Earth globe!
   c.save()
   c.translate(180, globeY)
-  c.rotate(t > bonk + 0.14 ? sin((t - bonk) * 12) * Math.exp(-(t - bonk) * 3) * 0.25 : 0)
+  c.rotate(t > bonk + 0.12 ? sin((t - bonk) * 12) * Math.exp(-(t - bonk) * 3) * 0.25 : 0)
   oval(0, 0, 44, 44, radial(-14, -16, 62, '#99f5ff', '#268fe0', '#10448f', '#071b47'), INK, 2.5)
-  // Continents
   oval(-14, -8, 16, 12, '#45c763', '#236e36', 1.2)
   oval(16, 6, 15, 13, '#45c763', '#236e36', 1.2)
   oval(2, -24, 14, 7, '#52d670')
   oval(-12, -16, 10, 5, 'rgba(255,255,255,.55)')
   c.restore()
 
-  // Line-drive flaming chrome ball nails Atlas right in the face at t=0.44!
-  if (t > 0.24 && t < 0.62) {
+  if (t > 0.24 && t < 0.6) {
     const bu = sat((t - 0.24) / 0.36)
     const bx = mix(-24, 388, bu)
     const by = mix(142, 108, bu)
     ball(bx, by, 15, { colors: ['#fff4c4', '#ff7038', '#a11d1d', '#2b070a'], face: 'angry', flame: true })
   }
 
-  if (t >= bonk && t < bonk + 0.18) {
-    const u = (t - bonk) / 0.18
-    burst(180, 126, 18 + u * 55, u * 4, '#ffd942', '#ffffff')
+  if (t >= bonk && t < bonk + 0.15) {
+    const u = (t - bonk) / 0.15
+    burst(180, 126, 22 + u * 56, u * 4, '#ffd942', '#ffffff')
   }
-  if (t >= bonk + 0.14 && t < bonk + 0.34) {
-    const u = (t - bonk - 0.14) / 0.2
-    ring(180, 168, 30 + u * 105, 8 + u * 20, '#fff2b0', 4, 1 - u)
+  if (t >= bonk + 0.12 && t < bonk + 0.24) {
+    const u = (t - bonk - 0.12) / 0.12
+    ring(180, 166, 30 + u * 96, 8 + u * 18, '#fff2b0', 4, 1 - u)
   }
 
-  // Act 3 gag: Orbiting cartoon golden dizzy stars circling the whole Earth!
   if (t > 0.56) {
     for (let s = 0; s < 5; s++) {
       const a = t * 7.5 + (s * PI * 2) / 5
@@ -1561,16 +1639,14 @@ function sceneAtlasKO(c: CanvasRenderingContext2D, k: Kit, t: number) {
 // 9: DEEP DIVE (dive / splash) — Diver pin slips past giant Kraken to touch 1B chest!
 // ============================================================================
 function sceneDeepDive(c: CanvasRenderingContext2D, k: Kit, t: number) {
-  const { box, oval, line, poly, rrect, vertical, radial, label, mono, burst, ring, ball, pin } = k
-  const slam = 0.45
-  const [sx, sy] = shake(t, slam, 0.15, 6)
+  const { box, oval, line, poly, rrect, vertical, label, mono, burst, ring, ball, pin } = k
+  const slam = 0.44
+  const [sx, sy] = shake(t, slam, 0.14, 6)
 
   c.save()
   c.translate(sx, sy)
 
-  // Bioluminescent abyssal ocean depths
   box(0, 0, W, H, vertical(0, 270, '#04253d', '#084c6b', '#041d2e'))
-  // Underwater caustic light shafts from surface
   for (let i = 0; i < 4; i++) {
     const rx = 55 + i * 85 + sin(t * 5 + i) * 8
     poly(
@@ -1583,79 +1659,100 @@ function sceneDeepDive(c: CanvasRenderingContext2D, k: Kit, t: number) {
       'rgba(120,248,255,.07)',
     )
   }
-  // Sandy seafloor
+  // Swaying underwater kelp fronds
+  for (const [kx0, kh] of [
+    [24, 62],
+    [42, 48],
+    [336, 56],
+  ]) {
+    c.beginPath()
+    c.moveTo(kx0, 174)
+    c.quadraticCurveTo(kx0 + sin(t * 5 + kx0) * 10, 174 - kh * 0.5, kx0 + cos(t * 4 + kx0) * 8, 174 - kh)
+    c.strokeStyle = '#1d8a68'
+    c.lineWidth = 6
+    c.stroke()
+  }
   box(0, 168, W, 105, vertical(168, 270, '#1e4a52', '#0d262e'))
 
-  // Glowing golden Treasure Base ("1B") on right seafloor!
+  // Glowing golden Treasure Base ("1B")
   rrect(254, 138, 56, 36, 5, vertical(138, 174, '#ffdc5c', '#c97b18'), INK, 2.2)
   box(254, 152, 56, 5, '#7a440a')
   label('1B', 282, 166, 12, INK, 40, mono)
 
-  // Colossal Crimson Kraken Bowling-Ball Monster hovering upper-center!
-  const tangled = t >= 0.56
-  const kx = 178
-  const ky = 72 + sin(t * 6) * 4
+  const tangled = t >= 0.55
+  const kx = 172
+  const ky = 68 + sin(t * 6) * 4
 
-  // Giant tentacles! Reaching & slamming 0..0.52, hilariously tied in a pretzel knot 0.56..1.0!
+  // Four curled Kraken tentacles with visible suction cups!
   if (!tangled) {
-    const reach = ramp(t, 0.2, 0.24)
-    for (const s of [-1, 1]) {
-      const tx = mix(kx + s * 64, 245 + s * 22, reach)
-      const ty = mix(118, 146, reach)
+    const reach = ramp(t, 0.18, 0.24)
+    const arms: readonly [number, number, number, number][] = [
+      [-1, -24, 108, 148],
+      [-0.5, -12, 146, 152],
+      [0.5, 12, mix(215, 240, reach), mix(132, 146, reach)],
+      [1, 24, mix(244, 266, reach), mix(116, 142, reach)],
+    ]
+    for (const [s, ox, tx, ty] of arms) {
+      const cpx = kx + ox * 2.2 + sin(t * 9 + s * 3) * 10
+      const cpy = ky + 56
       c.beginPath()
-      c.moveTo(kx + s * 24, ky + 18)
-      c.quadraticCurveTo(kx + s * 58, 138, tx, ty)
+      c.moveTo(kx + ox, ky + 18)
+      c.quadraticCurveTo(cpx, cpy, tx, ty)
       c.strokeStyle = INK
-      c.lineWidth = 17
+      c.lineWidth = 15
       c.stroke()
       c.strokeStyle = '#cf274e'
-      c.lineWidth = 12
+      c.lineWidth = 10
       c.stroke()
-      oval(tx, ty, 6, 6, '#ff85a2', INK, 1.3)
+      // Little pink suction cups along tentacle
+      for (const u of [0.45, 0.72, 0.94]) {
+        const sx2 = (1 - u) * (1 - u) * (kx + ox) + 2 * (1 - u) * u * cpx + u * u * tx
+        const sy2 = (1 - u) * (1 - u) * (ky + 18) + 2 * (1 - u) * u * cpy + u * u * ty
+        oval(sx2, sy2 + 4, 3.2, 2.4, '#ff9cb5', INK, 1)
+      }
     }
   } else {
-    // Tied in an absurd pretzel knot right below its angry cross-eyed face!
+    // Hilarious crimson pretzel knot with suction cups below cross-eyed Kraken!
     for (const [ox, oy] of [
-      [-26, 46],
-      [26, 46],
+      [-28, 46],
+      [28, 46],
       [0, 56],
+      [-12, 64],
+      [12, 64],
     ]) {
-      oval(kx + ox, ky + oy, 22, 13, '#cf274e', INK, 2.2)
-      oval(kx + ox, ky + oy, 8, 5, '#073c57', INK, 1.5)
+      oval(kx + ox, ky + oy, 20, 12, '#cf274e', INK, 2.2)
+      oval(kx + ox, ky + oy, 7, 4.5, '#073c57', INK, 1.4)
     }
+    for (const sx2 of [-26, 0, 26]) oval(kx + sx2, ky + 62, 3.2, 2.4, '#ff9cb5', INK, 1)
   }
 
-  // Kraken giant bowling-ball head
   ball(kx, ky, 34, {
     colors: ['#ff8aa8', '#d9234e', '#780b29', '#2b0310'],
     face: tangled ? 'shock' : 'angry',
   })
 
-  // Diver Pin: dives headfirst 0..0.44, slips out like soap 0.45..0.58, victory pose on 1B chest 0.58..1!
   if (t < slam) {
     const du = sat(t / slam)
     const px = mix(38, 224, du)
     const py = mix(132, 146, du) - sin(du * PI) * 26
     pin(px, py, 0.92, { rot: 1.32, mood: 'happy', diver: true, leg: t * 28 })
-  } else if (t < 0.58) {
-    const pop = sat((t - slam) / 0.13)
+  } else if (t < 0.56) {
+    const pop = sat((t - slam) / 0.12)
     const px = mix(224, 282, pop)
     const py = mix(146, 112, pop) - sin(pop * PI) * 28
     pin(px, py, 0.95, { rot: mix(1.32, 0, pop), mood: 'smug', diver: true })
   } else {
-    // Victory pose atop the gleaming 1B chest (y=80..146, clear in upper 175px!)
     const bob = abs(sin(t * 12)) * 4
     pin(282, 112 - bob, 0.96, { mood: 'smug', diver: true, arm: t * 18 })
-    // Smug bubbles rising from diver helmet
     for (let b = 0; b < 4; b++) {
-      const bu = ((t * 1.8 + b * 0.25) % 1)
+      const bu = (t * 1.8 + b * 0.25) % 1
       oval(282 + sin(bu * 10 + b) * 7, 86 - bu * 56, 3 + bu * 3, 3 + bu * 3, 'rgba(190,250,255,.35)', '#c8fbff', 1.2)
     }
   }
 
-  // Splash bubble explosion at t=0.45!
-  if (t >= slam && t < slam + 0.2) {
-    const u = (t - slam) / 0.2
+  // Splash burst resolves cleanly by t=0.59 so Act 3 (0.60+) is crystal clear!
+  if (t >= slam && t < 0.59) {
+    const u = (t - slam) / (0.59 - slam)
     burst(238, 146, 18 + u * 52, u * 3, '#4ef2ff', '#ffffff')
     ring(238, 146, 20 + u * 75, 16 + u * 55, '#bdfaff', 3.5, 1 - u)
   }
@@ -1667,10 +1764,9 @@ function sceneDeepDive(c: CanvasRenderingContext2D, k: Kit, t: number) {
 // 10: ARK SAFE (safe / bell) — Pin beats giant wave-ball onto the Ark!
 // ============================================================================
 function sceneArkSafe(c: CanvasRenderingContext2D, k: Kit, t: number) {
-  const { box, oval, line, poly, rrect, vertical, radial, label, mono, ball, pin } = k
+  const { box, oval, line, poly, rrect, vertical, label, mono, ball, pin } = k
   const clear = ramp(t, 0.52, 0.14)
 
-  // Sky shifts from apocalyptic storm indigo to bright golden-blue rainbow sky!
   box(
     0,
     0,
@@ -1685,7 +1781,6 @@ function sceneArkSafe(c: CanvasRenderingContext2D, k: Kit, t: number) {
     ),
   )
 
-  // Retro rainbow arching across upper sky in Act 3!
   if (clear > 0.1) {
     c.save()
     c.globalAlpha = clear * 0.85
@@ -1700,22 +1795,19 @@ function sceneArkSafe(c: CanvasRenderingContext2D, k: Kit, t: number) {
     c.restore()
   }
 
-  // Torrential rain streaks in Act 1-2
   if (clear < 0.8) {
     c.save()
     c.globalAlpha = (1 - clear) * 0.6
     for (let i = 0; i < 28; i++) {
       const rx = ((hash(i * 17) * W - t * 180) % W + W) % W
-      const ry = ((hash(i * 29) * 180 + t * 420) % 180)
+      const ry = (hash(i * 29) * 180 + t * 420) % 180
       line(rx, ry, rx - 6, ry + 14, '#a6d8ff', 1.4)
     }
     c.restore()
   }
 
-  // Flood ocean waves
   box(0, 172, W, 100, vertical(172, 270, '#166685', '#0b3852', '#061d2e'))
 
-  // Grand wooden Ark on right (bobbing gently)
   const bob = sin(t * 7) * 3
   const arkX = 248
   const arkY = 148 + bob
@@ -1730,7 +1822,6 @@ function sceneArkSafe(c: CanvasRenderingContext2D, k: Kit, t: number) {
     INK,
     2.4,
   )
-  // Ark cabin house
   rrect(arkX - 42, arkY - 46, 86, 36, 4, '#c4793c', INK, 2)
   poly(
     [
@@ -1742,9 +1833,21 @@ function sceneArkSafe(c: CanvasRenderingContext2D, k: Kit, t: number) {
     INK,
     2,
   )
-  label('ARK', arkX, arkY - 26, 13, '#ffe7a3', 55, mono, INK)
+  label('ARK', arkX, arkY - 33, 12, '#ffe7a3', 55, mono, INK)
 
-  // Gangplank ramp (open 0..0.44, slams shut at 0.45..0.52!)
+  // Two cute paired animal-pins peeking out of Ark portholes!
+  for (const [ox, col] of [
+    [-20, '#f5d78e'],
+    [22, '#d6b48c'],
+  ] as const) {
+    oval(arkX + ox, arkY - 19, 9, 9, '#1f2636', '#693616', 1.8)
+    oval(arkX + ox - 3, arkY - 26, 2.2, 5, col, INK, 1)
+    oval(arkX + ox + 3, arkY - 26, 2.2, 5, col, INK, 1)
+    oval(arkX + ox, arkY - 18, 6, 6, col, INK, 1.2)
+    oval(arkX + ox - 2, arkY - 19, 1.2, 1.2, INK)
+    oval(arkX + ox + 2, arkY - 19, 1.2, 1.2, INK)
+  }
+
   const shut = ramp(t, 0.45, 0.08)
   c.save()
   c.translate(arkX - 78, arkY - 8)
@@ -1752,18 +1855,17 @@ function sceneArkSafe(c: CanvasRenderingContext2D, k: Kit, t: number) {
   rrect(-56, -4, 58, 9, 2, '#d48d48', INK, 1.8)
   c.restore()
 
-  // Furious giant wave bowling-ball chasing the pin!
   const waveU = ramp(t, 0.0, 0.48)
   const wx = mix(-20, 128, waveU) - clear * 38
   const wy = 144 + sin(t * 14) * 4
-  // Foaming wave crest behind ball
-  oval(wx - 12, wy + 18, 42, 24, '#3ab5d9', INK, 2)
+  oval(wx - 12, wy + 18, 44, 24, '#3ab5d9', INK, 2)
+  // Foaming wave-crest droplets
+  for (let f = -1; f <= 1; f++) oval(wx - 22 + f * 12, wy - 20 + abs(f) * 6, 7, 5, '#e8fcff', '#3ab5d9', 1.2)
   ball(wx, wy, 28, {
     colors: ['#d4fbff', '#3ac4eb', '#126499', '#072445'],
     face: clear > 0.3 ? 'angry' : 'grin',
   })
 
-  // Pin sprints for his life 0..0.44, dives aboard 0.44..0.54, lounges safely on deck 0.54..1!
   if (t < 0.45) {
     const run = sat(t / 0.45)
     pin(mix(56, 182, run), mix(154, 126, run) - abs(sin(t * 32)) * 6, 0.85, {
@@ -1778,7 +1880,6 @@ function sceneArkSafe(c: CanvasRenderingContext2D, k: Kit, t: number) {
       mood: u > 0.2 ? 'smug' : 'happy',
       arm: u > 0.2 ? sin(t * 14) * 2 : 0,
     })
-    // Little white dove flying overhead with olive leaf!
     const dx = mix(360, 224, ramp(t, 0.54, 0.22))
     const dy = 66 + sin(t * 16) * 5
     oval(dx, dy, 10, 5.5, white, INK, 1.4)
@@ -1800,37 +1901,36 @@ function sceneArkSafe(c: CanvasRenderingContext2D, k: Kit, t: number) {
 // 11: T-REX ARMS (miss / pop) — Fearsome T-Rex ball whiffs with tiny 4-inch arms!
 // ============================================================================
 function sceneTRexArms(c: CanvasRenderingContext2D, k: Kit, t: number) {
-  const { box, oval, line, poly, rrect, vertical, label, mono, burst, ball, pin } = k
+  const { box, oval, line, poly, rrect, vertical, label, burst, ball, pin } = k
   const flop = 0.46
   const [sx, sy] = shake(t, flop, 0.14, 6)
 
   c.save()
   c.translate(sx, sy)
 
-  // Fiery sunset Cretaceous mesa canyon
-  box(0, 0, W, 178, vertical(0, 178, '#2b0d38', '#9e2b45', '#ff9b42'))
+  // Raised horizon (y=156) so faceplant & tiny wiggling claws sit well inside upper 175px!
+  box(0, 0, W, 162, vertical(0, 162, '#2b0d38', '#9e2b45', '#ff9b42'))
   poly(
     [
-      [0, 175],
-      [35, 118],
-      [96, 118],
-      [124, 175],
-      [256, 175],
-      [286, 126],
-      [342, 126],
-      [360, 175],
+      [0, 160],
+      [35, 106],
+      [96, 106],
+      [124, 160],
+      [256, 160],
+      [286, 114],
+      [342, 114],
+      [360, 160],
     ],
     '#5e1d36',
     INK,
     2,
   )
-  box(0, 170, W, 102, vertical(170, 270, '#c4633b', '#7d3420', '#421910'))
+  box(0, 154, W, 118, vertical(154, 270, '#c4633b', '#7d3420', '#421910'))
 
-  // Three unharmed bowling pins standing on right!
   const mock = t > 0.56
   for (let i = 0; i < 3; i++) {
     const px = 262 + i * 28
-    const py = 148 + (i === 1 ? 6 : 0)
+    const py = 134 + (i === 1 ? 5 : 0)
     const laugh = mock ? abs(sin(t * 18 + i)) * 5 : 0
     pin(px, py - laugh, 0.88, {
       mood: mock ? 'smug' : t > 0.25 ? 'panic' : 'happy',
@@ -1838,28 +1938,25 @@ function sceneTRexArms(c: CanvasRenderingContext2D, k: Kit, t: number) {
     })
   }
 
-  // Judge "0.0" scorecard held up by laughing pins in Act 3!
   if (mock) {
     const pop = back((t - 0.56) / 0.12)
     c.save()
-    c.translate(290, 82)
+    c.translate(290, 72)
     c.scale(pop, pop)
-    rrect(-28, -20, 56, 36, 5, white, INK, 2.2)
+    rrect(-28, -19, 56, 35, 5, white, INK, 2.2)
     label('0.0', 0, -1, 22, RED, 48)
     c.restore()
   }
 
-  // Massive terrifying T-Rex bowling-ball monster on left!
   const lunge = ramp(t, 0.22, 0.2)
   const faceplant = ramp(t, flop - 0.04, 0.1)
-  const rx = mix(98, 152, lunge)
-  const ry = mix(116, 142, faceplant)
-  const rRot = mix(-0.08, 0.62, faceplant)
+  const rx = mix(98, 150, lunge)
+  const ry = mix(104, 124, faceplant)
+  const rRot = mix(-0.08, 0.58, faceplant)
 
   c.save()
   c.translate(rx, ry)
   c.rotate(rRot)
-  // Giant scaly T-Rex tail & legs
   poly(
     [
       [-34, 10],
@@ -1871,18 +1968,16 @@ function sceneTRexArms(c: CanvasRenderingContext2D, k: Kit, t: number) {
     INK,
     2.4,
   )
-  // Big bowling-ball T-Rex head & body
-  ball(0, 0, 44, {
+  ball(0, 0, 42, {
     colors: ['#ffad66', '#e04224', '#851812', '#2e0608'],
     face: faceplant > 0.5 ? 'shock' : 'reptile',
   })
-  // Huge fanged jaw
   poly(
     [
-      [14, 18],
-      [48, 22],
-      [44, 34],
-      [12, 32],
+      [14, 17],
+      [46, 21],
+      [42, 33],
+      [12, 30],
     ],
     '#8f1c14',
     INK,
@@ -1891,9 +1986,9 @@ function sceneTRexArms(c: CanvasRenderingContext2D, k: Kit, t: number) {
   for (let f = 0; f < 4; f++) {
     poly(
       [
-        [18 + f * 7, 19],
-        [21 + f * 7, 27],
-        [24 + f * 7, 19],
+        [18 + f * 7, 18],
+        [21 + f * 7, 26],
+        [24 + f * 7, 18],
       ],
       white,
       INK,
@@ -1901,25 +1996,28 @@ function sceneTRexArms(c: CanvasRenderingContext2D, k: Kit, t: number) {
     )
   }
 
-  // THE PUNCHLINE: Hilariously microscopic 4-inch stubby T-Rex arms frantically wiggling!
   const wiggle = sin(t * 44) * 5
   for (const dy of [-2, 8]) {
-    line(36, 4 + dy, 48, 2 + dy + wiggle, INK, 5.5)
-    line(36, 4 + dy, 48, 2 + dy + wiggle, '#f06438', 3)
-    // Two microscopic claws
-    line(48, 2 + dy + wiggle, 52, dy + wiggle, INK, 1.8)
-    line(48, 2 + dy + wiggle, 52, 4 + dy + wiggle, INK, 1.8)
+    line(34, 4 + dy, 46, 2 + dy + wiggle, INK, 5.5)
+    line(34, 4 + dy, 46, 2 + dy + wiggle, '#f06438', 3)
+    line(46, 2 + dy + wiggle, 50, dy + wiggle, INK, 1.8)
+    line(46, 2 + dy + wiggle, 50, 4 + dy + wiggle, INK, 1.8)
   }
   c.restore()
 
-  // Dust poof when snout hits dirt at t=0.46!
+  // Embarrassed cartoon sweat drop popping off T-Rex head in Act 3!
+  if (mock) {
+    const sw = (t * 2.5) % 1
+    oval(146 - sw * 14, 82 - sin(sw * PI) * 14, 4, 6, '#9ef6ff', INK, 1.2)
+  }
+
   if (t >= flop && t < flop + 0.24) {
     const u = (t - flop) / 0.24
     for (let i = 0; i < 6; i++) {
       const a = -PI + (i / 5) * PI
-      oval(184 + cos(a) * u * 44, 168 + sin(a) * u * 26, 14 * (1 - u * 0.5), 11 * (1 - u * 0.5), `rgba(245,212,170,${1 - u})`)
+      oval(184 + cos(a) * u * 44, 152 + sin(a) * u * 24, 14 * (1 - u * 0.5), 11 * (1 - u * 0.5), `rgba(245,212,170,${1 - u})`)
     }
-    if (u < 0.5) burst(184, 164, 24 * (1 - u * 2), u * 3, '#ffe066', '#ffffff')
+    if (u < 0.5) burst(184, 148, 24 * (1 - u * 2), u * 3, '#ffe066', '#ffffff')
   }
 
   c.restore()
@@ -1930,35 +2028,32 @@ function sceneTRexArms(c: CanvasRenderingContext2D, k: Kit, t: number) {
 // ============================================================================
 function sceneSpaceTurkey(c: CanvasRenderingContext2D, k: Kit, t: number) {
   const { box, oval, line, poly, rrect, vertical, radial, label, mono, burst, ring, ball, pin, stars } = k
-  const boom = 0.44
+  const boom = 0.42
   const [sx, sy] = shake(t, boom, 0.16, 6)
 
   c.save()
   c.translate(sx, sy)
 
-  // Psychedelic synthwave nebula cosmos
   box(0, 0, W, H, vertical(0, 270, '#090221', '#270a59', '#0e052b'))
   oval(180, 108, 170, 95, radial(180, 108, 170, '#ff2cc444', '#2cf2ff22', '#00000000'))
   stars(121, 58, t, H)
 
   if (t < boom) {
-    // Act 1: Three chrome starfighter balls zooming in V-formation toward 3 alien saucers!
     const u = sat(t / boom)
     for (let i = -1; i <= 1; i++) {
       const sx2 = 180 + i * 74
       const sy2 = 66 + abs(i) * 18 + sin(t * 14 + i) * 3
       oval(sx2, sy2, 28, 9, '#9ab2cf', INK, 1.8)
       oval(sx2, sy2 - 5, 14, 9, '#72ff9f', INK, 1.5)
-      // Chrome balls screaming up from bottom
       const bx = mix(180 + i * 110, sx2, u * u)
       const by = mix(252 + abs(i) * 20, sy2 + 12, u * u)
       line(bx, by, bx, by + 34, '#4cf8ff88', 5)
       ball(bx, by, 14, { colors: ['#ffffff', '#ffe666', '#d46618', '#330c06'], spin: t * 30 })
     }
   } else {
-    // Act 2-3: Colossal Golden Cyborg Space Turkey with holographic rainbow tail & eye-lasers!
-    const dt = sat((t - boom) / 0.56)
-    const pop = back(dt / 0.22)
+    // Turkey erupts right through the t=0.45 flash so t=0.45 is explosive & epic!
+    const dt = sat((t - boom) / 0.58)
+    const pop = max(0.35, back(dt / 0.2))
     const cx = 180
     const cy = 114 + sin(t * 10) * 3
 
@@ -1966,7 +2061,6 @@ function sceneSpaceTurkey(c: CanvasRenderingContext2D, k: Kit, t: number) {
     c.translate(cx, cy)
     c.scale(pop, pop)
 
-    // Holographic neon rainbow tail fan (7 feathers!)
     const fCols = ['#ff365e', '#ff9624', '#ffe83d', '#42f578', '#38e8ff', '#6c6bff', '#ff42e8']
     for (let i = 0; i < 7; i++) {
       const a = -PI * 0.88 + (i / 6) * PI * 0.76
@@ -1977,7 +2071,6 @@ function sceneSpaceTurkey(c: CanvasRenderingContext2D, k: Kit, t: number) {
       c.restore()
     }
 
-    // Jetpack twin flame thrusters
     for (const s of [-1, 1]) {
       rrect(s * 34 - 8, 6, 16, 26, 4, '#6b7d99', INK, 1.8)
       poly(
@@ -1990,14 +2083,11 @@ function sceneSpaceTurkey(c: CanvasRenderingContext2D, k: Kit, t: number) {
       )
     }
 
-    // Chrome-plated turkey torso with "X X X" badge
     oval(0, 12, 34, 28, radial(-10, -4, 42, '#fff9c4', '#ffba30', '#a8510c', '#3d1504'), INK, 2.4)
     rrect(-22, 4, 44, 16, 4, '#141c30', '#4cf8ff', 1.6)
     label('X X X', 0, 13, 12, '#ffe852', 40, mono)
 
-    // Expressive turkey head + cybernetic laser visor + wattle
     oval(0, -24, 19, 17, radial(-5, -28, 22, '#fff8c4', '#f5a824', '#8c400a'), INK, 2.2)
-    // Red wattle & golden beak
     oval(9, -15, 5, 8, RED, INK, 1.4)
     poly(
       [
@@ -2009,11 +2099,9 @@ function sceneSpaceTurkey(c: CanvasRenderingContext2D, k: Kit, t: number) {
       INK,
       1.5,
     )
-    // Glowing cyan Robo-Visor
     rrect(-16, -32, 32, 9, 3, '#4cf8ff', INK, 1.8)
 
-    // Celebratory twin rainbow laser beams pulsing outward from visor!
-    if (dt > 0.16) {
+    if (dt > 0.14) {
       for (const s of [-1, 1]) {
         const ly = -28 + sin(t * 18) * 14
         line(s * 14, -28, s * 175, ly - 24, '#ff48e688', 7)
@@ -2022,13 +2110,12 @@ function sceneSpaceTurkey(c: CanvasRenderingContext2D, k: Kit, t: number) {
     }
     c.restore()
 
-    // Two tiny awestruck alien pins saluting on lower sides
-    pin(52, 144, 0.72, { mood: 'happy', helmet: true, arm: t * 14 })
-    pin(308, 144, 0.72, { mood: 'happy', helmet: true, arm: t * 14 + 2 })
+    pin(52, 144, 0.72, { mood: 'happy', helmet: true, antenna: true, arm: t * 14 })
+    pin(308, 144, 0.72, { mood: 'happy', helmet: true, antenna: true, arm: t * 14 + 2 })
 
     if (dt < 0.2) {
       const f = 1 - dt / 0.2
-      burst(180, 108, 28 + (1 - f) * 120, dt * 4, '#ff42d9', '#fffbe0')
+      burst(180, 108, 30 + (1 - f) * 105, dt * 4, '#ff42d9', '#fffbe0')
       ring(180, 108, (1 - f) * 165, (1 - f) * 115, '#5cf6ff', 5, f)
     }
   }
@@ -2039,50 +2126,43 @@ function sceneSpaceTurkey(c: CanvasRenderingContext2D, k: Kit, t: number) {
 // 13: DOOMSDAY (clear / boom) — Rogue AI ball hits red button & vaporizes Planet Pin
 // ============================================================================
 function sceneDoomsday(c: CanvasRenderingContext2D, k: Kit, t: number) {
-  const { box, oval, line, poly, rrect, vertical, radial, label, mono, burst, ring, ball, pin, stars } = k
-  const press = 0.42
-  const boom = 0.5
+  const { box, oval, line, rrect, vertical, radial, label, mono, burst, ring, ball, pin, stars } = k
+  const press = 0.36
+  const boom = 0.44
 
   if (t < boom) {
-    // Act 1: Cold-war retro sci-fi war room with Doomsday Clock & HAL-10 bowling ball!
     box(0, 0, W, H, vertical(0, 270, '#121824', '#1f2838', '#0c1018'))
 
-    // Giant backlit Doomsday Clock center-top (ticks to 12:00 at t=0.42!)
     oval(180, 68, 42, 42, '#f5f2e4', '#d43542', 4)
     for (let i = 0; i < 12; i++) {
       const a = (i * PI) / 6
       line(180 + cos(a) * 32, 68 + sin(a) * 32, 180 + cos(a) * 38, 68 + sin(a) * 38, INK, 2)
     }
-    // Hour hand at 12, minute hand sweeping from 11:55 -> 12:00
     line(180, 68, 180, 44, INK, 3.5)
     const minAng = mix(-PI * 0.5 - 0.55, -PI * 0.5, ramp(t, 0.0, press))
     line(180, 68, 180 + cos(minAng) * 32, 68 + sin(minAng) * 32, RED, 3)
     oval(180, 68, 4, 4, INK)
 
-    // Sweating pin generals on left & right!
     pin(68, 146, 0.96, { mood: 'panic', arm: t * 24 })
     pin(292, 146, 0.96, { mood: 'panic', arm: t * 24 + 1 })
 
-    // Console & giant shiny red STRIKE button!
     rrect(116, 152, 128, 72, 8, '#364459', INK, 2.4)
     const btnDown = ramp(t, press, 0.04)
     oval(180, 154, 34, 14, '#141a24')
     oval(180, 146 + btnDown * 7, 26, 11, RED, INK, 2)
     label('END', 180, 146 + btnDown * 7, 11, white, 40)
 
-    // Rogue AI bowling ball (HAL-10) hovering down onto the button!
-    const drop = ramp(t, press - 0.14, 0.15)
+    const drop = ramp(t, press - 0.14, 0.14)
     const hy = mix(104, 126 + btnDown * 6, drop * drop)
     ball(180, hy, 25, { colors: ['#90a4ba', '#3b4a5e', '#17202e', '#070b12'], face: 'hal' })
 
-    // Screen flashes blinding red-white as button slams!
     if (t >= press) {
       const f = sat((t - press) / (boom - press))
-      box(0, 0, W, H, `rgba(255,245,210,${f * f})`)
+      box(0, 0, W, H, `rgba(255,240,200,${f * 0.55})`)
     }
   } else {
-    // Act 2-3 (0.50..1.0): Orbital view — Planet Pin shatters into 10 orbiting pins around smug HAL-10!
-    const dt = sat((t - boom) / 0.5)
+    // Big planetary detonation peaks right at t=0.45 and settles cleanly into 10 orbiting pins + smug HAL-10!
+    const dt = sat((t - boom) / 0.56)
     const [sx, sy] = shake(t, boom, 0.16, 8)
     c.save()
     c.translate(sx, sy)
@@ -2093,12 +2173,10 @@ function sceneDoomsday(c: CanvasRenderingContext2D, k: Kit, t: number) {
     const cx = 180
     const cy = 104
 
-    // Expanding glowing planetary shockwave ring
     const shock = ease(dt * 2.2)
-    ring(cx, cy, 24 + shock * 138, 12 + shock * 68, '#ff7d38', 5, 1 - shock * 0.75)
+    ring(cx, cy, 24 + shock * 138, 12 + shock * 68, '#ff7d38', 5, 1 - shock * 0.72)
 
-    // Ten tiny dazed pins orbiting peacefully in a neat ring around HAL-10!
-    const orbitR = mix(12, 92, ease(dt * 2.6))
+    const orbitR = mix(16, 92, ease(dt * 2.4))
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * PI * 2 + dt * 2.4
       const px = cx + cos(a) * orbitR
@@ -2106,18 +2184,25 @@ function sceneDoomsday(c: CanvasRenderingContext2D, k: Kit, t: number) {
       pin(px, py, 0.44, { rot: a + dt * 5, mood: 'dizzy' })
     }
 
-    // Floating cheerful HAL-10 ball right in the center of the planetary debris!
+    // Cracked Planet Pin shell chunks flying outward during explosion!
+    if (dt < 0.35) {
+      const ch = dt / 0.35
+      for (let j = 0; j < 6; j++) {
+        const a = j * 1.05 + 0.3
+        oval(cx + cos(a) * (20 + ch * 115), cy + sin(a) * (14 + ch * 75), 11 * (1 - ch * 0.5), 8 * (1 - ch * 0.5), '#d4c9a8', INK, 1.4)
+      }
+    }
+
     ball(cx, cy, 28, { colors: ['#90a4ba', '#3b4a5e', '#17202e', '#070b12'], face: 'hal' })
-    // Tiny green ":)" status screen floating beside HAL-10
-    if (dt > 0.2) {
-      rrect(cx + 36, cy - 36, 56, 24, 5, '#071c12', '#52ff8a', 1.8)
-      label('10/10 :)', cx + 64, cy - 24, 11, '#7dffaa', 50, mono)
+    if (dt > 0.22) {
+      rrect(cx + 36, cy - 36, 58, 24, 5, '#071c12', '#52ff8a', 1.8)
+      label('10/10 :)', cx + 65, cy - 24, 11, '#7dffaa', 52, mono)
     }
 
     if (dt < 0.22) {
       const f = 1 - dt / 0.22
-      burst(cx, cy, 26 + (1 - f) * 135, dt * 4, '#ff6a1c', '#ffffff')
-      box(0, 0, W, H, `rgba(255,250,225,${f * 0.9})`)
+      burst(cx, cy, 34 + (1 - f) * 118, dt * 4, '#ff6a1c', '#ffffff')
+      box(0, 0, W, H, `rgba(255,245,210,${f * 0.42})`)
     }
     c.restore()
   }
