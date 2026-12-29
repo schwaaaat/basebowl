@@ -10,14 +10,14 @@ export const court=[
   {title:'UMBRELLA POLICY',cue:'out',sound:'crash'},
   {title:'HALF OFF',cue:'out',sound:'saw'},
   {title:'HUNG JURY',cue:'clear',sound:'whoosh'},
-  {title:'CONCRETE ALIBI',cue:'safe',sound:'splash'},
+  {title:'CONCRETE ALIBI',cue:'safe',sound:'bounce'},
   {title:'TIE GAME',cue:'safe',sound:'zap'},
-  {title:'ROOT CAUSE',cue:'death',sound:'crash'},
+  {title:'ROOT CAUSE',cue:'clear',sound:'crash'},
   {title:'DEATH BENEFITS',cue:'death',sound:'ghost'},
   {title:'KICKBACK',cue:'foul',sound:'cash'},
   {title:'SPLIT CUSTODY',cue:'split',sound:'crash'},
   {title:'CONTRACT HIT',cue:'homer',sound:'glass'},
-  {title:'TUNNEL VISION',cue:'dive',sound:'boom'},
+  {title:'TUNNEL VISION',cue:'whiff',sound:'boom'},
   {title:'COLD CASE',cue:'miss',sound:'pop'},
   {title:'FOWL PLAY',cue:'turkey',sound:'bell'},
   {title:'GOLDEN PARACHUTE',cue:'cleanExit',sound:'crash'},
@@ -659,7 +659,7 @@ const tieGame:Scene=(k,t)=>{
       curve(px,184,px+sin(i*4+t*17)*9,180-tall*.6,px+sin(i*7)*13+wig*3,181-tall,['#fff8e2','#242a52','#f2e6c6',red,'#fff8e2'][i%5],4)
     }
     oval(cx+wig*2,155,25*heap,20*heap,'#fff8e2',ink,2.4)
-    at(cx+wig*2,151,1.35*heap,wig*.05,()=>k.face(t>.7&&t<.73?'joy':'flat',.9,-.1))
+    at(cx+wig*2,151,1.35*heap,wig*.05,()=>k.face(t>.66&&t<.77?'joy':'flat',.9,-.1))
     curve(cx+38,163,cx+58,150,cx+57,132+sin(t*34)*4,ink,8); curve(cx+38,163,cx+58,150,cx+57,132+sin(t*34)*4,'#fff8e2',5)
     k.glove(cx+57,130+sin(t*34)*4,7)
   }
@@ -1244,7 +1244,7 @@ const fowl:Scene=(k,t)=>{
   // Curtain between courtesies
   const shut=t<HIT?u(.39,.435):1-u(.45,.5)
   if(shut>0)for(const s of [-1,1])at(180,0,1,0,()=>{
-    for(let i=0;i<6;i++)box(s<0?-180-60+shut*60+(i-1)*shut*36-22:240-shut*60-(i-1)*shut*36-18,-60,42,390,i%2?'#a51f34':'#7c1530')
+    for(let i=0;i<7;i++)box(s<0?-180-60+shut*60+(i-1)*shut*36-22:240-shut*60-(i-1)*shut*36-18,-60,42,390,i%2?'#a51f34':'#7c1530')
   })
 }
 
