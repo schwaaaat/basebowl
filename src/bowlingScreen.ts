@@ -1,0 +1,2075 @@
+export type BowlingClip =
+  | 'clear' // ALL TEN!
+  | 'turkey' // TURKEY!
+  | 'death' // POSTHUMOUS FIRST!
+  | 'foul' // GUTTER BALL!
+  | 'split' // SPLIT!
+  | 'homer' // DIEHARD HOMER!
+  | 'out' // BOWLED OUT!
+  | 'dive' // CLUTCH SAFE!
+
+export type BowlingScreenOpts = {
+  seed?: number
+  headline?: string
+  subtitle?: string
+  count?: number
+}
+
+export type BowlingScreen = {
+  play: (clip: BowlingClip, opts?: BowlingScreenOpts) => void
+  dismiss: () => void
+  isActive: () => boolean
+  dispose: () => void
+}
+
+export const CLIP_DURATION_MS = 2600
+export const BOWLING_CLIPS: readonly BowlingClip[] = [
+  'clear',
+  'turkey',
+  'death',
+  'foul',
+  'split',
+  'homer',
+  'out',
+  'dive',
+] as const
+
+const CANVAS_W = 360
+const CANVAS_H = 270
+const STYLE_ID = 'dbl-bowling-screen-style'
+const REDUCED_HERO_T = 0.72
+
+const CRT_CSS = `
+.dbl-crt{
+  position:absolute;
+  top:94px;
+  right:var(--edge,24px);
+  width:clamp(260px,26vw,370px);
+  z-index:5;
+  pointer-events:none;
+  user-select:none;
+  opacity:0;
+  transform:perspective(740px) rotateY(-6deg) rotateX(2deg) scale(.86) translateY(-10px);
+  transition:opacity 140ms ease-out, transform 180ms cubic-bezier(.18,.89,.32,1.22);
+  will-change:transform,opacity;
+}
+.dbl-crt.on{
+  opacity:1;
+  transform:perspective(740px) rotateY(-6deg) rotateX(2deg) scale(1) translateY(0);
+}
+.dbl-crt-shell{
+  position:relative;
+  background:linear-gradient(160deg,#303642 0%,#1c2028 48%,#11141a 100%);
+  border:2px solid #485060;
+  border-bottom-color:#0b0d12;
+  border-right-color:#0e1118;
+  border-radius:16px 16px 14px 14px;
+  padding:10px 10px 8px;
+  box-shadow:
+    0 14px 32px rgba(0,8,20,.68),
+    0 3px 0 #090b10,
+    inset 0 1px 0 rgba(255,255,255,.18),
+    inset 0 -2px 6px rgba(0,0,0,.6);
+}
+.dbl-crt-tube{
+  position:relative;
+  aspect-ratio:4/3;
+  background:#04060a;
+  border-radius:13px / 10px;
+  overflow:hidden;
+  box-shadow:
+    inset 0 0 0 2px #090b10,
+    inset 0 4px 14px rgba(0,0,0,.92),
+    0 1px 0 rgba(255,255,255,.12);
+}
+.dbl-crt-tube canvas{
+  display:block;
+  width:100%;
+  height:100%;
+  image-rendering:auto;
+}
+.dbl-crt-glass{
+  position:absolute;
+  inset:0;
+  border-radius:inherit;
+  pointer-events:none;
+  background:
+    repeating-linear-gradient(
+      to bottom,
+      rgba(0,0,0,.22) 0px,
+      rgba(0,0,0,.22) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    radial-gradient(ellipse at 28% 18%, rgba(255,255,255,.22) 0%, rgba(255,255,255,.04) 36%, transparent 62%),
+    radial-gradient(ellipse at 50% 50%, transparent 56%, rgba(0,0,0,.44) 100%);
+}
+.dbl-crt-chin{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-top:7px;
+  padding:0 5px;
+  gap:8px;
+}
+.dbl-crt-badge{
+  font:700 9px/1 'Courier New',monospace;
+  letter-spacing:.14em;
+  color:#98a4b8;
+  text-transform:uppercase;
+  text-shadow:0 1px 0 #07090d;
+  white-space:nowrap;
+}
+.dbl-crt-vents{
+  display:flex;
+  gap:3px;
+  align-items:center;
+}
+.dbl-crt-vents i{
+  display:block;
+  width:12px;
+  height:3px;
+  border-radius:2px;
+  background:#0a0d12;
+  box-shadow:0 1px 0 rgba(255,255,255,.12);
+}
+.dbl-crt-led{
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:#36ff7a;
+  box-shadow:0 0 6px #36ff7a, 0 0 12px rgba(54,255,122,.6), inset 0 1px 1px #d9ffe6;
+}
+@media(max-width:850px){
+  .dbl-crt{
+    top:118px;
+    left:50%;
+    right:auto;
+    width:min(260px,72vw);
+    transform:translateX(-50%) scale(.9);
+  }
+  .dbl-crt.on{
+    transform:translateX(-50%) scale(1);
+  }
+  .dbl-crt-shell{
+    padding:7px 7px 6px;
+    border-radius:13px;
+  }
+}
+@media(max-height:550px){
+  .dbl-crt{
+    top:58px;
+    right:10px;
+    left:auto;
+    width:min(220px,34vw);
+    transform:scale(.92);
+  }
+  .dbl-crt.on{
+    transform:scale(1);
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  .dbl-crt,.dbl-crt.on{
+    transition:none;
+    transform:none;
+  }
+  @media(max-width:850px){
+    .dbl-crt,.dbl-crt.on{transform:translateX(-50%);}
+  }
+}
+`
+
+function clamp(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t
+}
+
+function easeOutCubic(t: number): number {
+  const c = clamp(t, 0, 1)
+  return 1 - Math.pow(1 - c, 3)
+}
+
+function easeOutBack(t: number): number {
+  const c = clamp(t, 0, 1)
+  const s = 1.70158
+  return 1 + (s + 1) * Math.pow(c - 1, 3) + s * Math.pow(c - 1, 2)
+}
+
+function hash01(n: number): number {
+  const x = Math.imul(n ^ 0x9e3779b1, 0x85ebca6b) >>> 0
+  return ((x ^ (x >>> 13)) >>> 0) / 4294967296
+}
+
+function drawRoundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+): void {
+  const cr = Math.min(r, w * 0.5, h * 0.5)
+  ctx.beginPath()
+  ctx.moveTo(x + cr, y)
+  ctx.lineTo(x + w - cr, y)
+  ctx.quadraticCurveTo(x + w, y, x + w, y + cr)
+  ctx.lineTo(x + w, y + h - cr)
+  ctx.quadraticCurveTo(x + w, y + h, x + w - cr, y + h)
+  ctx.lineTo(x + cr, y + h)
+  ctx.quadraticCurveTo(x, y + h, x, y + h - cr)
+  ctx.lineTo(x, y + cr)
+  ctx.quadraticCurveTo(x, y, x + cr, y)
+  ctx.closePath()
+}
+
+// ============================================================================
+// 1998 Glossy Low-Poly CGI Canvas2D Primitive Shaders
+// ============================================================================
+
+function drawSkyGradient(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  hy: number,
+  stops: readonly [number, string][],
+): void {
+  const g = ctx.createLinearGradient(0, 0, 0, hy)
+  for (const [pos, col] of stops) g.addColorStop(pos, col)
+  ctx.fillStyle = g
+  ctx.fillRect(0, 0, w, hy + 1)
+}
+
+function drawPerspectiveChecker(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  hy: number,
+  scroll: number,
+  colA: string,
+  colB: string,
+  fogCol: string,
+  cols = 12,
+  rows = 11,
+  gapCenter = 0,
+): void {
+  const floorH = h - hy
+  const cx = w * 0.5
+  const sOff = ((scroll % 1) + 1) % 1
+
+  for (let r = 0; r < rows; r++) {
+    const z0 = (r + sOff) / rows
+    const z1 = (r + 1 + sOff) / rows
+    const y0 = hy + Math.pow(z0, 1.85) * floorH
+    const y1 = hy + Math.pow(clamp(z1, 0, 1.15), 1.85) * floorH
+    if (y0 >= h) continue
+
+    const halfW0 = w * (0.14 + Math.pow(z0, 1.45) * 1.15)
+    const halfW1 = w * (0.14 + Math.pow(clamp(z1, 0, 1.15), 1.45) * 1.15)
+    const rowIdx = Math.floor(r - Math.floor(scroll))
+
+    for (let c = 0; c < cols; c++) {
+      const u0 = c / cols - 0.5
+      const u1 = (c + 1) / cols - 0.5
+      const sideShift0 = gapCenter > 0 ? (u0 + u1 < 0 ? -gapCenter * (0.25 + z0) : gapCenter * (0.25 + z0)) : 0
+      const sideShift1 = gapCenter > 0 ? (u0 + u1 < 0 ? -gapCenter * (0.25 + z1) : gapCenter * (0.25 + z1)) : 0
+
+      ctx.fillStyle = (rowIdx + c) % 2 === 0 ? colA : colB
+      ctx.beginPath()
+      ctx.moveTo(cx + u0 * 2 * halfW0 + sideShift0, y0)
+      ctx.lineTo(cx + u1 * 2 * halfW0 + sideShift0, y0)
+      ctx.lineTo(cx + u1 * 2 * halfW1 + sideShift1, y1)
+      ctx.lineTo(cx + u0 * 2 * halfW1 + sideShift1, y1)
+      ctx.closePath()
+      ctx.fill()
+    }
+  }
+
+  // Horizon atmospheric glow band
+  const fog = ctx.createLinearGradient(0, hy, 0, hy + floorH * 0.34)
+  fog.addColorStop(0, fogCol)
+  fog.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = fog
+  ctx.fillRect(0, hy, w, floorH * 0.34)
+}
+
+function drawVaporLaserGrid(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  hy: number,
+  scroll: number,
+  lineCol = '#ff3df0',
+  subCol = '#24f3ff',
+): void {
+  const floorH = h - hy
+  const bg = ctx.createLinearGradient(0, hy, 0, h)
+  bg.addColorStop(0, '#190633')
+  bg.addColorStop(1, '#080115')
+  ctx.fillStyle = bg
+  ctx.fillRect(0, hy, w, floorH)
+
+  ctx.save()
+  ctx.lineWidth = 1.4
+  const cx = w * 0.5
+  for (let i = -8; i <= 8; i++) {
+    ctx.strokeStyle = i % 2 === 0 ? lineCol : subCol
+    ctx.globalAlpha = 0.72
+    ctx.beginPath()
+    ctx.moveTo(cx + i * 10, hy)
+    ctx.lineTo(cx + i * 44, h)
+    ctx.stroke()
+  }
+  const sOff = ((scroll % 1) + 1) % 1
+  for (let r = 0; r < 11; r++) {
+    const z = (r + sOff) / 11
+    const y = hy + Math.pow(z, 2.0) * floorH
+    ctx.strokeStyle = r % 2 === 0 ? subCol : lineCol
+    ctx.globalAlpha = 0.25 + z * 0.7
+    ctx.beginPath()
+    ctx.moveTo(0, y)
+    ctx.lineTo(w, y)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function drawLensFlare(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  color = '#ffffff',
+  alpha = 0.9,
+): void {
+  ctx.save()
+  ctx.globalAlpha = clamp(alpha, 0, 1)
+  ctx.translate(x, y)
+
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, r)
+  glow.addColorStop(0, '#ffffff')
+  glow.addColorStop(0.25, color)
+  glow.addColorStop(1, 'rgba(255,255,255,0)')
+  ctx.fillStyle = glow
+  ctx.beginPath()
+  ctx.arc(0, 0, r, 0, Math.PI * 2)
+  ctx.fill()
+
+  ctx.strokeStyle = '#ffffff'
+  for (let i = 0; i < 4; i++) {
+    const ang = (i * Math.PI) / 4
+    const len = i % 2 === 0 ? r * 1.45 : r * 0.95
+    ctx.lineWidth = i % 2 === 0 ? 2 : 1.1
+    ctx.beginPath()
+    ctx.moveTo(-Math.cos(ang) * len, -Math.sin(ang) * len)
+    ctx.lineTo(Math.cos(ang) * len, Math.sin(ang) * len)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function drawStarburst(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  rOuter: number,
+  rInner: number,
+  spikes: number,
+  fill: string,
+  stroke = '#140c1c',
+): void {
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.beginPath()
+  for (let i = 0; i < spikes * 2; i++) {
+    const r = i % 2 === 0 ? rOuter : rInner
+    const a = (i * Math.PI) / spikes - Math.PI / 2
+    if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r)
+    else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r)
+  }
+  ctx.closePath()
+  ctx.fillStyle = fill
+  ctx.fill()
+  ctx.lineWidth = 2
+  ctx.strokeStyle = stroke
+  ctx.stroke()
+  ctx.restore()
+}
+
+type BallDecor = 'none' | 'aviators' | 'wig' | 'laughing' | 'flaming'
+
+function drawChromeBall(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  opts?: {
+    tint?: string
+    midTint?: string
+    darkTint?: string
+    spin?: number
+    decor?: BallDecor
+  },
+): void {
+  const tint = opts?.tint ?? '#d8ecff'
+  const mid = opts?.midTint ?? '#3b5882'
+  const dark = opts?.darkTint ?? '#090e1c'
+  const spin = opts?.spin ?? 0
+  const decor = opts?.decor ?? 'none'
+
+  ctx.save()
+  ctx.translate(x, y)
+
+  // Fiery reentry / comet corona behind flaming ball
+  if (decor === 'flaming') {
+    for (let i = 0; i < 3; i++) {
+      const fr = r * (1.55 - i * 0.22)
+      const fg = ctx.createRadialGradient(-r * 0.25, 0, r * 0.2, -r * 0.35, 0, fr)
+      fg.addColorStop(0, i === 0 ? 'rgba(255,250,150,.9)' : 'rgba(255,145,25,.75)')
+      fg.addColorStop(0.6, 'rgba(255,55,20,.45)')
+      fg.addColorStop(1, 'rgba(255,20,0,0)')
+      ctx.fillStyle = fg
+      ctx.beginPath()
+      ctx.ellipse(-r * 0.35, 0, fr * 1.25, fr * 0.85, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+
+  // Glossy 1998 Phong / chrome environment sphere
+  const sphere = ctx.createRadialGradient(-r * 0.34, -r * 0.36, r * 0.08, 0, 0, r)
+  sphere.addColorStop(0, '#ffffff')
+  sphere.addColorStop(0.22, tint)
+  sphere.addColorStop(0.56, mid)
+  sphere.addColorStop(0.86, dark)
+  sphere.addColorStop(1, '#263858')
+  ctx.fillStyle = sphere
+  ctx.beginPath()
+  ctx.arc(0, 0, r, 0, Math.PI * 2)
+  ctx.fill()
+
+  // Metallic horizon reflection band (signature Bryce-3D chrome look)
+  ctx.save()
+  ctx.beginPath()
+  ctx.arc(0, 0, r * 0.96, 0, Math.PI * 2)
+  ctx.clip()
+  const band = ctx.createLinearGradient(0, -r * 0.22, 0, r * 0.38)
+  band.addColorStop(0, 'rgba(255,255,255,.45)')
+  band.addColorStop(0.42, 'rgba(130,220,255,.12)')
+  band.addColorStop(0.5, 'rgba(15,10,35,.48)')
+  band.addColorStop(0.7, 'rgba(255,210,110,.32)')
+  band.addColorStop(1, 'rgba(0,0,0,0)')
+  ctx.fillStyle = band
+  ctx.fillRect(-r, -r * 0.24, r * 2, r * 0.65)
+
+  // Three beveled bowling finger holes
+  if (decor !== 'laughing') {
+    const hx = Math.sin(spin) * r * 0.35
+    const hy = -r * 0.12 + Math.cos(spin) * r * 0.12
+    ctx.fillStyle = '#05070e'
+    for (const [ox, oy, hr] of [
+      [-r * 0.16, -r * 0.12, r * 0.11],
+      [r * 0.14, -r * 0.14, r * 0.11],
+      [0, r * 0.13, r * 0.13],
+    ]) {
+      ctx.beginPath()
+      ctx.arc(hx + ox, hy + oy, hr, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.strokeStyle = 'rgba(255,255,255,.38)'
+      ctx.lineWidth = 1
+      ctx.stroke()
+    }
+  }
+
+  // Hot upper-left specular oval
+  ctx.fillStyle = 'rgba(255,255,255,.82)'
+  ctx.beginPath()
+  ctx.ellipse(-r * 0.36, -r * 0.38, r * 0.24, r * 0.13, -0.65, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+
+  // Crisp metallic rim
+  ctx.strokeStyle = 'rgba(255,255,255,.35)'
+  ctx.lineWidth = 1.2
+  ctx.beginPath()
+  ctx.arc(0, 0, r, 0, Math.PI * 2)
+  ctx.stroke()
+
+  // Optional surreal accessories
+  if (decor === 'aviators') {
+    // Reflective gold-rimmed aviator sunglasses
+    ctx.strokeStyle = '#ffd65c'
+    ctx.lineWidth = Math.max(1.5, r * 0.08)
+    for (const sx of [-1, 1]) {
+      const lx = sx * r * 0.34
+      const lg = ctx.createLinearGradient(lx, -r * 0.2, lx, r * 0.26)
+      lg.addColorStop(0, '#ff8822')
+      lg.addColorStop(0.45, '#190b2e')
+      lg.addColorStop(0.55, '#4ff5ff')
+      lg.addColorStop(1, '#122245')
+      ctx.fillStyle = lg
+      ctx.beginPath()
+      ctx.ellipse(lx, -r * 0.02, r * 0.3, r * 0.22, sx * 0.14, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+    }
+    ctx.beginPath()
+    ctx.moveTo(-r * 0.1, -r * 0.1)
+    ctx.lineTo(r * 0.1, -r * 0.1)
+    ctx.stroke()
+  } else if (decor === 'wig') {
+    // Fluffy 18th-century powdered judge's wig!
+    ctx.fillStyle = '#f2f0e6'
+    ctx.strokeStyle = '#a4a6b5'
+    ctx.lineWidth = 1.2
+    const curls: [number, number, number][] = [
+      [-r * 0.72, -r * 0.45, r * 0.32],
+      [-r * 0.84, -r * 0.12, r * 0.3],
+      [-r * 0.82, r * 0.22, r * 0.28],
+      [-r * 0.42, -r * 0.76, r * 0.34],
+      [0, -r * 0.85, r * 0.36],
+      [r * 0.42, -r * 0.76, r * 0.34],
+      [r * 0.72, -r * 0.45, r * 0.32],
+      [r * 0.84, -r * 0.12, r * 0.3],
+      [r * 0.82, r * 0.22, r * 0.28],
+    ]
+    for (const [cx, cy, cr] of curls) {
+      ctx.beginPath()
+      ctx.arc(cx, cy, cr, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+    }
+    // Stern judge brows
+    ctx.strokeStyle = '#ffffff'
+    ctx.lineWidth = Math.max(2, r * 0.1)
+    ctx.beginPath()
+    ctx.moveTo(-r * 0.45, -r * 0.18)
+    ctx.lineTo(-r * 0.1, -r * 0.04)
+    ctx.moveTo(r * 0.45, -r * 0.18)
+    ctx.lineTo(r * 0.1, -r * 0.04)
+    ctx.stroke()
+  } else if (decor === 'laughing') {
+    // Expressive raised eyebrows + hysterical laughing mouth + pointing glove!
+    for (const sx of [-1, 1]) {
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.ellipse(sx * r * 0.28, -r * 0.2, r * 0.16, r * 0.2, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = '#090b12'
+      ctx.beginPath()
+      ctx.arc(sx * r * 0.24 - r * 0.04, -r * 0.18, r * 0.075, 0, Math.PI * 2)
+      ctx.fill()
+      // Raised smug brow
+      ctx.strokeStyle = '#121726'
+      ctx.lineWidth = Math.max(2.2, r * 0.09)
+      ctx.beginPath()
+      ctx.arc(sx * r * 0.28, -r * 0.38, r * 0.18, Math.PI * 1.15, Math.PI * 1.85)
+      ctx.stroke()
+    }
+    // Huge laughing mouth
+    ctx.fillStyle = '#400611'
+    ctx.beginPath()
+    ctx.arc(0, r * 0.12, r * 0.36, 0, Math.PI)
+    ctx.closePath()
+    ctx.fill()
+    ctx.fillStyle = '#ff6b81'
+    ctx.beginPath()
+    ctx.ellipse(0, r * 0.34, r * 0.2, r * 0.11, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(-r * 0.28, r * 0.12, r * 0.56, r * 0.09)
+  }
+
+  ctx.restore()
+}
+
+type PinMood = 'happy' | 'panic' | 'angry' | 'cool' | 'deadpan' | 'angel' | 'cry' | 'ko'
+type PinHat = 'none' | 'pilgrim' | 'dunce' | 'shades' | 'tux' | 'halo' | 'foam'
+
+function drawGlossyPin(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale: number,
+  opts?: {
+    rot?: number
+    mood?: PinMood
+    hat?: PinHat
+    armWave?: number
+    legRun?: number
+    alpha?: number
+    goldGhost?: boolean
+  },
+): void {
+  const rot = opts?.rot ?? 0
+  const mood = opts?.mood ?? 'happy'
+  const hat = opts?.hat ?? 'none'
+  const armWave = opts?.armWave ?? 0
+  const legRun = opts?.legRun ?? 0
+  const alpha = opts?.alpha ?? 1
+  const goldGhost = opts?.goldGhost ?? false
+
+  ctx.save()
+  ctx.globalAlpha = alpha
+  ctx.translate(x, y)
+  ctx.rotate(rot)
+  ctx.scale(scale, scale)
+
+  // Cartoon running legs + cleats
+  if (legRun !== 0) {
+    ctx.strokeStyle = '#181c28'
+    ctx.lineWidth = 3.2
+    ctx.lineCap = 'round'
+    for (const side of [-1, 1]) {
+      const swing = Math.sin(legRun + (side > 0 ? Math.PI : 0)) * 10
+      ctx.beginPath()
+      ctx.moveTo(side * 6, 22)
+      ctx.lineTo(side * 8 + swing, 34)
+      ctx.stroke()
+      ctx.fillStyle = '#1d4e89'
+      ctx.beginPath()
+      ctx.ellipse(side * 8 + swing + 3, 35, 6, 3.2, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+
+  // Wiggly arms
+  if (armWave !== 0 || hat === 'foam' || mood === 'angry' || mood === 'panic' || mood === 'cool') {
+    ctx.strokeStyle = goldGhost ? '#ffe98a' : '#1b2030'
+    ctx.lineWidth = 2.8
+    ctx.lineCap = 'round'
+    const la = Math.sin(armWave) * 14
+    const ra = Math.cos(armWave) * 14
+    // Left arm
+    ctx.beginPath()
+    ctx.moveTo(-11, 2)
+    ctx.lineTo(-22, mood === 'panic' ? -14 + la * 0.4 : -2 + la * 0.5)
+    ctx.stroke()
+    // Right arm
+    ctx.beginPath()
+    ctx.moveTo(11, 2)
+    ctx.lineTo(22, hat === 'foam' ? -18 + ra * 0.3 : mood === 'panic' ? -14 - la * 0.4 : -2 + ra * 0.5)
+    ctx.stroke()
+
+    if (hat === 'foam') {
+      // Giant #1 Foam Finger!
+      ctx.fillStyle = '#ff3b52'
+      ctx.strokeStyle = '#ffffff'
+      ctx.lineWidth = 1.2
+      drawRoundRect(ctx, 17, -36 + ra * 0.3, 10, 20, 4)
+      ctx.fill()
+      ctx.stroke()
+      ctx.fillStyle = '#fff5c4'
+      ctx.font = 'bold 8px sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText('#1', 22, -23 + ra * 0.3)
+    }
+  }
+
+  // Angel wings behind body
+  if (hat === 'halo' || mood === 'angel') {
+    ctx.fillStyle = 'rgba(255,250,210,.82)'
+    for (const sx of [-1, 1]) {
+      ctx.beginPath()
+      ctx.ellipse(sx * 19, -4, 12, 6, sx * -0.45, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.beginPath()
+      ctx.ellipse(sx * 16, 2, 9, 4.5, sx * -0.25, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+
+  // Pin body path (centered roughly at y = 0, top = -30, bottom = +26)
+  const pinPath = () => {
+    ctx.beginPath()
+    ctx.moveTo(0, -30)
+    ctx.bezierCurveTo(9, -30, 10, -21, 7, -15)
+    ctx.bezierCurveTo(6, -12, 6, -8, 10, -3)
+    ctx.bezierCurveTo(16, 4, 16, 17, 10, 25)
+    ctx.lineTo(-10, 25)
+    ctx.bezierCurveTo(-16, 17, -16, 4, -10, -3)
+    ctx.bezierCurveTo(-6, -8, -6, -12, -7, -15)
+    ctx.bezierCurveTo(-10, -21, -9, -30, 0, -30)
+    ctx.closePath()
+  }
+
+  // Glossy cylindrical 1998 CGI shading
+  const bodyGrad = ctx.createLinearGradient(-15, 0, 15, 0)
+  if (goldGhost) {
+    bodyGrad.addColorStop(0, '#fff7be')
+    bodyGrad.addColorStop(0.32, '#ffffff')
+    bodyGrad.addColorStop(0.68, '#ffda59')
+    bodyGrad.addColorStop(1, '#c9931a')
+  } else {
+    bodyGrad.addColorStop(0, '#c8cde0')
+    bodyGrad.addColorStop(0.28, '#ffffff')
+    bodyGrad.addColorStop(0.62, '#f5f0e2')
+    bodyGrad.addColorStop(1, '#8c93ab')
+  }
+  pinPath()
+  ctx.fillStyle = bodyGrad
+  ctx.fill()
+
+  // Twin glossy crimson neck bands (clipped to pin)
+  ctx.save()
+  pinPath()
+  ctx.clip()
+  const stripeGrad = ctx.createLinearGradient(-10, 0, 10, 0)
+  stripeGrad.addColorStop(0, '#850b18')
+  stripeGrad.addColorStop(0.35, '#ff3044')
+  stripeGrad.addColorStop(1, '#780915')
+  ctx.fillStyle = goldGhost ? '#ffbe30' : stripeGrad
+  ctx.fillRect(-14, -13.5, 28, 3.2)
+  ctx.fillRect(-14, -8.5, 28, 3.2)
+
+  // Tuxedo suit if solemn pallbearer
+  if (hat === 'tux') {
+    ctx.fillStyle = '#141923'
+    ctx.fillRect(-16, -2, 32, 28)
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.moveTo(-4, -2)
+    ctx.lineTo(4, -2)
+    ctx.lineTo(0, 12)
+    ctx.closePath()
+    ctx.fill()
+    ctx.fillStyle = '#d92638'
+    ctx.fillRect(-3.5, -2.5, 7, 3)
+  }
+
+  // Vertical glossy specular highlight strip
+  ctx.fillStyle = 'rgba(255,255,255,.55)'
+  ctx.beginPath()
+  ctx.ellipse(-4.5, 3, 2.4, 21, 0.04, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+
+  pinPath()
+  ctx.strokeStyle = goldGhost ? 'rgba(255,236,140,.85)' : 'rgba(25,30,48,.65)'
+  ctx.lineWidth = 1.2
+  ctx.stroke()
+
+  // Expressive 90s CGI face on the head (y ~ -22)
+  if (mood === 'ko') {
+    // X-eyes dizzy cartoon knock-out
+    ctx.strokeStyle = '#121520'
+    ctx.lineWidth = 1.8
+    for (const sx of [-3.5, 3.5]) {
+      ctx.beginPath()
+      ctx.moveTo(sx - 2, -23)
+      ctx.lineTo(sx + 2, -19)
+      ctx.moveTo(sx + 2, -23)
+      ctx.lineTo(sx - 2, -19)
+      ctx.stroke()
+    }
+    ctx.beginPath()
+    ctx.arc(0, -15.5, 2.4, 0, Math.PI * 2)
+    ctx.stroke()
+  } else if (hat === 'shades' || mood === 'cool') {
+    // Reflective cool shades
+    ctx.fillStyle = '#0c1224'
+    ctx.fillRect(-7.5, -24.5, 6.5, 4.4)
+    ctx.fillRect(1, -24.5, 6.5, 4.4)
+    ctx.fillStyle = '#48f5ff'
+    ctx.fillRect(-6.5, -23.8, 2.2, 1.5)
+    ctx.fillRect(2, -23.8, 2.2, 1.5)
+    ctx.strokeStyle = '#ffd54a'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(-1, -22.5)
+    ctx.lineTo(1, -22.5)
+    ctx.stroke()
+    // Confident smirk
+    ctx.strokeStyle = '#121520'
+    ctx.lineWidth = 1.4
+    ctx.beginPath()
+    ctx.arc(1, -17.5, 3.2, 0.15, Math.PI * 0.78)
+    ctx.stroke()
+  } else {
+    // Big glossy googly CGI eyes
+    for (const sx of [-3.4, 3.4]) {
+      ctx.fillStyle = '#ffffff'
+      ctx.beginPath()
+      ctx.ellipse(sx, -22, 2.8, mood === 'panic' ? 3.8 : 3.0, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.strokeStyle = '#151926'
+      ctx.lineWidth = 0.8
+      ctx.stroke()
+      ctx.fillStyle = '#0b0d14'
+      ctx.beginPath()
+      ctx.arc(sx + (mood === 'angry' ? -sx * 0.12 : 0), -22, mood === 'panic' ? 1.1 : 1.5, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    if (mood === 'angry') {
+      ctx.strokeStyle = '#141722'
+      ctx.lineWidth = 1.8
+      ctx.beginPath()
+      ctx.moveTo(-6.5, -26.5)
+      ctx.lineTo(-1, -24)
+      ctx.moveTo(6.5, -26.5)
+      ctx.lineTo(1, -24)
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(0, -14.5, 3.2, Math.PI * 1.15, Math.PI * 1.85)
+      ctx.stroke()
+    } else if (mood === 'panic' || mood === 'cry') {
+      ctx.fillStyle = '#2d0610'
+      ctx.beginPath()
+      ctx.ellipse(0, -16, 3.2, 4.1, 0, 0, Math.PI * 2)
+      ctx.fill()
+      if (mood === 'cry') {
+        ctx.fillStyle = '#4ef2ff'
+        ctx.beginPath()
+        ctx.ellipse(-8.5, -19, 3.4, 1.4, -0.35, 0, Math.PI * 2)
+        ctx.ellipse(8.5, -19, 3.4, 1.4, 0.35, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    } else if (mood === 'deadpan') {
+      ctx.strokeStyle = '#151926'
+      ctx.lineWidth = 1.4
+      ctx.beginPath()
+      ctx.moveTo(-3, -16.5)
+      ctx.lineTo(3, -16.5)
+      ctx.stroke()
+    } else {
+      ctx.strokeStyle = '#151926'
+      ctx.lineWidth = 1.4
+      ctx.beginPath()
+      ctx.arc(0, -18, 3.4, 0.15, Math.PI - 0.15)
+      ctx.stroke()
+    }
+  }
+
+  // Optional hats
+  if (hat === 'pilgrim') {
+    ctx.fillStyle = '#171a24'
+    ctx.fillRect(-10, -31, 20, 3.5)
+    ctx.fillRect(-6.5, -42, 13, 11)
+    ctx.fillStyle = '#ffd54a'
+    ctx.fillRect(-2.5, -34.5, 5, 3.5)
+  } else if (hat === 'dunce') {
+    ctx.fillStyle = '#fff5d6'
+    ctx.beginPath()
+    ctx.moveTo(0, -49)
+    ctx.lineTo(8, -29)
+    ctx.lineTo(-8, -29)
+    ctx.closePath()
+    ctx.fill()
+    ctx.strokeStyle = '#ff3870'
+    ctx.lineWidth = 1.3
+    ctx.stroke()
+    ctx.fillStyle = '#ff3870'
+    ctx.font = 'bold 8px sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText('D', 0, -33)
+  } else if (hat === 'halo' || mood === 'angel') {
+    ctx.strokeStyle = '#ffe96b'
+    ctx.lineWidth = 2.4
+    ctx.beginPath()
+    ctx.ellipse(0, -35, 8.5, 2.8, 0, 0, Math.PI * 2)
+    ctx.stroke()
+    // Tiny golden harp in hand
+    ctx.strokeStyle = '#ffd242'
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    ctx.moveTo(13, -10)
+    ctx.lineTo(13, 4)
+    ctx.lineTo(22, 0)
+    ctx.quadraticCurveTo(21, -11, 13, -10)
+    ctx.stroke()
+  }
+
+  ctx.restore()
+}
+
+function drawChromeWordArt(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  tIn: number,
+  opts?: {
+    size?: number
+    hueTop?: string
+    hueMid?: string
+    hueBot?: string
+    extrudeCol?: string
+    subtitle?: string
+    tilt?: number
+    splitGap?: number
+  },
+): void {
+  const prog = clamp(tIn, 0, 1)
+  if (prog <= 0.001) return
+
+  const scale = easeOutBack(prog)
+  const size = opts?.size ?? 44
+  const hueTop = opts?.hueTop ?? '#ffffff'
+  const hueMid = opts?.hueMid ?? '#38d8ff'
+  const hueBot = opts?.hueBot ?? '#ffdd55'
+  const extrudeCol = opts?.extrudeCol ?? '#161038'
+  const tilt = (opts?.tilt ?? -0.05) + (1 - easeOutCubic(prog)) * 0.45
+  const splitGap = opts?.splitGap ?? 0
+
+  const renderLabel = (label: string, ox: number, oy: number, rotDelta: number) => {
+    ctx.save()
+    ctx.translate(x + ox, y + oy)
+    ctx.rotate(tilt + rotDelta)
+    ctx.scale(scale, scale)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = `italic 900 ${size}px Impact, "Arial Black", sans-serif`
+
+    // 9-layer 3D metallic extrusion stack
+    const depth = 9
+    for (let d = depth; d >= 1; d--) {
+      ctx.fillStyle = d === depth ? '#060312' : extrudeCol
+      ctx.fillText(label, d * 0.9, d * 1.15)
+    }
+
+    // Classic 1998 chrome horizon reflection face gradient
+    const face = ctx.createLinearGradient(0, -size * 0.52, 0, size * 0.52)
+    face.addColorStop(0, hueTop)
+    face.addColorStop(0.36, hueMid)
+    face.addColorStop(0.5, '#191438')
+    face.addColorStop(0.62, hueBot)
+    face.addColorStop(1, '#ffffff')
+    ctx.fillStyle = face
+    ctx.fillText(label, 0, 0)
+
+    // Gleaming bevel outline
+    ctx.lineWidth = 2.2
+    ctx.strokeStyle = '#ffffff'
+    ctx.strokeText(label, 0, 0)
+    ctx.lineWidth = 1
+    ctx.strokeStyle = '#09071a'
+    ctx.strokeText(label, 0, 0)
+    ctx.restore()
+  }
+
+  if (splitGap > 0.5) {
+    const mid = Math.floor(text.length / 2)
+    const leftText = text.slice(0, mid)
+    const rightText = text.slice(mid)
+    const spread = splitGap + size * 0.56
+    renderLabel(leftText, -spread, 0, -0.1)
+    renderLabel(rightText, spread, 0, 0.1)
+  } else {
+    renderLabel(text, 0, 0, 0)
+  }
+
+  // Optional 90s broadcast chrome pill subtitle
+  if (opts?.subtitle && prog > 0.35) {
+    ctx.save()
+    ctx.globalAlpha = clamp((prog - 0.35) / 0.35, 0, 1)
+    ctx.font = 'bold 13px "Courier New", monospace'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    const sub = opts.subtitle.toUpperCase()
+    const tw = Math.min(320, Math.max(110, sub.length * 8.6 + 22))
+    ctx.fillStyle = 'rgba(8,12,26,.86)'
+    ctx.strokeStyle = hueBot
+    ctx.lineWidth = 1.6
+    drawRoundRect(ctx, x - tw * 0.5, y + size * 0.64, tw, 21, 5)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = '#fff9df'
+    ctx.fillText(sub, x, y + size * 0.64 + 11, tw - 14)
+    ctx.restore()
+  }
+
+  // Animated 8-point lens flare glinting off the WordArt
+  if (prog > 0.45) {
+    const glintX = x + lerp(-size * 1.4, size * 1.4, (prog - 0.45) / 0.55)
+    drawLensFlare(ctx, glintX, y - size * 0.25, 22, hueBot, 0.92)
+  }
+}
+
+// ============================================================================
+// The 8 Unhinged Surreal 90s Bowling-Alley Mini-Movies
+// ============================================================================
+
+function renderClear(ctx: CanvasRenderingContext2D, t: number, w: number, h: number, opts?: BowlingScreenOpts): number {
+  const hy = h * 0.44
+  drawSkyGradient(ctx, w, hy, [
+    [0, '#1e0b54'],
+    [0.52, '#a3269c'],
+    [1, '#ffb35c'],
+  ])
+  drawPerspectiveChecker(ctx, w, h, hy, t * 0.6, '#23c464', '#168f48', 'rgba(255,195,120,.45)', 12, 10)
+
+  const cx = w * 0.5
+  const impactT = 0.52
+  const boom = clamp((t - impactT) / 0.42, 0, 1)
+
+  // Red-and-white checkered picnic blanket
+  if (boom < 0.25) {
+    ctx.save()
+    ctx.translate(cx, h * 0.72)
+    ctx.scale(1 + boom * 1.5, 0.46 + boom * 0.4)
+    ctx.rotate(boom * 0.8)
+    for (let r = -2; r < 2; r++) {
+      for (let c = -3; c < 3; c++) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#ff3344' : '#ffffff'
+        ctx.fillRect(c * 14, r * 14, 14, 14)
+      }
+    }
+    ctx.restore()
+  }
+
+  // Ominous swelling orbital shadow before impact
+  if (t > 0.2 && t < impactT + 0.08) {
+    const sh = clamp((t - 0.2) / (impactT - 0.2), 0, 1)
+    ctx.fillStyle = `rgba(6,4,18,${0.2 + sh * 0.62})`
+    ctx.beginPath()
+    ctx.ellipse(cx, h * 0.73, 18 + sh * 86, 7 + sh * 32, 0, 0, Math.PI * 2)
+    ctx.fill()
+  }
+
+  // Ten picnicking pins -> radial shrapnel fireworks explosion!
+  for (let i = 0; i < 10; i++) {
+    const row = i < 1 ? 0 : i < 3 ? 1 : i < 6 ? 2 : 3
+    const col = i - (row * (row + 1)) / 2
+    const baseX = cx + (col - row * 0.5) * 28
+    const baseY = h * 0.62 + row * 12
+    const ang = ((i / 10) * Math.PI * 2 - Math.PI * 0.85) + 0.15
+    const px = boom > 0 ? baseX + Math.cos(ang) * boom * 195 : baseX
+    const py = boom > 0 ? baseY + Math.sin(ang) * boom * 145 - Math.sin(boom * Math.PI) * 58 : baseY
+    const rot = boom > 0 ? boom * (i % 2 === 0 ? 11 : -11) : Math.sin(t * 14 + i) * 0.12
+    const mood: PinMood = boom > 0 ? 'ko' : t > 0.3 ? 'panic' : 'happy'
+    drawGlossyPin(ctx, px, py, 0.56 + row * 0.06, {
+      rot,
+      mood,
+      armWave: t * 18 + i,
+    })
+  }
+
+  // Gigantic chrome 16-lb aviator bowling ball plummeting from orbit!
+  if (t > 0.38) {
+    const fall = clamp((t - 0.38) / (impactT - 0.38), 0, 1)
+    const by = fall < 1 ? lerp(-70, h * 0.69, fall * fall) : h * 0.69 - Math.sin(clamp((t - impactT) * 9, 0, Math.PI)) * 14
+    const br = lerp(26, 52, easeOutCubic(fall))
+    if (fall < 1) {
+      // Orbital reentry fire cone
+      const cone = ctx.createLinearGradient(cx, by - 95, cx, by)
+      cone.addColorStop(0, 'rgba(255,90,0,0)')
+      cone.addColorStop(1, 'rgba(255,220,90,.82)')
+      ctx.fillStyle = cone
+      ctx.beginPath()
+      ctx.moveTo(cx - br * 0.85, by)
+      ctx.lineTo(cx, by - 110)
+      ctx.lineTo(cx + br * 0.85, by)
+      ctx.closePath()
+      ctx.fill()
+    }
+    drawChromeBall(ctx, cx, by, br, {
+      tint: '#e8f4ff',
+      midTint: '#3e548a',
+      darkTint: '#090e22',
+      decor: 'aviators',
+    })
+  }
+
+  // Radial detonation flash & picnic fireworks
+  if (boom > 0 && boom < 0.75) {
+    const flashA = 1 - boom / 0.75
+    drawStarburst(ctx, cx, h * 0.7, 30 + boom * 135, 16 + boom * 68, 12, `rgba(255,235,90,${flashA * 0.85})`, `rgba(255,65,45,${flashA})`)
+    drawLensFlare(ctx, cx, h * 0.68, 70 * flashA, '#ffe45e', flashA)
+  }
+
+  drawChromeWordArt(ctx, opts?.headline ?? 'ALL TEN!!', cx, h * 0.23, (t - 0.46) / 0.28, {
+    size: 44,
+    hueTop: '#ffffff',
+    hueMid: '#ffef6b',
+    hueBot: '#ff5238',
+    extrudeCol: '#240b42',
+    subtitle: opts?.subtitle ?? 'ORBITAL PICNIC CLEAR',
+  })
+
+  return boom > 0 && boom < 0.25 ? 1 - boom * 4 : 0
+}
+
+function renderTurkey(ctx: CanvasRenderingContext2D, t: number, w: number, h: number, opts?: BowlingScreenOpts): number {
+  const hy = h * 0.42
+  drawSkyGradient(ctx, w, hy, [
+    [0, '#07021c'],
+    [0.6, '#260852'],
+    [1, '#78146e'],
+  ])
+  // Retro synth stars
+  for (let i = 0; i < 24; i++) {
+    ctx.fillStyle = i % 3 === 0 ? '#6ef7ff' : '#ffffff'
+    ctx.fillRect(hash01(i * 19 + 1) * w, hash01(i * 31 + 2) * hy * 0.85, 2, 2)
+  }
+  drawVaporLaserGrid(ctx, w, h, hy, t * 4.2)
+
+  // Colossal Glossy Chrome MECHA-TURKEY towering center-back (clear below top WordArt banner!)
+  const tx = w * 0.5 + Math.sin(t * 9) * 8
+  const ty = h * 0.61 - Math.abs(Math.sin(t * 14)) * 5
+
+  // Fanned bowling-pin tail feathers!
+  const featherCols = ['#ff3355', '#ffbe30', '#38f5ff', '#ff4df0', '#38f5ff', '#ffbe30', '#ff3355']
+  for (let i = 0; i < 7; i++) {
+    const ang = -1.15 + (i / 6) * 2.3
+    ctx.save()
+    ctx.translate(tx, ty + 6)
+    ctx.rotate(ang)
+    drawGlossyPin(ctx, 0, -56, 0.92, { mood: 'deadpan', goldGhost: i % 2 === 1 })
+    ctx.fillStyle = featherCols[i]
+    ctx.globalAlpha = 0.28
+    ctx.fillRect(-10, -82, 20, 48)
+    ctx.restore()
+  }
+
+  // Chrome bowling-ball torso
+  drawChromeBall(ctx, tx, ty + 8, 40, { tint: '#fff2cc', midTint: '#7a4526', darkTint: '#1f0d09' })
+
+  // Mecha-Turkey neck + terminator visor head
+  ctx.fillStyle = '#b9c6db'
+  ctx.fillRect(tx - 9, ty - 42, 18, 28)
+  drawChromeBall(ctx, tx, ty - 42, 18, { tint: '#ffffff', midTint: '#55688a', darkTint: '#131b2e' })
+  // Glowing red Terminator visor
+  ctx.fillStyle = '#ff1938'
+  ctx.fillRect(tx - 15, ty - 48, 30, 8)
+  ctx.fillStyle = '#ffffff'
+  ctx.fillRect(tx - 10 + Math.sin(t * 24) * 8, ty - 46, 8, 4)
+  // Metallic beak & red wattle
+  ctx.fillStyle = '#ffcf38'
+  ctx.beginPath()
+  ctx.moveTo(tx - 7, ty - 38)
+  ctx.lineTo(tx + 7, ty - 38)
+  ctx.lineTo(tx, ty - 28)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillStyle = '#e81e36'
+  ctx.beginPath()
+  ctx.ellipse(tx + 6, ty - 31, 4.5, 7, 0.2, 0, Math.PI * 2)
+  ctx.fill()
+
+  // Sweeping prismatic rainbow laser beams firing across the vaporwave grid!
+  const laserOn = t > 0.26
+  if (laserOn) {
+    const sweep = Math.sin((t - 0.26) * 14) * w * 0.44
+    const targetX = w * 0.5 + sweep
+    const targetY = h * 0.88
+    const colors = ['#ff2442', '#ffae24', '#fff038', '#38ff7a', '#35e8ff', '#cf42ff']
+    ctx.save()
+    for (let i = 0; i < colors.length; i++) {
+      ctx.strokeStyle = colors[i]
+      ctx.lineWidth = 4.5 - i * 0.4
+      ctx.beginPath()
+      ctx.moveTo(tx, ty - 44)
+      ctx.lineTo(targetX + (i - 2.5) * 7, targetY)
+      ctx.stroke()
+    }
+    ctx.restore()
+    drawStarburst(ctx, targetX, targetY, 22, 9, 8, '#fff799', '#ff2442')
+    drawLensFlare(ctx, tx, ty - 44, 28, '#ff2e4d', 0.95)
+  }
+
+  // Three terrified bowling pins in pilgrim hats sprinting for their lives!
+  for (let i = 0; i < 3; i++) {
+    const px = w * (0.22 + i * 0.28) + Math.sin(t * 16 + i * 2) * 12
+    const py = h * 0.78 + Math.sin(t * 22 + i) * 4
+    drawGlossyPin(ctx, px, py, 0.84, {
+      mood: 'panic',
+      hat: 'pilgrim',
+      armWave: t * 28 + i * 2,
+      legRun: t * 32 + i * 2.1,
+    })
+  }
+
+  drawChromeWordArt(ctx, opts?.headline ?? 'TURKEY!!', w * 0.5, h * 0.15, (t - 0.32) / 0.3, {
+    size: 40,
+    hueTop: '#ffffff',
+    hueMid: '#ffe252',
+    hueBot: '#ff3d8b',
+    extrudeCol: '#290744',
+    subtitle: opts?.subtitle ?? 'THREE STRAIGHT • LASER GOBBLER',
+  })
+
+  return laserOn && t < 0.44 ? 0.65 : 0
+}
+
+function renderDeath(ctx: CanvasRenderingContext2D, t: number, w: number, h: number, opts?: BowlingScreenOpts): number {
+  const hy = h * 0.44
+  drawSkyGradient(ctx, w, hy, [
+    [0, '#142a52'],
+    [0.55, '#4b86c7'],
+    [1, '#fce7b2'],
+  ])
+  drawPerspectiveChecker(ctx, w, h, hy, 0, '#c78c56', '#b37945', 'rgba(252,231,178,.5)', 10, 9)
+
+  // Golden heavenly sunbeams descending from "1ST BASE" clouds
+  const beamA = clamp((t - 0.34) / 0.22, 0, 1)
+  if (beamA > 0) {
+    ctx.save()
+    ctx.globalAlpha = beamA * 0.42
+    const sun = ctx.createLinearGradient(w * 0.5, 0, w * 0.5, h * 0.78)
+    sun.addColorStop(0, '#fff7b0')
+    sun.addColorStop(1, 'rgba(255,247,176,0)')
+    ctx.fillStyle = sun
+    ctx.beginPath()
+    ctx.moveTo(w * 0.32, 0)
+    ctx.lineTo(w * 0.68, 0)
+    ctx.lineTo(w * 0.82, h * 0.78)
+    ctx.lineTo(w * 0.18, h * 0.78)
+    ctx.closePath()
+    ctx.fill()
+    ctx.restore()
+  }
+
+  // Fluffy clouds labeled "1ST BASE"
+  ctx.save()
+  ctx.fillStyle = '#fffdf7'
+  for (const [cx, cy, cr] of [
+    [w * 0.36, 36, 22],
+    [w * 0.46, 28, 28],
+    [w * 0.56, 30, 26],
+    [w * 0.65, 38, 20],
+  ]) {
+    ctx.beginPath()
+    ctx.arc(cx, cy, cr, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.fillStyle = '#2d4466'
+  ctx.font = 'bold 12px Georgia, serif'
+  ctx.textAlign = 'center'
+  ctx.fillText('☁ 1ST BASE ☁', w * 0.5, 36)
+  ctx.restore()
+
+  const hitT = 0.3
+  const afterHit = clamp((t - hitT) / 0.65, 0, 1)
+
+  // Judge-wig chrome bowling ball ramming in from left
+  const bx = t < hitT ? lerp(-34, w * 0.34, easeOutCubic(t / hitT)) : w * 0.34 + afterHit * 32
+  drawChromeBall(ctx, bx, h * 0.7, 30, { tint: '#e4eeff', midTint: '#26334a', darkTint: '#090d16', decor: 'wig' })
+
+  if (t < hitT) {
+    // Shocked pin batter before impact
+    drawGlossyPin(ctx, w * 0.52, h * 0.7, 0.95, { mood: 'panic', legRun: 0.1, armWave: t * 20 })
+  } else {
+    // Empty tiny cleats left planted solemnly on home plate!
+    ctx.fillStyle = '#1d4e89'
+    ctx.beginPath()
+    ctx.ellipse(w * 0.49, h * 0.81, 8, 4.2, 0, 0, Math.PI * 2)
+    ctx.ellipse(w * 0.56, h * 0.81, 8, 4.2, 0, 0, Math.PI * 2)
+    ctx.fill()
+
+    // Two solemn tuxedo bowling pins dragging the limp pin-body off to the right by the ankles!
+    const dragX = lerp(w * 0.58, w * 1.02, afterHit)
+    drawGlossyPin(ctx, dragX - 10, h * 0.79, 0.76, { rot: Math.PI * 0.5, mood: 'ko' })
+    drawGlossyPin(ctx, dragX + 26, h * 0.72, 0.82, { mood: 'deadpan', hat: 'tux', legRun: t * 14 })
+    drawGlossyPin(ctx, dragX + 46, h * 0.75, 0.82, { mood: 'deadpan', hat: 'tux', legRun: t * 14 + 1.5 })
+
+    // Tiny golden angel-pin with halo & mini harp rising peacefully toward 1ST BASE!
+    const angelY = lerp(h * 0.66, h * 0.25, easeOutCubic(afterHit))
+    const angelX = w * 0.5 + Math.sin(afterHit * 8) * 10
+    drawGlossyPin(ctx, angelX, angelY, 0.78, {
+      mood: 'angel',
+      hat: 'halo',
+      goldGhost: true,
+      alpha: 0.88,
+    })
+  }
+
+  if (t >= hitT && t < hitT + 0.14) {
+    drawStarburst(ctx, w * 0.46, h * 0.68, 34, 14, 9, '#fff7aa', '#1b2640')
+  }
+
+  drawChromeWordArt(ctx, opts?.headline ?? 'POSTHUMOUS 1ST', w * 0.5, h * 0.48, (t - 0.46) / 0.32, {
+    size: 32,
+    hueTop: '#ffffff',
+    hueMid: '#dce6f5',
+    hueBot: '#ffe184',
+    extrudeCol: '#1b263d',
+    subtitle: opts?.subtitle ?? 'AWARDED PER LEAGUE CODE',
+    tilt: -0.02,
+  })
+
+  return t >= hitT && t < hitT + 0.1 ? 0.55 : 0
+}
+
+function renderFoul(ctx: CanvasRenderingContext2D, t: number, w: number, h: number, opts?: BowlingScreenOpts): number {
+  // Deep acid-emerald void
+  const bg = ctx.createRadialGradient(w * 0.34, h * 0.6, 10, w * 0.34, h * 0.6, w * 0.82)
+  bg.addColorStop(0, '#a8ff3e')
+  bg.addColorStop(0.24, '#13a84f')
+  bg.addColorStop(0.62, '#093026')
+  bg.addColorStop(1, '#040c12')
+  ctx.fillStyle = bg
+  ctx.fillRect(0, 0, w, h)
+
+  // Swirling radioactive-green vortex drain spiral
+  const vx = w * 0.34
+  const vy = h * 0.62
+  ctx.save()
+  ctx.translate(vx, vy)
+  ctx.rotate(t * 9.5)
+  for (let arm = 0; arm < 6; arm++) {
+    ctx.rotate(Math.PI / 3)
+    ctx.strokeStyle = arm % 2 === 0 ? '#baff42' : '#26ff9a'
+    ctx.lineWidth = 4
+    ctx.beginPath()
+    for (let s = 0; s < 24; s++) {
+      const a = s * 0.25
+      const r = s * 4.4
+      const sx = Math.cos(a) * r
+      const sy = Math.sin(a) * r * 0.65
+      if (s === 0) ctx.moveTo(sx, sy)
+      else ctx.lineTo(sx, sy)
+    }
+    ctx.stroke()
+  }
+  ctx.fillStyle = '#03120c'
+  ctx.beginPath()
+  ctx.ellipse(0, 0, 24, 15, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+
+  // Weeping dunce-cap pin spiralling down into the shame drain!
+  const drain = clamp(t * 1.15, 0, 0.94)
+  const spiralAng = t * 14
+  const spiralR = lerp(74, 4, drain)
+  const px = vx + Math.cos(spiralAng) * spiralR
+  const py = vy + Math.sin(spiralAng) * spiralR * 0.62
+  drawGlossyPin(ctx, px, py, lerp(1.02, 0.24, drain), {
+    rot: spiralAng * 0.9,
+    mood: 'cry',
+    hat: 'dunce',
+    armWave: t * 30,
+  })
+
+  // Giant laughing chrome bowling ball pointing at the shame drain!
+  const laughBounce = Math.abs(Math.sin(t * 24)) * 7
+  const bx = w * 0.74
+  const by = h * 0.62 - laughBounce
+  drawChromeBall(ctx, bx, by, 44, {
+    tint: '#d9ffe6',
+    midTint: '#2b6b5c',
+    darkTint: '#081b1a',
+    decor: 'laughing',
+  })
+  // Pointing cartoon white glove
+  ctx.save()
+  ctx.translate(bx - 52, by + 6)
+  ctx.fillStyle = '#ffffff'
+  ctx.strokeStyle = '#111622'
+  ctx.lineWidth = 1.6
+  drawRoundRect(ctx, -24, -6, 26, 10, 5)
+  ctx.fill()
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(0, 2, 10, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.stroke()
+  ctx.restore()
+
+  // Comic "HA!" bubbles
+  ctx.fillStyle = '#d4ff47'
+  ctx.font = 'italic 900 16px Impact, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.fillText('HA!', bx - 22, by - 50 - Math.sin(t * 18) * 5)
+  ctx.fillText('HA!', bx + 26, by - 44 + Math.cos(t * 18) * 5)
+
+  drawChromeWordArt(ctx, opts?.headline ?? 'GUTTER!!', w * 0.5, h * 0.25, (t - 0.2) / 0.3, {
+    size: 46,
+    hueTop: '#ffffff',
+    hueMid: '#a8ff3e',
+    hueBot: '#22d47b',
+    extrudeCol: '#092b1a',
+    subtitle: opts?.subtitle ?? 'SHAME DRAIN • STRIKE',
+    tilt: Math.sin(t * 16) * 0.08,
+  })
+
+  return 0
+}
+
+function renderSplit(ctx: CanvasRenderingContext2D, t: number, w: number, h: number, opts?: BowlingScreenOpts): number {
+  const hy = h * 0.42
+  drawSkyGradient(ctx, w, hy, [
+    [0, '#070a24'],
+    [0.55, '#192a66'],
+    [1, '#26c2e8'],
+  ])
+
+  const boltT = 0.28
+  const crack = clamp((t - boltT) / 0.38, 0, 1)
+  const chasm = easeOutCubic(crack) * 44
+
+  // Bottomless neon-magenta abyss behind the cracked marble slabs
+  ctx.fillStyle = '#090314'
+  ctx.fillRect(0, hy, w, h - hy)
+  if (chasm > 1) {
+    const glow = ctx.createLinearGradient(w * 0.5 - chasm, hy, w * 0.5 + chasm, hy)
+    glow.addColorStop(0, '#ff269a')
+    glow.addColorStop(0.5, '#120324')
+    glow.addColorStop(1, '#2cf2ff')
+    ctx.fillStyle = glow
+    ctx.fillRect(w * 0.5 - chasm * 1.4, hy, chasm * 2.8, h - hy)
+  }
+
+  // Glossy black-and-ivory perspective marble checkerboard splitting apart!
+  drawPerspectiveChecker(ctx, w, h, hy, 0.2, '#ede8dc', '#1c2233', 'rgba(38,194,232,.4)', 10, 10, chasm)
+
+  // Electric cyan lightning bolt slamming down the center!
+  if (t > boltT - 0.04 && t < boltT + 0.32) {
+    const a = 1 - Math.abs(t - (boltT + 0.08)) / 0.24
+    ctx.save()
+    ctx.globalAlpha = clamp(a, 0, 1)
+    ctx.strokeStyle = '#38f5ff'
+    ctx.lineWidth = 10
+    ctx.beginPath()
+    ctx.moveTo(w * 0.5, 0)
+    ctx.lineTo(w * 0.46, h * 0.22)
+    ctx.lineTo(w * 0.55, h * 0.44)
+    ctx.lineTo(w * 0.47, h * 0.68)
+    ctx.lineTo(w * 0.52, h)
+    ctx.stroke()
+    ctx.strokeStyle = '#ffffff'
+    ctx.lineWidth = 3.8
+    ctx.stroke()
+    ctx.restore()
+    drawLensFlare(ctx, w * 0.5, h * 0.58, 48 * clamp(a, 0, 1), '#38f5ff', clamp(a, 0, 1))
+  }
+
+  // Two furious pins pushed violently apart shaking tiny fists!
+  const sep = lerp(24, 108, easeOutCubic(crack))
+  drawGlossyPin(ctx, w * 0.5 - sep, h * 0.72, 1.0, {
+    rot: 0.14 * crack,
+    mood: 'angry',
+    armWave: t * 28,
+  })
+  drawGlossyPin(ctx, w * 0.5 + sep, h * 0.72, 1.0, {
+    rot: -0.14 * crack,
+    mood: 'angry',
+    armWave: -t * 28,
+  })
+
+  if (crack > 0.3) {
+    ctx.fillStyle = '#ffe45e'
+    ctx.font = 'bold 13px "Courier New", monospace'
+    ctx.textAlign = 'center'
+    ctx.fillText('#!@%', w * 0.5 - sep, h * 0.48 + Math.sin(t * 20) * 3)
+    ctx.fillText('%$#!', w * 0.5 + sep, h * 0.48 - Math.sin(t * 20) * 3)
+  }
+
+  drawChromeWordArt(ctx, opts?.headline ?? 'SPLIT!!', w * 0.5, h * 0.26, (t - 0.34) / 0.32, {
+    size: 46,
+    hueTop: '#ffffff',
+    hueMid: '#38f5ff',
+    hueBot: '#ff42b0',
+    extrudeCol: '#12082e',
+    subtitle: opts?.subtitle ?? 'MARBLE CANYON DIVORCE',
+    splitGap: easeOutCubic(clamp((t - 0.48) / 0.3, 0, 1)) * 18,
+  })
+
+  return t >= boltT && t < boltT + 0.12 ? 0.9 : 0
+}
+
+function renderHomer(ctx: CanvasRenderingContext2D, t: number, w: number, h: number, opts?: BowlingScreenOpts): number {
+  const hy = h * 0.32
+  drawSkyGradient(ctx, w, hy, [
+    [0, '#0a1640'],
+    [0.6, '#284c9c'],
+    [1, '#ff9447'],
+  ])
+
+  // Tiered ballpark bleachers filled with ecstatic wide-eyed bowling-pin spectators
+  const tiers = [
+    { y: h * 0.42, scale: 0.48, count: 9 },
+    { y: h * 0.58, scale: 0.58, count: 8 },
+    { y: h * 0.74, scale: 0.68, count: 7 },
+  ]
+  for (let ti = 0; ti < tiers.length; ti++) {
+    ctx.fillStyle = ti % 2 === 0 ? '#1b2b44' : '#263a59'
+    ctx.fillRect(0, tiers[ti].y - 10, w, 46)
+    ctx.fillStyle = '#3c5478'
+    ctx.fillRect(0, tiers[ti].y - 10, w, 4)
+  }
+
+  // Flashing neon "NO SAFETY NETS" outfield billboard
+  ctx.fillStyle = '#154d36'
+  ctx.fillRect(0, h * 0.84, w, h * 0.16)
+  ctx.fillStyle = '#f5cb38'
+  ctx.fillRect(0, h * 0.84, w, 6)
+  const neonBlink = Math.floor(t * 14) % 2 === 0
+  ctx.fillStyle = '#140c24'
+  ctx.strokeStyle = neonBlink ? '#ff385c' : '#ffe248'
+  ctx.lineWidth = 2.2
+  ctx.fillRect(14, h * 0.87, 152, 24)
+  ctx.strokeRect(14, h * 0.87, 152, 24)
+  ctx.fillStyle = neonBlink ? '#ffdf5e' : '#ff4d6d'
+  ctx.font = 'bold 12px "Courier New", monospace'
+  ctx.textAlign = 'center'
+  ctx.fillText('NO SAFETY NETS!', 90, h * 0.87 + 16)
+
+  // Pinball ricochet waypoints through the crowd!
+  const hits: [number, number, number, string][] = [
+    [w * 0.24, h * 0.56, 0.28, '+1'],
+    [w * 0.52, h * 0.43, 0.44, '+2'],
+    [w * 0.78, h * 0.62, 0.6, '+3'],
+    [w * 0.42, h * 0.72, 0.76, 'BONK!'],
+  ]
+
+  // Draw spectators (bonked ones spin upward, neighbors wave foam fingers enthusiastically!)
+  for (let ti = 0; ti < tiers.length; ti++) {
+    const tier = tiers[ti]
+    for (let c = 0; c < tier.count; c++) {
+      const sx = ((c + 0.5) / tier.count) * w
+      const sy = tier.y
+      let bonkedAt = -1
+      for (const [hx, hyHit, ht] of hits) {
+        if (Math.hypot(sx - hx, sy - hyHit) < 34 && t >= ht) {
+          bonkedAt = ht
+          break
+        }
+      }
+      if (bonkedAt >= 0) {
+        const dt = t - bonkedAt
+        drawGlossyPin(ctx, sx + Math.sin(c * 3) * dt * 75, sy - dt * 110 + dt * dt * 140, tier.scale, {
+          rot: dt * 15,
+          mood: 'ko',
+        })
+      } else {
+        drawGlossyPin(ctx, sx, sy, tier.scale, {
+          mood: 'happy',
+          hat: (c + ti) % 2 === 0 ? 'foam' : 'none',
+          armWave: t * 20 + c * 1.4,
+        })
+      }
+    }
+  }
+
+  // Flaming chrome bowling ball pinball-bouncing across the bleachers!
+  let bx = lerp(-24, hits[0][0], clamp(t / 0.28, 0, 1))
+  let by = lerp(h * 0.92, hits[0][1], clamp(t / 0.28, 0, 1)) - Math.sin(clamp(t / 0.28, 0, 1) * Math.PI) * 75
+  for (let i = 0; i < hits.length; i++) {
+    const [hx, hyHit, ht] = hits[i]
+    const next = hits[i + 1]
+    if (t >= ht) {
+      if (next && t < next[2]) {
+        const u = (t - ht) / (next[2] - ht)
+        bx = lerp(hx, next[0], u)
+        by = lerp(hyHit, next[1], u) - Math.sin(u * Math.PI) * 32
+      } else if (!next) {
+        const u = clamp((t - ht) / 0.24, 0, 1)
+        bx = hx + u * 160
+        by = hyHit - u * 90
+      }
+    }
+  }
+  drawChromeBall(ctx, bx, by, 21, {
+    tint: '#fff4c4',
+    midTint: '#b8321c',
+    darkTint: '#2b0806',
+    spin: t * 26,
+    decor: 'flaming',
+  })
+
+  // Arcade "+1" "+2" "+3" "BONK!" starbursts popping off bonked skulls
+  let impactFlash = 0
+  for (const [hx, hyHit, ht, label] of hits) {
+    if (t >= ht && t < ht + 0.3) {
+      const u = (t - ht) / 0.3
+      if (u < 0.25) impactFlash = 0.7
+      drawStarburst(ctx, hx, hyHit - u * 18, 22, 11, 8, '#ffe44d', '#d61c34')
+      ctx.fillStyle = '#140c22'
+      ctx.font = 'italic 900 13px Impact, sans-serif'
+      ctx.textAlign = 'center'
+      ctx.fillText(label, hx, hyHit - u * 18 + 5)
+    }
+  }
+
+  const sub =
+    opts?.subtitle ??
+    (opts?.count && opts.count > 0 ? `+${opts.count} DIEHARD FAN BONUS` : 'OVER THE WALL • NO NETS')
+  drawChromeWordArt(ctx, opts?.headline ?? 'DIEHARD!!', w * 0.5, h * 0.22, (t - 0.36) / 0.32, {
+    size: 46,
+    hueTop: '#ffffff',
+    hueMid: '#ffdf4d',
+    hueBot: '#ff4226',
+    extrudeCol: '#2e0814',
+    subtitle: sub,
+  })
+
+  return impactFlash
+}
+
+function renderOut(ctx: CanvasRenderingContext2D, t: number, w: number, h: number, opts?: BowlingScreenOpts): number {
+  const hy = h * 0.36
+  drawSkyGradient(ctx, w, hy, [
+    [0, '#14071c'],
+    [0.55, '#4d1430'],
+    [1, '#b83c32'],
+  ])
+  drawPerspectiveChecker(ctx, w, h, hy, t * 1.4, '#c78c56', '#a86f3f', 'rgba(184,60,50,.4)', 10, 10)
+
+  // Gleaming glowing white base bag in foreground right
+  const bagX = w * 0.77
+  const bagY = h * 0.8
+  drawLensFlare(ctx, bagX, bagY, 34, '#ffffff', 0.65)
+  ctx.save()
+  ctx.translate(bagX, bagY)
+  ctx.scale(1, 0.45)
+  ctx.rotate(Math.PI / 4)
+  ctx.fillStyle = '#ffffff'
+  ctx.strokeStyle = '#9aa8bf'
+  ctx.lineWidth = 2
+  ctx.fillRect(-18, -18, 36, 36)
+  ctx.strokeRect(-18, -18, 36, 36)
+  ctx.restore()
+
+  // Dark pit abyss on left side of the lane
+  ctx.fillStyle = '#05060c'
+  ctx.fillRect(0, h * 0.55, w * 0.14, h * 0.45)
+
+  const dropT = 0.36
+  const sweepT = 0.54
+  const dropP = easeOutCubic(clamp((t - dropT) / (sweepT - dropT), 0, 1))
+  const sweepP = easeOutCubic(clamp((t - sweepT) / 0.34, 0, 1))
+
+  // Heroic sweating pin sprinting toward the bag -> unceremoniously bulldozer-swept into the pit!
+  const pinX =
+    t < sweepT
+      ? lerp(w * 0.28, w * 0.63, clamp(t / sweepT, 0, 1))
+      : lerp(w * 0.63, -24, sweepP)
+  const pinY = h * 0.74 - (t < sweepT ? Math.abs(Math.sin(t * 22)) * 5 : 0)
+  drawGlossyPin(ctx, pinX, pinY, 1.0, {
+    rot: t < sweepT ? 0.22 : -0.55 - sweepP * 2.2,
+    mood: t < dropT ? 'panic' : 'ko',
+    armWave: t * 28,
+    legRun: t < sweepT ? t * 30 : 0,
+  })
+
+  // Colossal Chrome AMF Pinsetter Sweep Bar wearing cool mirrored sunglasses!
+  const barY = lerp(-44, h * 0.62, dropP)
+  const barX = lerp(w * 0.67, -40, sweepP)
+  const barW = 148
+  const barH = 34
+
+  // Hydraulic steel struts
+  ctx.fillStyle = '#6c7a94'
+  ctx.fillRect(barX - 42, 0, 9, barY)
+  ctx.fillRect(barX + 33, 0, 9, barY)
+
+  // Gleaming chrome sweep bar
+  const barG = ctx.createLinearGradient(0, barY, 0, barY + barH)
+  barG.addColorStop(0, '#ffffff')
+  barG.addColorStop(0.35, '#9ab0cc')
+  barG.addColorStop(0.55, '#222b3d')
+  barG.addColorStop(0.85, '#cfdced')
+  barG.addColorStop(1, '#4b5973')
+  ctx.fillStyle = barG
+  ctx.strokeStyle = '#0e1320'
+  ctx.lineWidth = 2
+  drawRoundRect(ctx, barX - barW * 0.5, barY, barW, barH, 6)
+  ctx.fill()
+  ctx.stroke()
+
+  // Cool mirrored sunglasses right on the pinsetter sweep bar!
+  for (const sx of [-24, 24]) {
+    const sg = ctx.createLinearGradient(0, barY + 6, 0, barY + 26)
+    sg.addColorStop(0, '#4ff5ff')
+    sg.addColorStop(0.5, '#12182b')
+    sg.addColorStop(1, '#ff6a3d')
+    ctx.fillStyle = sg
+    ctx.strokeStyle = '#ffd54a'
+    ctx.lineWidth = 2
+    drawRoundRect(ctx, barX + sx - 18, barY + 7, 36, 19, 5)
+    ctx.fill()
+    ctx.stroke()
+  }
+  ctx.strokeStyle = '#ffd54a'
+  ctx.lineWidth = 2.5
+  ctx.beginPath()
+  ctx.moveTo(barX - 6, barY + 14)
+  ctx.lineTo(barX + 6, barY + 14)
+  ctx.stroke()
+
+  drawChromeWordArt(ctx, opts?.headline ?? 'BOWLED OUT!!', w * 0.5, h * 0.25, (t - 0.48) / 0.3, {
+    size: 40,
+    hueTop: '#ffffff',
+    hueMid: '#ff6e54',
+    hueBot: '#ff2442',
+    extrudeCol: '#240712',
+    subtitle: opts?.subtitle ?? 'THE GRIM PINSETTER',
+  })
+
+  return t >= dropT + 0.14 && t < sweepT + 0.08 ? 0.6 : 0
+}
+
+function renderDive(ctx: CanvasRenderingContext2D, t: number, w: number, h: number, opts?: BowlingScreenOpts): number {
+  const hy = h * 0.38
+  drawSkyGradient(ctx, w, hy, [
+    [0, '#071436'],
+    [0.5, '#183f8f'],
+    [1, '#36f5c8'],
+  ])
+  drawPerspectiveChecker(ctx, w, h, hy, t * 9.0, '#1cf0ff', '#a822ff', 'rgba(54,245,200,.55)', 12, 11)
+
+  // Supersonic horizontal anime/90s CGI speedlines
+  ctx.save()
+  ctx.strokeStyle = 'rgba(255,255,255,.5)'
+  ctx.lineWidth = 1.5
+  for (let i = 0; i < 14; i++) {
+    const sy = hy + hash01(i * 17) * (h - hy)
+    const sx = ((hash01(i * 29) - t * 3.2) % 1 + 1) % 1 * w
+    ctx.beginPath()
+    ctx.moveTo(sx, sy)
+    ctx.lineTo(sx + 48, sy)
+    ctx.stroke()
+  }
+  ctx.restore()
+
+  const touchT = 0.52
+  const slideP = clamp(t / touchT, 0, 1)
+
+  // Glowing white base bag on the right
+  const bagX = w * 0.8
+  const bagY = h * 0.72
+  ctx.save()
+  ctx.translate(bagX, bagY)
+  ctx.scale(1, 0.45)
+  ctx.rotate(Math.PI / 4)
+  ctx.fillStyle = '#ffffff'
+  ctx.strokeStyle = '#36f5ff'
+  ctx.lineWidth = 2.5
+  ctx.fillRect(-20, -20, 40, 40)
+  ctx.strokeRect(-20, -20, 40, 40)
+  ctx.restore()
+
+  // Massive chrome bowling ball slamming 1mm too late right behind the bag!
+  const ballU = clamp((t - 0.14) / 0.56, 0, 1)
+  const ballX = lerp(-40, w * 0.85, ballU)
+  const ballY = h * 0.5 + ballU * ballU * 26
+  drawChromeBall(ctx, ballX, ballY, 29, {
+    tint: '#e6f0ff',
+    midTint: '#2b3e6b',
+    darkTint: '#080c1c',
+    spin: t * 24,
+  })
+
+  // Supersonic horizontal belly-sliding pin with RAINBOW FIGHTER-JET AFTERBURNERS (in foreground!)
+  const px = lerp(w * 0.16, w * 0.69, easeOutCubic(slideP))
+  const py = h * 0.74
+  const flameColors = ['#ff2442', '#ffae24', '#fff038', '#38ff7a', '#35e8ff', '#cf42ff']
+  for (let i = 0; i < flameColors.length; i++) {
+    const len = 56 + Math.sin(t * 40 + i) * 14 - i * 4
+    ctx.fillStyle = flameColors[i]
+    ctx.beginPath()
+    ctx.moveTo(px - 24, py - 8 + i * 3)
+    ctx.lineTo(px - 24 - len, py - 4 + i * 2)
+    ctx.lineTo(px - 24, py - 2 + i * 3)
+    ctx.closePath()
+    ctx.fill()
+  }
+  drawGlossyPin(ctx, px, py, 1.0, {
+    rot: Math.PI * 0.48,
+    mood: 'cool',
+    hat: 'shades',
+    armWave: 0.4,
+  })
+
+  // Emerald-cyan prism shockwave on bag touch!
+  if (t >= touchT && t < touchT + 0.34) {
+    const u = (t - touchT) / 0.34
+    ctx.save()
+    ctx.strokeStyle = `rgba(56,255,190,${1 - u})`
+    ctx.lineWidth = 4 * (1 - u) + 1
+    ctx.beginPath()
+    ctx.arc(bagX, bagY, 12 + u * 86, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.restore()
+    drawLensFlare(ctx, bagX, bagY, 52 * (1 - u), '#38ffbe', 1 - u)
+  }
+
+  drawChromeWordArt(ctx, opts?.headline ?? 'SAFE!!', w * 0.5, h * 0.25, (t - 0.44) / 0.3, {
+    size: 48,
+    hueTop: '#ffffff',
+    hueMid: '#36f5ff',
+    hueBot: '#3ef28f',
+    extrudeCol: '#092442',
+    subtitle: opts?.subtitle ?? 'SUPERSONIC BELLY SLIDE',
+  })
+
+  return t >= touchT && t < touchT + 0.1 ? 0.7 : 0
+}
+
+// ============================================================================
+// Master Frame Renderer + VHS/CRT Tracking, RGB Split & Power-Off Zap
+// ============================================================================
+
+export function renderBowlingFrame(
+  ctx: CanvasRenderingContext2D,
+  clip: BowlingClip,
+  t: number,
+  w: number,
+  h: number,
+  opts?: BowlingScreenOpts,
+): void {
+  const nt = clamp(t, 0, 1)
+  const seed = opts?.seed ?? 1998
+
+  ctx.save()
+  ctx.clearRect(0, 0, w, h)
+
+  // Retro CRT horizontal white-line power-off zap at end of clip (t > 0.915)
+  const offStart = 0.915
+  if (nt >= offStart) {
+    const z = (nt - offStart) / (1 - offStart)
+    ctx.fillStyle = '#04060a'
+    ctx.fillRect(0, 0, w, h)
+
+    if (z < 0.55) {
+      const u = z / 0.55
+      const bandH = Math.max(2, (1 - u) * h * 0.38)
+      const bandW = w * (1 - u * 0.12)
+      ctx.fillStyle = '#e8faff'
+      ctx.fillRect((w - bandW) * 0.5, (h - bandH) * 0.5, bandW, bandH)
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect((w - bandW) * 0.5, h * 0.5 - 1.5, bandW, 3)
+    } else {
+      const u = (z - 0.55) / 0.45
+      const lineW = Math.max(4, (1 - u) * w * 0.88)
+      const dotR = Math.max(0, (1 - u) * 14)
+      ctx.fillStyle = `rgba(255,255,255,${1 - u * 0.85})`
+      ctx.fillRect((w - lineW) * 0.5, h * 0.5 - 1.2, lineW, 2.4)
+      if (dotR > 0.5) drawLensFlare(ctx, w * 0.5, h * 0.5, dotR * 2, '#9ef5ff', 1 - u)
+    }
+    ctx.restore()
+    return
+  }
+
+  // Slight VHS tracking skew on initial entry (t < 0.08)
+  if (nt < 0.08) {
+    const jitter = (1 - nt / 0.08) * (hash01(seed + Math.floor(nt * 200)) - 0.5) * 10
+    ctx.translate(jitter, 0)
+  }
+
+  let impactFlash = 0
+  switch (clip) {
+    case 'clear':
+      impactFlash = renderClear(ctx, nt, w, h, opts)
+      break
+    case 'turkey':
+      impactFlash = renderTurkey(ctx, nt, w, h, opts)
+      break
+    case 'death':
+      impactFlash = renderDeath(ctx, nt, w, h, opts)
+      break
+    case 'foul':
+      impactFlash = renderFoul(ctx, nt, w, h, opts)
+      break
+    case 'split':
+      impactFlash = renderSplit(ctx, nt, w, h, opts)
+      break
+    case 'homer':
+      impactFlash = renderHomer(ctx, nt, w, h, opts)
+      break
+    case 'out':
+      impactFlash = renderOut(ctx, nt, w, h, opts)
+      break
+    case 'dive':
+      impactFlash = renderDive(ctx, nt, w, h, opts)
+      break
+  }
+
+  // Subtle RGB chromatic split flash on big impacts
+  if (impactFlash > 0.05) {
+    ctx.save()
+    ctx.globalCompositeOperation = 'lighter'
+    ctx.fillStyle = `rgba(255,40,90,${impactFlash * 0.16})`
+    ctx.fillRect(-3, 0, w, h)
+    ctx.fillStyle = `rgba(40,245,255,${impactFlash * 0.16})`
+    ctx.fillRect(3, 0, w, h)
+    ctx.restore()
+  }
+
+  // VHS tracking fuzz bands on entry (t < 0.09)
+  if (nt < 0.09) {
+    const fuzz = 1 - nt / 0.09
+    ctx.save()
+    for (let i = 0; i < 8; i++) {
+      const y = hash01(seed + i * 37 + Math.floor(nt * 120)) * h
+      const bh = 2 + hash01(seed + i * 53) * 8
+      ctx.fillStyle = i % 2 === 0 ? `rgba(255,255,255,${fuzz * 0.55})` : `rgba(80,255,220,${fuzz * 0.4})`
+      ctx.fillRect(0, y, w, bh)
+    }
+    ctx.restore()
+  }
+
+  // Authentic 1998 VCR OSD green corner stamp ("PLAY ▶  CH-07")
+  ctx.save()
+  ctx.font = 'bold 10px "Courier New", monospace'
+  ctx.textAlign = 'left'
+  ctx.fillStyle = 'rgba(0,0,0,.55)'
+  ctx.fillRect(8, 7, 94, 15)
+  ctx.fillStyle = '#52ff8b'
+  ctx.fillText('PLAY ▶ CH-07', 13, 18)
+  ctx.restore()
+
+  ctx.restore()
+}
+
+// ============================================================================
+// DOM CRT Controller (Self-Injected Scoped CSS, Headless & Reduced-Motion Safe)
+// ============================================================================
+
+function ensureCrtStyles(): void {
+  if (typeof document === 'undefined' || !document.head) return
+  if (document.getElementById(STYLE_ID)) return
+  const style = document.createElement('style')
+  style.id = STYLE_ID
+  style.textContent = CRT_CSS
+  document.head.appendChild(style)
+}
+
+function prefersReducedMotion(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+export function createBowlingScreen(host: HTMLElement): BowlingScreen {
+  let active = false
+  let disposed = false
+  let rafId: number | null = null
+  let timerId: ReturnType<typeof setTimeout> | null = null
+
+  const clearTimers = () => {
+    if (rafId !== null && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(rafId)
+    }
+    rafId = null
+    if (timerId !== null) {
+      clearTimeout(timerId)
+      timerId = null
+    }
+  }
+
+  // Headless Node / non-DOM safe fallback
+  if (typeof document === 'undefined' || !host) {
+    return {
+      play(_clip: BowlingClip, _opts?: BowlingScreenOpts) {
+        if (disposed) return
+        clearTimers()
+        active = true
+        timerId = setTimeout(() => {
+          active = false
+          timerId = null
+        }, CLIP_DURATION_MS)
+      },
+      dismiss() {
+        clearTimers()
+        active = false
+      },
+      isActive: () => active,
+      dispose() {
+        clearTimers()
+        active = false
+        disposed = true
+      },
+    }
+  }
+
+  ensureCrtStyles()
+
+  const root = document.createElement('aside')
+  root.className = 'dbl-crt'
+  root.setAttribute('aria-hidden', 'true')
+
+  const shell = document.createElement('div')
+  shell.className = 'dbl-crt-shell'
+
+  const tube = document.createElement('div')
+  tube.className = 'dbl-crt-tube'
+
+  const canvas = document.createElement('canvas')
+  canvas.width = CANVAS_W
+  canvas.height = CANVAS_H
+
+  const glass = document.createElement('div')
+  glass.className = 'dbl-crt-glass'
+
+  tube.append(canvas, glass)
+
+  const chin = document.createElement('div')
+  chin.className = 'dbl-crt-chin'
+
+  const badge = document.createElement('span')
+  badge.className = 'dbl-crt-badge'
+  badge.textContent = 'AMF-DBL CHANNEL 07'
+
+  const vents = document.createElement('span')
+  vents.className = 'dbl-crt-vents'
+  vents.append(document.createElement('i'), document.createElement('i'), document.createElement('i'))
+
+  const led = document.createElement('span')
+  led.className = 'dbl-crt-led'
+
+  chin.append(badge, vents, led)
+  shell.append(tube, chin)
+  root.append(shell)
+  host.appendChild(root)
+
+  const ctx = canvas.getContext('2d')
+
+  const dismiss = (): void => {
+    clearTimers()
+    active = false
+    root.classList.remove('on')
+  }
+
+  const play = (clip: BowlingClip, opts?: BowlingScreenOpts): void => {
+    if (disposed) return
+    clearTimers()
+    active = true
+    root.dataset.clip = clip
+    root.classList.add('on')
+
+    if (prefersReducedMotion()) {
+      if (ctx) renderBowlingFrame(ctx, clip, REDUCED_HERO_T, CANVAS_W, CANVAS_H, opts)
+      timerId = setTimeout(() => {
+        dismiss()
+      }, CLIP_DURATION_MS)
+      return
+    }
+
+    const start = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    const step = (now: number) => {
+      if (!active || disposed) return
+      const elapsed = now - start
+      const norm = elapsed / CLIP_DURATION_MS
+      if (norm >= 1) {
+        dismiss()
+        return
+      }
+      if (ctx) renderBowlingFrame(ctx, clip, norm, CANVAS_W, CANVAS_H, opts)
+      if (typeof requestAnimationFrame === 'function') {
+        rafId = requestAnimationFrame(step)
+      }
+    }
+
+    if (ctx) renderBowlingFrame(ctx, clip, 0, CANVAS_W, CANVAS_H, opts)
+    if (typeof requestAnimationFrame === 'function') {
+      rafId = requestAnimationFrame(step)
+    } else {
+      timerId = setTimeout(() => {
+        dismiss()
+      }, CLIP_DURATION_MS)
+    }
+  }
+
+  const dispose = (): void => {
+    dismiss()
+    disposed = true
+    root.remove()
+  }
+
+  return {
+    play,
+    dismiss,
+    isActive: () => active,
+    dispose,
+  }
+}
