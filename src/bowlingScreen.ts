@@ -1,4 +1,5 @@
 import { RAID_MS, renderRaid } from './raid'
+import { FLIGHT_MS, renderFlight } from './flight'
 
 export type BowlingClip =
   | 'clear' // ALL TEN!
@@ -13,6 +14,7 @@ export type BowlingClip =
   | 'cleanExit' // LEFT THE COUNTY!!
   | 'fielderDown' // SHORTSTOP DOWN!!
   | 'raid' // last pin captured on the return
+  | 'flight' // ten-pin aerial strike
 
 export type BowlingScreenOpts = {
   seed?: number
@@ -29,7 +31,7 @@ export type BowlingScreen = {
 }
 
 export const CLIP_DURATION_MS = 2600
-const durationFor = (clip:BowlingClip) => clip === 'raid' ? RAID_MS : CLIP_DURATION_MS
+const durationFor = (clip:BowlingClip) => clip === 'raid' ? RAID_MS : clip === 'flight' ? FLIGHT_MS : CLIP_DURATION_MS
 export const BOWLING_CLIPS: readonly BowlingClip[] = [
   'clear',
   'turkey',
@@ -45,6 +47,7 @@ export const EXTRA_BOWLING_CLIPS: readonly BowlingClip[] = [
   'cleanExit',
   'fielderDown',
   'raid',
+  'flight',
 ] as const
 
 const CANVAS_W = 360
@@ -1888,7 +1891,9 @@ export function renderBowlingFrame(
   let impactFlash = 0
   switch (clip) {
     case 'raid':
-      renderRaid(ctx, nt, w, h, progress => {
+    case 'flight': {
+      const render = clip === 'raid' ? renderRaid : renderFlight
+      render(ctx, nt, w, h, progress => {
         // Match the existing alley-TV finish, even on machines without Impact.
         ctx.font = 'italic 900 86px Impact, "Arial Black", sans-serif'
         const width = ctx.measureText('STRIKE!').width
@@ -1898,6 +1903,7 @@ export function renderBowlingFrame(
         })
       })
       break
+    }
     case 'clear':
       impactFlash = renderClear(ctx, nt, w, h, opts)
       break
@@ -1988,16 +1994,16 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-export function createBowlingScreen(host: HTMLElement, playRaid?:()=>void | (()=>void)): BowlingScreen {
+export function createBowlingScreen(host: HTMLElement, playTrack?:(clip:'raid'|'flight')=>void | (()=>void)): BowlingScreen {
   let active = false
-  let stopRaid: (()=>void) | void
+  let stopTrack: (()=>void) | void
   let disposed = false
   let rafId: number | null = null
   let timerId: ReturnType<typeof setTimeout> | null = null
 
   const clearTimers = () => {
-    stopRaid?.()
-    stopRaid = undefined
+    stopTrack?.()
+    stopTrack = undefined
     if (rafId !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(rafId)
     }
@@ -2090,7 +2096,7 @@ export function createBowlingScreen(host: HTMLElement, playRaid?:()=>void | (()=
     root.classList.add('on')
 
     if (prefersReducedMotion()) {
-      if (ctx) renderBowlingFrame(ctx, clip, clip === 'raid' ? .85 : REDUCED_HERO_T, CANVAS_W, CANVAS_H, opts)
+      if (ctx) renderBowlingFrame(ctx, clip, clip === 'raid' || clip === 'flight' ? .85 : REDUCED_HERO_T, CANVAS_W, CANVAS_H, opts)
       timerId = setTimeout(() => {
         dismiss()
       }, CLIP_DURATION_MS)
@@ -2098,7 +2104,7 @@ export function createBowlingScreen(host: HTMLElement, playRaid?:()=>void | (()=
     }
 
     const start = typeof performance !== 'undefined' ? performance.now() : Date.now()
-    if (clip === 'raid') stopRaid = playRaid?.()
+    if (clip === 'raid' || clip === 'flight') stopTrack = playTrack?.(clip)
     const step = (now: number) => {
       if (!active || disposed) return
       const elapsed = now - start

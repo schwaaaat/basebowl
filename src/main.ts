@@ -18,6 +18,7 @@ import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
 import { createAudio } from './audio'
 import raidTrack from './raid.mp3?inline'
+import flightTrack from './flight.mp3?inline'
 import { createBowlingScreen, sideBySide, type BowlingClip } from './bowlingScreen'
 import { BUILD_VERSION } from './version'
 import { battingCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
@@ -26,7 +27,7 @@ import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,forma
 
 const $ = <T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!
 const game=$('#game'), dialog=$<HTMLDialogElement>('dialog'), swing=$<HTMLButtonElement>('#swing')
-const sound=$('#sound'),audio=createAudio(raidTrack)
+const sound=$('#sound'),audio=createAudio({raid:raidTrack,flight:flightTrack})
 const verdict=$('#verdict'), live=$('#live'), meterEl=$('#meter'), powerBar=$('#power i'), lastMark=$('#last')
 const boxEl=$('#box'), streakEl=$('#streak'), replayTag=$('#replay-tag'), replayBtn=$<HTMLButtonElement>('#replay')
 const diveCue=$('#dive-cue'), diveZone=$('#dive-zone'), telemetryEl=$('#telemetry')
@@ -123,7 +124,7 @@ async function start(){
     }
     review.reset()
   }
-  const crt=createBowlingScreen(game,()=>audio.fanfare('raid'))
+  const crt=createBowlingScreen(game,clip=>audio.fanfare(clip))
   let pendingClip:BowlingClip|undefined, splitLabel='', clipAge=0
   function dismissClip(){
     endReview()
@@ -465,6 +466,7 @@ async function start(){
       :play.result==='out' && leaveAtThrow.length===1 && !leave.length?'raid'
       :play.result==='safe' && sim.frame.dive?.quality==='perfect'?'dive'
       :splitLabel?'split'
+      :play.result==='clear' && seed%2===1?'flight'
       :['clear','homer','death','foul','out'].includes(play.result)?play.result as BowlingClip:undefined
     const runs=state.runs-beforeState.runs
     const title=state.outs>beforeState.outs && beforeState.strikes===2 && ['whiff','taken','foul'].includes(play.result)

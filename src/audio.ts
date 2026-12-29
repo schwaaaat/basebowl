@@ -27,7 +27,7 @@ type Bus = {
   rollSrc: AudioBufferSourceNode
 }
 
-export function createAudio(raidTrack?: string) {
+export function createAudio(tracks?: Record<'raid'|'flight',string>) {
   let bus: Bus | null = null
   let muted = false
   let level = 1
@@ -1299,11 +1299,11 @@ export function createAudio(raidTrack?: string) {
     raceSwell = false
   }
 
-  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail' | 'smashPing' | 'raid') {
+  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail' | 'smashPing' | 'raid' | 'flight') {
     const next = ready()
     if (!next || silenced) return
     const t = next.ctx.currentTime
-    if (kind === 'raid') return raidTrack ? broadcast(next, raidTrack) : undefined
+    if (kind === 'raid' || kind === 'flight') return tracks ? broadcast(next, tracks[kind]) : undefined
     if (kind === 'turkey') charge(next, t)
     else if (kind === 'record') chime(next, t)
     else if (kind === 'highlight') bumper(next, t)

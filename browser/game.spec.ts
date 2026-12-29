@@ -135,23 +135,24 @@ test('full contact, a physical split and a return in the 3D park',async({page})=
   expect(await swing(page,181)).toMatch(/OUT BY [0-9.]+ S/i)
 })
 
-test('a last-pin out gets the full Channel 07 raid and next pitch cuts it short',async({page})=>{
+for(const [clip,seed,tick,duration] of [['raid',7,180,11],['flight',1,161,8]] as const){
+test(clip+' plays through STRIKE and next pitch cuts the broadcast short',async({page})=>{
   // Watch the actual bundled MP3 reach Web Audio. The test advances the
   // display clock only, so "ended" here must come from dismissing the TV.
-  await page.addInitScript(()=>{
+  await page.addInitScript(seconds=>{
     const start=AudioBufferSourceNode.prototype.start
     AudioBufferSourceNode.prototype.start=function(...args){
-      if(!this.loop && Math.abs((this.buffer?.duration??0)-11)<.1){
+      if(!this.loop && Math.abs((this.buffer?.duration??0)-seconds)<.1){
         document.body.dataset.broadcast='playing'
         this.addEventListener('ended',()=>document.body.dataset.broadcast='stopped')
       }
       return start.apply(this,args)
     }
-  })
-  await open(page,true,7)
+  },duration)
+  await open(page,true,seed)
   await page.mouse.move(180,380)
   await page.mouse.down()
-  await advance(page,atTick(179.5))
+  await advance(page,atTick(tick-.5))
   await page.mouse.up()
   const tv=page.locator('.dbl-crt.on')
   await page.evaluate(()=>{
@@ -159,18 +160,19 @@ test('a last-pin out gets the full Channel 07 raid and next pitch cuts it short'
       if(document.querySelector('.dbl-crt.on'))return
       window.framesBy(40)
     }
-    throw Error('No last-pin broadcast')
+    throw Error('No broadcast')
   })
   await expect(page.locator('#game')).toHaveAttribute('data-mode','result')
-  await expect(tv).toHaveAttribute('data-clip','raid')
+  await expect(tv).toHaveAttribute('data-clip',clip)
   await expect(page.locator('body')).toHaveAttribute('data-broadcast','playing')
-  await advance(page,9040)
+  await advance(page,duration*850)
   await expect(tv).toBeVisible()
   await page.keyboard.press('Enter')
   await expect(tv).toHaveCount(0)
   await expect(page.locator('body')).toHaveAttribute('data-broadcast','stopped')
   expect(errors).toEqual([])
 })
+}
 
 test('the alley TV waits for the last pin, cancels on advance and lets the homer play out',async({page})=>{
   await page.setViewportSize({width:390,height:844})
