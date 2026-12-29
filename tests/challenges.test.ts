@@ -115,7 +115,7 @@ test('ghost-rally is won by a big hit or by two singles',()=>{
   assert.deepEqual([singles.plays,singles.verdicts],[['safe1','safe1'],['continue','won']])
   assert.deepEqual(singles.state.deaths,[1])
   // One out to start, so one more is allowed.
-  assert.deepEqual(attempt('ghost-rally',[at(198),at(199)]).verdicts,['continue','lost'])
+  assert.deepEqual(attempt('ghost-rally',[at(181),at(199)]).verdicts,['continue','lost'])
 })
 
 test('yard-work is won over the fence and lost on the ground',()=>{

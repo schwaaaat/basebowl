@@ -27,7 +27,10 @@ async function open(page:Page,query:string,flat=true){
     }
     window.drawn=[]
     const text=CanvasRenderingContext2D.prototype.fillText
-    CanvasRenderingContext2D.prototype.fillText=function(...args){window.drawn.push(args[0]);return text.apply(this,args)}
+    CanvasRenderingContext2D.prototype.fillText=function(...args){
+      if(this.canvas.width===512 && this.canvas.height===256)window.drawn.push(args[0])
+      return text.apply(this,args)
+    }
     let now=0, callbacks:FrameRequestCallback[]=[]
     performance.now=()=>now
     window.requestAnimationFrame=cb=>callbacks.push(cb)
@@ -174,7 +177,10 @@ test('P1-6: a bail with Esc held down replays as the same bail',async({page})=>{
 test('P1-7: the jumbotron returns to the ruling after a replay',async({page})=>{
   await open(page,'?seed=1',false)
   await play(page,162)
-  const board=()=>page.evaluate(()=>window.drawn.slice(window.drawn.lastIndexOf('BASEBOWL PARK')))
+  const board=()=>page.evaluate(()=>{
+    const i=Math.max(window.drawn.lastIndexOf('DEAD BALL LEAGUE  •  OFFICIAL CALL'),window.drawn.lastIndexOf('BASEBOWL PARK'))
+    return i>=0?window.drawn.slice(i):window.drawn.slice()
+  })
   const ruled=await board()
   expect(ruled).toContain('ALL TEN!')
   await page.keyboard.press('KeyR')

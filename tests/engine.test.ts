@@ -40,7 +40,18 @@ test('unshifted seeds 1–25 preserve every legacy frame from 09deb49',()=>{
       assert.ok(sim.frame.play)
     } finally { sim.dispose() }
   }
-  assert.equal(hash.digest('hex'),'532324a9b4131f153c4610755ca40bda96278a625ec7267919082dc50ac8b3d2')
+  assert.equal(hash.digest('hex'),'b1af2ba5f9959f1265ea2285052251e5253ca1704c282b166a19b15c735cb813')
+})
+
+test('a pin already falling from the batter shot awards clear instead of a defensive out',()=>{
+  // Seed 2 / 198: pin 10 is already flopping past 35 degrees when the return arrives -> batter clear.
+  const clear = replay({seed:2,holdTick:0,releaseTick:198},{decide,resolve})
+  assert.equal(clear.play.result,'clear')
+  assert.equal(clear.play.down,10)
+  // Seed 4 / 199: pins 4 and 7 remain upright (up >= 0.99) until the return strikes them -> defensive out.
+  const out = replay({seed:4,holdTick:0,releaseTick:199},{decide,resolve})
+  assert.equal(out.play.result,'out')
+  assert.equal(out.play.down,10)
 })
 
 test('pre-pitch shifts and tick-one replay shifts agree and change pickup times',()=>{

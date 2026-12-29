@@ -19,9 +19,11 @@ export function createView(host:HTMLElement){
   const guide=park.setPitchPreview?null:laneGuide(park.scene)
   const camera=new T.PerspectiveCamera(53,1,.12,170)
   const focus=new T.Vector3(),target=new T.Vector3(),position=new T.Vector3()
-  let scale=Math.min(low?1.25:1.5,devicePixelRatio),slow=0,baseFov=53
+  let scale=Math.min(low?1.25:1.5,devicePixelRatio),slow=0,baseFov=53,lastW=0,lastH=0
   function resize(){
     const w=host.clientWidth,h=host.clientHeight
+    if(!w||!h)return
+    lastW=w;lastH=h
     camera.aspect=w/h
     baseFov=camera.aspect<.85?62:camera.aspect>1.9?60:53
     camera.fov=baseFov
@@ -80,12 +82,13 @@ export function createView(host:HTMLElement){
       park.update(f)
     },
     draw(f:Frame,dt:number){
+      if(host.clientWidth!==lastW || host.clientHeight!==lastH)resize()
       const narrow=camera.aspect<.85
       const behind=pitching && (previewing || (!travel && f.play?.result!=='death'))
       guide?.update(f,!pitching && !travel && !f.play)
       // Frame the runner and the return until the rack fills the screen.
-      target.set(0,.5,narrow?-8:-5.15)
-      position.set(0,narrow?11:8.4,narrow?12:9)
+      target.set(0,.4,narrow?-6.8:-4.2)
+      position.set(0,narrow?11.4:8.9,narrow?12.6:9.6)
       if(behind){
         position.set(0,3.8,-19.2)
         target.set(0,.9,-1.5)

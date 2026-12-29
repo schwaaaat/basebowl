@@ -74,12 +74,14 @@ function launch(frame:Frame, variation:number, carryZone?:PitchZone){
   // A short reach catches the edge of an off-centre pitch. A full lean
   // squares up that same delivery. Only the launch direction changes.
   const deflection = variation * (.037 + .23*Math.sqrt(1-frame.lean))
+  const centerScale = lane===0 && carryZone!==undefined ? .7 : 1
   const angle = Math.atan2(target.x-frame.ball.x,frame.ball.z-target.z)
-    + (batAngle(CONTACT+offset)-lane*Math.PI/4)*(.55+.05*Math.abs(error)) + deflection + (frame.spin??0)*.018
+    + (batAngle(CONTACT+offset)-lane*Math.PI/4)*(.55+.05*Math.abs(error))*centerScale + deflection + (frame.spin??0)*.018
   const carry = carryZone==='outside' && lane===1 ? 1.05 : carryZone==='middle' && lane===0 ? 1.03 : 1
   const speed = (12+frame.lean*(18+12*Math.max(0,1-Math.abs(offset)/6)))*(1-.025*Math.abs(error))*carry*profile.exit
   const lift = Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*frame.lean*profile.loft
-  return {x:Math.sin(angle)*speed,y:lift*(19+4*variation),z:-Math.cos(angle)*speed}
+  const hrBoost = (frame.powerLocked!=null || carryZone!==undefined) && frame.lean>=.9 && Math.abs(Math.abs(offset)-9)<=1.5
+  return {x:Math.sin(angle)*speed,y:lift*(hrBoost?21.5+2*variation:19+4*variation),z:-Math.cos(angle)*speed}
 }
 
 type Options = Pick<Swing,'shift'|'pitchZone'|'weight'|'pitch'|'deadFans'>
@@ -149,10 +151,11 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
   const sphere = world.createCollider(R.ColliderDesc.ball(radius).setMass(initialMass).setFriction(.25)
     .setRestitution(.18).setActiveEvents(R.ActiveEvents.COLLISION_EVENTS),ball)
   let hit = 0, down = 0
-  let swung = false, bailed = false, returned = false
+  let swung = false, bailed = false, returned = false, returnContact = false
   let command:Throw|undefined
   let coastTicks = 0
   let diveOrigin:Vec|undefined
+  let defenseRequired = false
 
   function emit(kind:GameEvent['kind'],data:Partial<GameEvent>={}){
     frame.events.push({kind,tick:frame.tick,...data})
@@ -218,13 +221,19 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       frame.ballVel = {...ball.linvel()}
     }
     queue.drainCollisionEvents((a,b,started)=>{
-      if(frame.play || !started || frame.base || (a!==sphere.handle && b!==sphere.handle)) return
+      if(frame.play || !started || (a!==sphere.handle && b!==sphere.handle)) return
       const pin = pins.get(a===sphere.handle ? b : a)
       if(!pin) return
-      frame.base = pin.base
-      frame.arrivalTick = hit+Math.ceil(path*pin.base*HZ/runnerSpeed)
-      frame.originalArrivalTick = frame.arrivalTick
-      emit('rack',{base:pin.base,id:pin.id})
+      if(!frame.base){
+        frame.base = pin.base
+        frame.arrivalTick = hit+Math.ceil(path*pin.base*HZ/runnerSpeed)
+        frame.originalArrivalTick = frame.arrivalTick
+        emit('rack',{base:pin.base,id:pin.id})
+      } else if(returned && !returnContact && pin.base===frame.base){
+        returnContact = true
+        // Defense earns an out only if at least one standing pin is still upright (not already flopped past ~35°).
+        defenseRequired = frame.pins.some(p=>p.base===frame.base && !p.down && 1-2*(p.rot.x*p.rot.x+p.rot.z*p.rot.z)>.82)
+      }
     })
     bodies.forEach((body,i)=>{
       if(body.isSleeping()) return
@@ -321,7 +330,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     }
     const arrivalTick = updateDive(base,frame.arrivalTick,input.diveTick)
     if(tick===arrivalTick) emit('arrival',{base})
-    if(down===10 && !returned) return result('clear')
+    if(down===10 && (!returnContact || !defenseRequired)) return result('clear')
     if(down===10 || tick>=arrivalTick){
       return finish(decisions.resolve({base,arrivalTick,tick,down,clearTick:down===10?tick:undefined}))
     }

@@ -130,7 +130,8 @@ test('coasting past the ruling changes nothing that was ruled',()=>{
       const before = ruled()
       for(let tick=0;tick<3*HZ+40;tick++){
         checkFrame(sim.coast!(),`${label} coast ${tick}`)
-        assert.equal(sim.frame.events.length,0,label)
+        if(play.result==='homer') assert.ok(sim.frame.events.every(e=>e.kind==='fanHit'),label)
+        else assert.equal(sim.frame.events.length,0,label)
       }
       assert.deepEqual(sim.frame.play,play,label)
       assert.deepEqual(ruled(),before,label)
