@@ -1,52 +1,66 @@
 import { CONTACT, type Inning, type PitchDelivery, type Swing } from './contracts'
+import { plateX } from './swipe'
 
-function hash01(seed: number, salt: number): number {
-  let h = Math.imul((seed ^ salt) >>> 0, 0x9e3779b1) >>> 0
-  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b) >>> 0
-  return (h >>> 0) / 4294967296
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
+
+/** 0..1. The delivery is left out on purpose: a slightly better pitch meets the same batter, not a new dice roll. */
+function roller(seed: number, inning: Inning) {
+  const at = Math.imul(inning.batter, 0x85ebca6b) ^ Math.imul(inning.strikes * 4 + inning.outs + 1, 0xc2b2ae35)
+  return (salt: number) => {
+    let h = Math.imul(seed ^ 0x3a71, 0x9e3779b1) ^ at ^ Math.imul(salt, 0x27d4eb2f)
+    h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d)
+    h = Math.imul(h ^ (h >>> 12), 0x297a2d39)
+    return ((h ^ (h >>> 15)) >>> 0) / 4294967296
+  }
 }
 
 /**
  * Deterministic AI Batter brain for Pitch Mode.
  * Reacts to pitcher's ball weight, speed, horizontal aim, and lateral curve spin.
+ *
+ * Release offsets are from the engine's contact tick: 0 and ±18 are the three racks, ±9 is home-run lift,
+ * past ±24 the bat misses.
  */
 export function decideAiSwing(delivery: PitchDelivery, seed: number, inning: Inning): Swing {
-  const r1 = hash01(seed, 101 + inning.batter * 17 + inning.strikes * 7)
-  const r2 = hash01(seed, 211 + inning.batter * 31)
-  const r3 = hash01(seed, 307 + inning.outs * 13)
+  const roll = roller(seed, inning)
+  const { aimX, spin, speed, weight } = delivery
+  const finalX = plateX(delivery)
+  // The engine's own arrival time.
+  const contactTick = Math.max(120, Math.round(CONTACT / clamp(speed, 0.78, 1.25)))
+  const base = { seed, holdTick: 0, pitch: delivery, weight }
+  const swing = (offset: number, power: number): Swing =>
+    ({ ...base, releaseTick: contactTick + Math.round(offset), power: clamp(power, 0.25, 1) })
 
-  const spinScale = delivery.weight === 12 ? 0.55 : delivery.weight === 8 ? 0.44 : 0.36
-  const finalX = delivery.aimX + delivery.spin * spinScale
-  const contactTick = Math.max(120, Math.round(CONTACT / Math.max(0.75, Math.min(1.3, delivery.speed))))
-  const inside = finalX < -0.45
-
-  // Tight inside brushbacks: AI may bail, freeze and die (posthumous 1st!), or panic-swing early
-  if (inside) {
-    if (r1 < 0.42) {
-      return { seed, holdTick: 0, releaseTick: null, bailTick: Math.round(contactTick * 0.58), pitch: delivery, weight: delivery.weight }
-    }
-    if (r1 < 0.72) {
-      // Frozen leaning in -> takes fatal inside pitch!
-      return { seed, holdTick: 0, releaseTick: null, pitch: delivery, weight: delivery.weight }
-    }
-    // Early defensive hack
-    return { seed, holdTick: 0, releaseTick: contactTick - 22 - Math.floor(r2 * 14), pitch: delivery, weight: delivery.weight }
+  if (finalX < -0.45) {
+    // Speed gives no time to read it. A hook that starts over the plate looks like a strike until it is not.
+    const surprise = clamp(0.55 * clamp((speed - 0.82) / 0.4, 0, 1) + 0.6 * clamp((aimX - finalX) / 0.5, 0, 1), 0, 1)
+    const protect = inning.strikes >= 2 ? 0.2 : 0
+    const bail = 0.68 - 0.42 * surprise - protect
+    const freeze = 0.1 + 0.38 * surprise
+    const r = roll(1)
+    if (r < bail) return { ...base, releaseTick: null, bailTick: Math.round(contactTick * 0.58) }
+    // Leaning in with no swing. The engine does the rest.
+    if (r < bail + freeze) return { ...base, releaseTick: null }
+    return swing(-20 - roll(2) * 11, 0.4 + roll(3) * 0.3)
   }
 
-  // Sharp spin + high speed induce timing errors / whiffs; slow meatballs get crushed
-  const difficulty = Math.abs(delivery.spin) * 10 + Math.abs(delivery.speed - 1.0) * 18 + (Math.abs(finalX) > 0.25 ? 4 : 0)
-  const targets = [-18, 0, 18]
-  const targetOffset = targets[Math.floor(r2 * 3)]!
-  const missJitter = Math.round((r3 * 2 - 1) * (4 + difficulty))
-  const releaseTick = contactTick + targetOffset + missJitter
-  const power = Math.max(0.5, Math.min(1, 0.92 - Math.abs(delivery.spin) * 0.18 + (delivery.weight === 8 ? 0.05 : 0)))
+  const breaking = clamp((Math.abs(spin) - 0.2) / 0.8, 0, 1)
+  // A big hook is sometimes admired all the way in.
+  if (breaking > 0.4 && roll(4) < breaking * 0.18) return { ...base, releaseTick: null, bailTick: contactTick - 20 }
 
-  return {
-    seed,
-    holdTick: 0,
-    releaseTick,
-    power,
-    pitch: delivery,
-    weight: delivery.weight,
+  const lane = [-18, 0, 18][Math.floor(roll(5) * 3)]!
+  if (Math.abs(finalX) < 0.18 && Math.abs(spin) < 0.25 && speed < 1) {
+    const lift = weight === 8 ? 0.42 : weight === 12 ? 0.24 : 0.1
+    if (roll(6) < lift) return swing(roll(7) < 0.5 ? -9 : 9, 1)
+    return swing(lane + (roll(7) + roll(8) - 1) * 3, 0.92 + roll(9) * 0.08)
   }
+
+  // Heat gets him late, a change-up early. Break, pace and the corners all widen the miss.
+  const pace = clamp((speed - 1) / 0.22, -1, 1)
+  const corner = clamp((Math.abs(finalX) - 0.18) / 0.4, 0, 1)
+  const heavy = weight === 16 ? 1 : 0
+  const spread = 3 + 13 * breaking + 5 * Math.abs(pace) + 4 * corner + 2 * heavy
+  const offset = lane + pace * 5 + heavy * 1.5 + (roll(7) + roll(8) - 1) * spread
+  const power = 0.95 - 0.42 * breaking - 0.15 * corner - 0.1 * heavy - 0.05 * Math.abs(pace) - roll(9) * 0.2
+  return swing(offset, power)
 }
