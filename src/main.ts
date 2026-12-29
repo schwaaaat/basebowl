@@ -2,6 +2,7 @@ import css from './style.css?inline'
 document.head.appendChild(document.createElement('style')).textContent=css
 import { CONTACT,HZ,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
 import { decideAiSwing } from './aiBatter'
+import { COURSE, freshRush, multiplier, scoreShot, targetName } from './rush'
 import { decodeSwipe,type SwipeSample } from './swipe'
 import { formatReelSummary,freshReel,recordHighlight } from './highlights'
 import { CHALLENGES,challengeSeed,checkChallenge,createChallengeInning,loadCompletedChallenges,markChallengeComplete,type Challenge,type ChallengeProgress } from './challenges'
@@ -104,7 +105,13 @@ async function start(){
   const requested=params.get('seed')
   const replay=requested!==null && /^\d{1,9}$/.test(requested)
   let dailyMode=!replay && params.has('daily')
-  let pitching=!dailyMode && (params.get('mode')??document.body.dataset.playMode)==='pitch'
+  const startMode=dailyMode?'daily':params.get('mode')??document.body.dataset.playMode
+  let pitching=startMode==='pitch'
+  let rush=startMode==='rush'?freshRush():null, rushBest=load('rushBest')
+  let practice=startMode==='practice',drillSeed=1013,slow=true
+  const arcade=()=>!!rush||practice
+  const target=$('#target'),strip=$('#course')
+  const drill=$('#drill')
   let challenge:Challenge|undefined,progress:ChallengeProgress='continue',attemptPitch=0,splitSeen=false
   let completed=loadCompletedChallenges(),reel=freshReel()
   const deadFans=new Set<number>()
@@ -117,6 +124,8 @@ async function start(){
   let state=fresh(), beforeState=state, box=freshBox(), bestBeforeInning=best, recordChimed=false
   let seed=replay?Number(requested):dailyMode?dailyInfo.seed:nextPitch()
   if(!replay && !dailyMode && seed%5===0)seed++
+  if(rush)seed=COURSE[0].seed
+  if(practice)seed=drillSeed
   let sim=createSimulation(seed,decisions)
   let input:Swing={seed,holdTick:0,releaseTick:null}, lastInput:Swing|null=null
   let mode:'ready'|'pitch'|'flight'|'result'='ready', replaying=false
@@ -135,11 +144,11 @@ async function start(){
   let pointer:number|null=null,origin=0
   /** The release on the 12 lb clock the coaching is written for. Other weights cross the plate sooner or later. */
   const releaseRead=()=>input.releaseTick===null?null:input.releaseTick+CONTACT-(sim.frame.contactTick??CONTACT)
-  const shift=()=>challenge?challenge.shift:replay||dailyMode?undefined:nextShift
+  const shift=()=>challenge?challenge.shift:replay||dailyMode||arcade()?undefined:nextShift
   const currentWeight=():BallWeight|undefined=>pitching?delivery.weight:seed>1000?sim.frame.weight??weightForSeed(seed):undefined
   function syncJumbotron(headline?:string,detail?:string){
     view.setBoard?.({
-      runs:state.runs,outs:state.outs,strikes:state.strikes,
+      runs:rush?.points??state.runs,outs:state.outs,strikes:state.strikes,
       deaths:state.deaths.length,batter:state.batter,
       fanKills:deadFans.size,fanBonus:diehardBonus,weight:currentWeight(),
       ...(headline?{headline}:{}),...(detail?{detail}:{}),
@@ -151,12 +160,13 @@ async function start(){
   }
   function board(){
     game.dataset.seed=String(seed)
-    if(!pitching && !challenge && state.runs>best){best=state.runs;save('best',best)}
+    if(!pitching && !challenge && !arcade() && state.runs>best){best=state.runs;save('best',best)}
     bonus.hidden=!diehardBonus
     bonus.textContent='Diehard +'+diehardBonus
-    $('#runs').textContent=String(state.runs)
-    $('.score span').textContent=pitching?'AI runs':state.runs===1?'Run':'Runs'
-    $('#best').textContent=String(best)
+    $('#runs').textContent=String(rush?.points??(practice?box.hits:state.runs))
+    $('.score span').textContent=rush?'Pts':practice?'Hits':pitching?'AI runs':state.runs===1?'Run':'Runs'
+    $('#best').textContent=String(rush?rushBest:best)
+    updateCourse()
     $('#batter').textContent='Batter #'+String(state.batter).padStart(2,'0')
     $('#lost').textContent=state.deaths.length+' / 9 dead'
     streakEl.hidden=box.currentStreak<2
@@ -172,6 +182,21 @@ async function start(){
     })
     view.setInning?.(state)
     syncJumbotron()
+  }
+  function updateCourse(){
+    target.hidden=!arcade()
+    strip.hidden=!rush
+    if(practice)target.textContent='Practice · '+(slow?'Slow':'Live')+' · '+box.clears+' clears'
+    if(!rush)return
+    const shot=rush.shots.length,call=COURSE[shot]
+    target.textContent=call?'Aim '+targetName(call.target)+' ×'+multiplier(rush):rush.calls+'/10 called'
+    strip.replaceChildren(...COURSE.map(({target},i)=>{
+      const cell=document.createElement('span')
+      cell.textContent=i<shot?String(rush!.shots[i]):target+'B'
+      cell.className=i===shot?'current':i>shot?'future':rush!.shots[i]?'earned':'lost'
+      return cell
+    }))
+    strip.setAttribute('aria-label',call?'Pitch '+(shot+1)+' of 10. Aim for '+targetName(call.target):'Rack Rush complete')
   }
   function renderBox(){
     boxEl.hidden=!state.over || !!challenge
@@ -191,7 +216,7 @@ async function start(){
       ...(box.divesSaved?[`<span>Clutch dives <b>${box.divesSaved}</b></span>`]:[]),
       ...(box.bestStreak>=2?[`<span>Best streak <b>${box.bestStreak}</b></span>`]:[]),
     ]
-    const recordBadge=!pitching && state.runs>0 && state.runs>bestBeforeInning?'<div class="record-badge">New best</div>':''
+    const recordBadge=!pitching && (rush?rush.points:state.runs)>bestBeforeInning?'<div class="record-badge">New best</div>':''
     const dead=box.obituaries.length
       ? `<div class="memorial">Memorial: ${box.obituaries.map(o=>'#'+String(o.batter).padStart(2,'0')+(o.forcedRuns?' (+'+o.forcedRuns+')':'')).join(', ')}</div>`
       : ''
@@ -210,12 +235,13 @@ async function start(){
     const idle=next==='ready'||next==='result'
     pitchBtn.hidden=pitching || next==='pitch'
     pitchBtn.disabled=!idle
-    $('#pitch-btn span').textContent=progress!=='continue'?'Retry':state.over?'New inning':next==='result'?'Next pitch':'Pitch'
+    $('#pitch-btn span').textContent=progress!=='continue'?'Retry':state.over?(rush?'Run again':'New inning'):next==='result'?(practice?'Repeat':'Next pitch'):'Pitch'
+    drill.hidden=!practice||!idle
     weights.hidden=!pitching
     for(const el of weights.querySelectorAll('button'))el.disabled=!idle
     if(idle){
       delete game.dataset.batStep
-      label=state.over?'New inning':'Swing'
+      label=state.over&&!rush?'New inning':'Swing'
       hint=matchMedia('(pointer: coarse)').matches
         ?'Tap Pitch, hold at the 7 arrows, then release on a band'
         :'Press Enter for next pitch · Hold Space at the 7 arrows · Release on a band'
@@ -260,6 +286,13 @@ async function start(){
     el.style.left=needleX(CONTACT-1+(i?lift:-lift))+'%'
   })
   function markRelease(tick:number|null){
+    const trace=$('#trace')
+    trace.hidden=tick===null || state.over
+    if(tick!==null){
+      const delta=tick-CONTACT
+      trace.style.setProperty('--release',Math.min(99,Math.max(1,50+delta*100/64))+'%')
+      trace.setAttribute('aria-label','Release '+Math.abs(delta)+' ticks '+(delta<0?'before':'after')+' center')
+    }
     lastMark.hidden=tick===null
     const label=$('#previous')
     if(tick===null){label.textContent='';return}
@@ -271,7 +304,7 @@ async function start(){
     label.textContent='Last '+tick+' · '+zone
   }
   function finish(play:Play){
-    liveCoast=!replaying && play.result==='homer'
+    liveCoast=!replaying && !arcade() && play.result==='homer'
     combo=0
     if(play.result==='death' && !reduced.matches){
       field.animate([{filter:'grayscale(1)'},{filter:'grayscale(1)',offset:.52},{filter:'none'}],470)
@@ -293,7 +326,17 @@ async function start(){
     }
     const prevTurkeys=box.turkeys
     beforeState=state
+    const shot=rush?scoreShot(rush,play):null
+    if(shot){
+      rush=shot.next
+      if(shot.done&&rush.points>rushBest){
+        rushBest=rush.points
+        save('rushBest',rushBest)
+        audio.fanfare?.('record')
+      }
+    }
     state=apply(state,play)
+    if(arcade())state={...state,over:!!shot?.done}
     const dived=Boolean(sim.frame.dive)
     const diveSaved=dived && sim.frame.dive?.quality==='perfect' && play.result==='safe'
     box=recordPlay(box,beforeState,play,state,{bailed:Boolean(input.bailTick),dived,diveSaved})
@@ -314,7 +357,7 @@ async function start(){
       inningPitchOuts++
       if(beforeState.strikes===2 && ['whiff','taken','foul'].includes(play.result))inningPitchK++
     }
-    if(state.over && !challenge){
+    if(state.over && !challenge && !arcade()){
       if(!pitching){
         const rec=recordInning(career,state,{...box,fanKills:inningFanKills,bestFanCombo:inningBestCombo,fanBonus:inningFanBonus},dailyMode?{dailyDate:dailyInfo.date,dailySeed:dailyInfo.seed}:{})
         career=rec.next
@@ -333,7 +376,7 @@ async function start(){
       }
     }
     board()
-    if(!pitching && !challenge && !recordChimed && state.runs>bestBeforeInning && state.runs>0){
+    if(!pitching && !challenge && !arcade() && !recordChimed && state.runs>bestBeforeInning && state.runs>0){
       recordChimed=true
       audio.fanfare?.('record')
     }
@@ -343,11 +386,11 @@ async function start(){
     if(box.turkeys>prevTurkeys){audio.fanfare?.('turkey');punch('Turkey!')}
     const prevShift=nextShift
     nextShift=chooseShift(box.history,state)
-    if(!pitching && !challenge && !replay && !dailyMode && nextShift!==prevShift)audio.fanfare?.('shift')
-    if(!pitching && input.releaseTick!==null)markRelease(releaseRead())
+    if(!pitching && !challenge && !arcade() && !replay && !dailyMode && nextShift!==prevShift)audio.fanfare?.('shift')
+    if(!pitching)markRelease(releaseRead())
     if(box.turkeys>prevTurkeys)crt.play('turkey',{seed})
     else if(play.result==='clear')crt.play('clear',{seed})
-    else if(play.result==='homer')crt.play('homer',{seed,subtitle:'NO SAFETY NETS · DIEHARD FANS'})
+    else if(play.result==='homer')crt.play('homer',{seed,subtitle:arcade()?'OUT OF THE PARK':'NO SAFETY NETS · DIEHARD FANS'})
     else if(play.result==='death')crt.play('death',{seed,subtitle:'BATTER #'+String(beforeState.batter).padStart(2,'0')+' · FIRST AWARDED'})
     else if(play.result==='foul')crt.play('foul',{seed})
     else if(play.result==='out')crt.play('out',{seed})
@@ -390,12 +433,16 @@ async function start(){
       game.dataset.tone=progress==='won'?'win':'out'
     }
     if(pitching)$('#coaching').textContent=title+' · '+(state.runs-beforeState.runs)+' runs allowed'
+    if(shot){
+      $('#headline').textContent=shot.done?'Rack Rush · '+shot.next.points+' pts':title+' · +'+shot.points
+      $('#ruling').textContent=shot.label+' · '+(shot.done?'Final ball +'+shot.points:'Ball '+shot.next.shots.length+'/10')
+    }
     lastTelemetry=input.pitch?deliveryRead(input.pitch)+' · '+formatWeightBadge(input.pitch.weight):tel.detail
     telemetryEl.textContent=lastTelemetry
     renderBox()
     lastReplayable=contactTick>0 || play.result==='death'
     replayBtn.hidden=!lastReplayable
-    lastBoardTitle=(box.turkeys>prevTurkeys?'TURKEY!':title).toUpperCase()
+    lastBoardTitle=(shot?shot.label+' +'+shot.points:box.turkeys>prevTurkeys?'TURKEY!':title).toUpperCase()
     lastBoardDetail=tel.primary
     syncJumbotron(lastBoardTitle,lastBoardDetail)
     coastRemaining=0
@@ -441,9 +488,9 @@ async function start(){
     if(challenge)mission.textContent=challenge.title+' · '+challenge.brief
   }
   function setRole(){
-    const role=pitching?'pitch':challenge?'challenges':'bat'
+    const role=rush?'rush':practice?'practice':pitching?'pitch':challenge?'challenges':'bat'
     game.dataset.role=role
-    modes.textContent=challenge?'Clutch':pitching?'Pitch':'Bat'
+    modes.textContent=rush?'Rush':practice?'Drill':challenge?'Clutch':pitching?'Pitch':'Bat'
     view.setPlayMode(pitching?'pitch':'bat')
     view.setDeadFans(deadFans)
     showMission()
@@ -458,7 +505,9 @@ async function start(){
     beforeState=state;box=freshBox();bestBeforeInning=best;recordChimed=false
     markRelease(null);nextShift='center';lastInput=null;lastMilestones=[];lastBoardTitle='';lastBoardDetail='';lastTelemetry=''
     rest=0
-    if(challenge)seed=challengeSeed(challenge,0)
+    if(rush){rush=freshRush();seed=COURSE[0].seed;bestBeforeInning=rushBest}
+    else if(practice)seed=drillSeed
+    else if(challenge)seed=challengeSeed(challenge,0)
     else if(dailyMode){dailyInfo=dailySeed();seed=dailyInfo.seed}
     else if(replay){seed=Number(requested)}
     else{seed=nextPitch();if(seed%5===0)seed++}
@@ -473,10 +522,22 @@ async function start(){
     change('ready')
   }
   function switchMode(role:string,choice?:Challenge){
+    rush=role==='rush'?freshRush():null
+    practice=role==='practice'
     pitching=role==='pitch'
     dailyMode=role==='daily'
     challenge=choice
     dialog.close()
+    resetToNewInning()
+  }
+  $('#tempo').onclick=()=>{
+    slow=!slow
+    $('#tempo').textContent=slow?'Go live':'Slow down'
+    updateCourse()
+  }
+  $('#vary').onclick=()=>{
+    const sequence=[1013,1002,1007,1005]
+    drillSeed=sequence[(sequence.indexOf(drillSeed)+1)%sequence.length]
     resetToNewInning()
   }
   dailyBtn.onclick=()=>switchMode(dailyMode?'bat':'daily')
@@ -577,7 +638,8 @@ async function start(){
         resetToNewInning()
       }else{
         sim.dispose()
-        seed=challenge?challengeSeed(challenge,++attemptPitch):(replay||dailyMode)?seed+1:nextPitch()
+        if(arcade()){state=fresh();board()}
+        seed=rush?COURSE[rush.shots.length].seed:practice?drillSeed:challenge?challengeSeed(challenge,++attemptPitch):(replay||dailyMode)?seed+1:nextPitch()
         game.dataset.seed=String(seed)
         sim=createSimulation(seed,decisions,{shift:shift()})
       }
@@ -675,7 +737,7 @@ async function start(){
   game.onpointerdown=e=>{
     const el=e.target as Element
     if(el.closest('#bail')){bail();return}
-    if(el.closest('#verdict-actions,#pitch-btn,#weights'))return
+    if(el.closest('#verdict-actions,#pitch-btn,#weights,#drill'))return
     if(e.button || !e.isPrimary || el.closest('nav') || pointer!==null)return
     if(document.activeElement instanceof HTMLElement && document.activeElement.closest('nav'))document.activeElement.blur()
     e.preventDefault()
@@ -728,7 +790,7 @@ async function start(){
       if(/^Digit[123]$/.test(key))adjust({weight:([8,12,16] as const)[Number(key[5])-1]})
     }
     if((e.code==='Enter'||e.code==='KeyN') && !e.repeat){
-      if(document.activeElement?.matches('nav button:focus-visible'))return
+      if(document.activeElement?.matches('nav button:focus-visible,#drill button:focus-visible,#verdict-actions button:focus-visible'))return
       if(!pitching && (mode==='ready'||mode==='result'||replaying)){
         e.preventDefault()
         if(pointer===null)begin(true)
@@ -736,7 +798,7 @@ async function start(){
       return
     }
     if(e.code!=='Space'||e.repeat)return
-    if(document.activeElement?.matches('nav button:focus-visible,#pitch-btn:focus-visible'))return
+    if(document.activeElement?.matches('nav button:focus-visible,#pitch-btn:focus-visible,#drill button:focus-visible,#verdict-actions button:focus-visible'))return
     e.preventDefault()
     if(pointer!==null)return
     if(pitching){bowl(delivery);return}
@@ -760,7 +822,13 @@ async function start(){
     const locked=input.powerTick!==undefined
     const pct=Math.round((input.power??0)*100)
     if(f.inside && f.tick>=44)setCue('danger','Bail!')
-    else if(locked)setCue(pct>=95?'crush':'aim','Release on band!',pct)
+    else if(locked){
+      const offset=f.tick+1-(f.contactTick??CONTACT)
+      const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE)))
+      const onPlate=Math.abs(offset)<=WINDOW
+      const label=Math.abs(Math.abs(offset)-SIDE/2)<=1?'◆ HR':['3B','2B','1B'][lane+1]
+      setCue(pct>=95?'crush':'aim',onPlate?label+' · Release!':offset<0?'Release on band!':'Late',pct)
+    }
     else if(input.holdTick!==Infinity)setCue('aim','Release on band!')
     else{
       const late=f.tick-arrowTick(f)
@@ -862,7 +930,8 @@ async function start(){
   function playbackRate(t:number){
     if(mode==='pitch'){
       if(input.holdTick===Infinity || input.powerTick!==undefined){
-        return t<70?.95:t<135?.55:.46
+        const rate=t<70?.95:t<135?.55:.46
+        return practice&&slow&&t>=70?rate*.6:rate
       }
       return t<130?1.45:.42
     }

@@ -334,3 +334,44 @@ nav #modes{display:flex;align-items:center}
  #cue[data-tone=crush],#cue[data-tone=now]{animation:cue .16s ease-out}
  @keyframes cue{from{transform:scale(1.14)}}
 }
+
+/* Results only. Leave the lane as the single timing reference during the pitch. */
+#trace{position:relative;height:18px;margin:13px 0 5px;background:#2a4055;border-radius:3px;font:700 13px/18px 'Barlow Condensed';text-align:center;color:var(--ink)}
+#trace span,#trace i,#trace b{position:absolute;transform:translateX(-50%);top:0}
+#trace span{width:20.3125%;border-radius:2px}
+#trace span:nth-child(1){left:21.875%;background:#55cef2}
+#trace span:nth-child(2){left:50%;background:var(--green)}
+#trace span:nth-child(3){left:78.125%;background:#ff9670}
+#trace i{background:var(--sun);width:7px;height:7px;top:6px;transform:translateX(-50%) rotate(45deg)}
+#trace i:nth-of-type(1){left:35.9375%}
+#trace i:nth-of-type(2){left:64.0625%}
+#trace b{left:var(--release);height:100%;width:2px;background:white;box-shadow:0 0 0 1px #0a1b2f}
+#trace b:before{content:'';position:absolute;left:-5px;top:-9px;border:6px solid transparent;border-top:7px solid white}
+#mode-picker{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+#mode-picker button{padding:4px;font-size:15px}
+#game:is([data-role=rush],[data-role=practice]) :is(#bases,.counts,#status),
+#game[data-role=practice] .record{display:none}
+#target{font:italic 900 clamp(17px,2.1vw,28px)/1 'Barlow Condensed';color:var(--sun);padding:0 .55em;white-space:nowrap}
+#course{display:flex;position:absolute;top:calc(var(--edge) + 65px);left:50%;transform:translateX(-50%);z-index:2;gap:2px;pointer-events:none}
+#course span{font:700 15px/24px 'Barlow Condensed';text-align:center;background:#112339e8;width:29px;color:white;border-radius:2px}
+#course .current{background:var(--sun);color:var(--ink)}
+#course .lost{color:#ff8d78}
+#course .earned{color:var(--green)}
+#course .future{color:#b7cadc}
+#game:is([data-role=rush],[data-role=practice]) #scout{top:98px}
+#drill{display:flex;gap:6px;margin-bottom:6px}
+#drill button{flex:1;background:#243d54;border:1px solid #597091;border-radius:4px;padding:7px;color:white;font:700 16px 'Barlow Condensed';text-transform:uppercase}
+#game[data-role=practice][data-mode=result] #verdict{bottom:138px}
+@media(max-width:850px){
+ #course{top:calc(var(--edge) + 108px)}
+ #game:is([data-role=rush],[data-role=practice]) #scout{top:160px}
+}
+@media(max-height:550px){
+ #course{top:60px}
+ #game:is([data-role=rush],[data-role=practice]) #scout{top:91px;font-size:11px}
+ #game[data-role=practice][data-mode=result] #verdict{bottom:126px;max-height:calc(100dvh - 202px)}
+ #game[data-role=rush][data-mode=result] #verdict{max-height:calc(100dvh - 182px)}
+}
+@media(max-width:650px) and (max-height:550px){
+ #course{left:var(--edge);transform:none}
+}

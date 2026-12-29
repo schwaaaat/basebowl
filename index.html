@@ -43,6 +43,7 @@
     </div>
     <section id="board" aria-label="Score">
       <div class="score"><b id="runs">0</b><span>Runs</span></div>
+      <strong id="target" hidden></strong>
       <div class="counts"><div>Outs <i id="outs"></i></div><div>Strikes <i id="strikes"></i></div></div>
       <div id="bases" aria-label="Bases"><i></i><i></i><i></i></div>
       <div class="record">Best <b id="best">0</b></div>
@@ -53,14 +54,20 @@
       <button id="help" aria-label="How to play">?</button>
     </nav>
   </header>
+  <div id="course" hidden></div>
   <div id="status"><span id="batter"></span><span id="lost"></span><span id="streak" hidden></span><span id="daily-tag" hidden>Daily</span><span id="replay-tag" hidden>Replay</span><span id="bonus" hidden></span></div>
   <aside id="live" hidden><div id="leave"></div><strong id="call"></strong><span id="detail"></span><div id="race"><i></i><s id="dive-zone"></s></div><div id="dive-cue" hidden>Dive now! <kbd>Space</kbd></div></aside>
   <section id="panel">
     <div id="verdict" aria-live="polite" hidden>
       <div id="headline"></div><div id="ruling"></div><div id="coaching"></div><div id="telemetry"></div><div id="box" hidden></div>
+      <div id="trace" hidden>
+        <span>3B</span><span>2B</span><span>1B</span>
+        <i></i><i></i><b></b>
+      </div>
       <div id="verdict-actions"><button id="replay" type="button" hidden>Instant replay <kbd>R</kbd></button><button id="highlight" hidden></button></div>
     </div>
     <div id="console">
+      <div id="drill" hidden><button id="tempo">Go live</button><button id="vary">Change pitch</button></div>
       <div id="meter">
         <div id="labels"><span>3rd <em>early</em></span><span>2nd <em>on time</em></span><span>1st <em>late</em></span></div>
         <div id="rail">
@@ -89,16 +96,18 @@
   <h2 id="how-title">Game modes</h2>
   <div id="mode-picker">
     <button data-mode="bat">Bat</button><button data-mode="pitch">Pitch</button><button data-mode="challenges">Challenges</button>
+    <button data-mode="rush">Rack Rush</button><button data-mode="practice">Practice</button>
   </div>
   <p id="mode-note">Changing modes starts a fresh inning.</p>
   <div id="challenges" hidden></div>
   <button id="clear-stands" hidden>Clear stands</button>
   <h2>Rules &amp; controls</h2>
+  <p><b>Rack Rush</b> · Ten pitches. Reach the called base for a 10-point bonus. Consecutive calls multiply the payout up to ×3. Safe scores 10, all ten scores 20, a homer scores 15 and breaks the chain.</p>
+  <p><b>Practice</b> · Repeat a pitch, switch speeds or try the next weight. No outs or records. The white pointer after each swing marks your release.</p>
   <p><b>Bat</b> · Press <kbd>Enter</kbd> (or <kbd>N</kbd> / tap Pitch) to deliver the pitch. Hold <kbd>Space</kbd> (or Swing) as the ball crosses the seven arrows to lock power, then release on a plate band. Early aims for third, center for second, late for first.</p>
   <p><b>Pitch</b> · Keep the AI from scoring. Choose a weight and swipe up the lane. Curve the swipe to add spin. Or use 1 / 2 / 3 for weight, ← / → for aim, Q / E for spin and Space to bowl.</p>
   <p>Each new spectator struck by a home run adds one run. The stands stay that way until you clear them.</p>
-  <p>Aim for the middle of each zone. For a home run, hold from the start and release on a <b>gold diamond</b> between zones. Miss the gap and you risk a fair out. The small white triangle marks your last swing.</p>
-  <p>For the classic full-power swing, hold Space or press the field from the start and release on a band.</p>
+  <p>Aim for the middle of each zone. For a home run, lock full power at the arrows and release on a <b>gold diamond</b> between zones. Miss the gap and you risk a fair out.</p>
   <p><b>Watch for inside pitches.</b> Bail with Esc or slide your finger up to take a strike. Lean too long and your batter gets first posthumously.</p>
   <p><b>Drop all ten</b> to secure the base. Leave pins up and the defense bowls them back. Beat the last pin to stay safe. A tie is yours. Optional: tap once in the gold zone near arrival for a clutch head-first dive.</p>
   <p>Score runs by crossing home. A fair miss is an out. Three strikes make an out. Three outs or nine deaths end the inning. Press <kbd>R</kbd> for instant replay or <kbd>M</kbd> to toggle sound.</p>

@@ -54,3 +54,9 @@ body{margin:0;background:#020906}
  #title small{display:none}
  #choices button{min-height:36px}
 }
+#side-games{display:flex;width:88%;gap:3%}
+#choices #side-games button{width:48%;padding:.34em 0;text-align:center;font-size:min(2vw,4.3vh);background:#041512b8;border:2px solid #fff2cf88}
+#choices #side-games button:is(:hover,:focus-visible){background:#ac291a}
+@media(max-aspect-ratio:1/1){
+ #choices #side-games button{font-size:min(5vw,3.2vh);min-height:38px}
+}
