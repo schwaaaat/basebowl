@@ -3,6 +3,7 @@ import {cosmos,renderCosmos} from './cosmos'
 import {grave,renderGrave} from './grave'
 import {bleachers,renderBleachers} from './bleacherTV'
 import {court,renderCourt} from './court'
+import {transit,renderTransit} from './transit'
 import type {Foley} from './foley'
 
 export type Cue = 'clear'|'foul'|'death'|'homer'|'out'|'safe'|'split'|'dive'|'turkey'|'cleanExit'|'fielderDown'|'miss'|'whiff'
@@ -20,6 +21,7 @@ const shows=[
   pack('After Hours',grave,renderGrave),
   pack('Cheap Seats',bleachers,renderBleachers),
   pack('League Affairs',court,renderCourt),
+  pack('Road Reels',transit,renderTransit),
 ]
 // Interleave the production units. Seeing the same ruling several times in a
 // row should still change the art direction and type of joke.
