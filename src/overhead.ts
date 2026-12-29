@@ -136,7 +136,7 @@ export function overhead(canvas:HTMLCanvasElement){
   }
   resize()
   window.addEventListener('resize',resize)
-  function draw(f:Frame,dt:number){
+  function draw(f:Frame,dt:number,review=false){
     if(w!==canvas.clientWidth || h!==canvas.clientHeight)resize()
     if(!w || !h)return
     const travel=!preview && f.tick>follow.contactTick
@@ -146,7 +146,7 @@ export function overhead(canvas:HTMLCanvasElement){
     const laneScale=Math.min(w*.098,h*(portrait?.034:.038))
     let size=laneScale,x=portrait?.36:0,z=-(portrait?.212:.19)*h/size
     if(box){
-      size=Math.min(w/(box.width+1.25),h*(portrait?.52:.7)/(box.depth+1))
+      size=Math.min(w/(box.width+(review?.55:1.25)),h*(portrait?.52:review?.82:.7)/(box.depth+1))
       x=box.x;z=box.z
     }else if(travel){
       const lead=f.play?0:.1

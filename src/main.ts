@@ -5,7 +5,8 @@ import { decideAiSwing } from './aiBatter'
 import { COURSE, freshDuel, freshRush, multiplier, rounds, scoreShot, scoreTurn, targetName, winner } from './rush'
 import { CAMPAIGN } from './campaign'
 import { nextChallenge } from './challenges'
-import { controller } from './pad'
+import { controller,feedbackMotor } from './pad'
+import { strike,closeRace,finishCamera } from './impact'
 import { ARROW_PLATEAU_TICKS, computeReleaseVisual } from './laneTiming'
 import { dashWindow } from './engine'
 import { decodeSwipe,type SwipeSample } from './swipe'
@@ -105,9 +106,24 @@ if(!('closedBy' in HTMLDialogElement.prototype)){
 async function start(){
   await initEngine()
   const view=createView($('#field'))
+  const motor=feedbackMotor()
+  const review=finishCamera()
+  const reviewTag=document.createElement('div')
+  reviewTag.id='finish-review'
+  reviewTag.hidden=true
+  game.append(reviewTag)
+  function endReview(){
+    if(!reviewTag.hidden){
+      view.update(sim.frame)
+      needsRedraw=true
+      reviewTag.hidden=true
+    }
+    review.reset()
+  }
   const crt=createBowlingScreen(game)
   let pendingClip:BowlingClip|undefined, splitLabel='', clipAge=0
   function dismissClip(){
+    endReview()
     pendingClip=undefined
     splitLabel=''
     crt.dismiss()
@@ -639,6 +655,7 @@ async function start(){
     syncJumbotron()
   }
   function openHelp(){
+    motor.stop()
     dismissClip()
     if(mode==='pitch' && input.releaseTick===null)bail()
     if(challenge)showChallenges()
@@ -665,6 +682,7 @@ async function start(){
     needsRedraw=true
   })
   document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)motor.stop()
     audio.pause?.(document.hidden || dialog.open)
   })
   function begin(deliverOnly=false,bowl?:PitchDelivery){
@@ -821,6 +839,7 @@ async function start(){
     const el=e.target as Element
     if(el.closest('#bail')){bail();return}
     if(el.closest('#verdict-actions,#pitch-btn,#weights,#drill'))return
+    if(review.active && !reviewTag.hidden && !el.closest('nav')){endReview();return}
     if(e.button || !e.isPrimary || el.closest('nav') || pointer!==null)return
     if(document.activeElement instanceof HTMLElement && document.activeElement.closest('nav'))document.activeElement.blur()
     e.preventDefault()
@@ -864,6 +883,7 @@ async function start(){
   }
   function keyAction(code:string,prevent=()=>{}){
     if(dialog.open)return
+    if(review.active && (code==='Space'||code==='Escape')){prevent();endReview();return}
     if(code==='KeyM'){toggleMute();return}
     if(code==='KeyR' && mode==='result'){startReplay();return}
     if(code==='Escape'){cancelInput();return}
@@ -911,6 +931,7 @@ async function start(){
     if(!pad)return
     const {pressed}=pad
     if(pad.disconnected){
+      motor.stop()
       if(padSwing)bail()
       padSwing=false
       return
@@ -929,6 +950,7 @@ async function start(){
       return
     }
     if(pressed(9)){openHelp();return}
+    if(pressed(0)||pressed(2))motor.arm()
     if(pointer!==null)return
     if(document.activeElement instanceof HTMLButtonElement)document.activeElement.blur()
     if(pressed(0)){
@@ -987,17 +1009,26 @@ async function start(){
   }
   function advance(){
     const f=sim.step(input)
+    if(!replaying && !reduced.matches && returnTick)review.record(f)
     if(f.dashTick===f.tick){
       audio.fanfare?.('swipe')
       punch('Sprint!')
     }
     for(const e of f.events){
       audio.event(e)
+      if(!replaying && !reduced.matches){
+        if(e.kind==='pitch')motor.pulse(.08,.04,220)
+        if(e.kind==='powerLock')motor.pulse(.04,.18,36)
+        if(e.kind==='rack')motor.pulse(.52,.77,78,true)
+        if(e.kind==='pin')motor.pulse(.12,.48,32)
+        if(e.kind==='dive')motor.pulse(.27,.17,138)
+      }
       if(e.kind==='contact'){
         change('flight','','');contactTick=e.tick;contactQuality=e.quality
-        const force=(e.quality??0)*(e.power??f.lean)
-        freeze=.055+.018*Math.max(0,(force-.75)/.25)
-        if(force>=.85){
+        const {clean,hold,force}=strike(e)
+        freeze=reduced.matches?.035:hold
+        if(!replaying && !reduced.matches)motor.pulse(force,.28+clean*.65,55+force*102,true)
+        if(clean>=.85){
           punch('Squared up!')
           light((releaseRead()??CONTACT)-CONTACT)
         }
@@ -1082,6 +1113,10 @@ async function start(){
       return t<130?1.45:.42
     }
     if(t-contactTick<13)return replaying?.45:.7
+    if(returnTick && !reduced.matches && closeRace(sim.frame)){
+      const left=sim.frame.arrivalTick!-t
+      return left<19?.43:.69
+    }
     if(replaying)return returnTick?.72:.95
     if(!pitching && dashWindow(sim.frame))return 1
     // Don't fast-forward through the only actionable part of a long race.
@@ -1094,6 +1129,7 @@ async function start(){
       if(e.kind!=='fanHit' || e.seat===undefined)continue
       // The replay and arcade modes share the spectacle, never the run bonus.
       audio.event(e)
+      if(liveCoast && !reduced.matches)motor.pulse(.62,.33,90,true)
       if(!liveCoast || fallenFans().has(e.seat))continue
       fallenFans().add(e.seat)
       if(arcade())continue
@@ -1149,6 +1185,18 @@ async function start(){
           advance()
         }
         feedback(sim.frame)
+      }else if(mode==='result' && review.active){
+        const shot=review.sample(dt)
+        if(shot){
+          if(reviewTag.hidden){
+            reviewTag.textContent='Photo finish   /   '+review.caption
+            reviewTag.hidden=false
+          }
+          view.update(shot)
+          view.draw(shot,dt,true)
+          return requestAnimationFrame(render)
+        }
+        if(!review.active)endReview()
       }else if(mode==='result' && rest<restLimit() && sim.coast){
         coastRemaining+=dt
         const stepCost=1/HZ
@@ -1165,7 +1213,7 @@ async function start(){
           audio.sync?.(sim.frame)
         }
       }
-      if(mode==='result')cueClip(dt)
+      if(mode==='result' && !review.active)cueClip(dt)
       if(rest<restLimit() || swipe.length)view.draw(sim.frame,dt)
       if(mode==='result'||mode==='ready')rest+=dt
     }

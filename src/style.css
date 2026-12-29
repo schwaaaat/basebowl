@@ -395,3 +395,13 @@ dialog button:focus{outline:3px solid var(--sun);outline-offset:2px}
  #game[data-mode=result] #trace{margin-top:10px}
  #game[data-mode=result] #verdict{touch-action:pan-y}
 }
+
+#finish-review{
+ position:absolute;z-index:3;left:50%;transform:translateX(-50%);
+ top:94px;padding:8px 16px;border-left:5px solid var(--hot);background:#081828f2;
+ white-space:pre;color:var(--sun);font:italic 900 21px/1 'Barlow Condensed',sans-serif;
+ text-transform:uppercase;letter-spacing:.055em;pointer-events:none
+}
+#game:has(#finish-review:not([hidden])) :is(#status,#impact,#verdict,#mission,#course){visibility:hidden}
+@media(max-width:850px){#finish-review{top:calc(112px + max(10px,env(safe-area-inset-top)));font-size:18px}}
+@media(max-height:550px){#finish-review{top:57px;font-size:16px;padding:5px 12px}}

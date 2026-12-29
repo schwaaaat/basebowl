@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {strike, closeRace} from './impact'
 import { center,CONTACT,type Base,type BoardState,type Frame,type Inning,type Park,type PitchPreview } from './contracts'
 import { sampleLaneCurve } from './swipe'
 import { createPark } from './park'
@@ -38,6 +39,8 @@ export function createView(host:HTMLElement){
   let lane:Base=2,loft=false
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   const offset=new T.Vector3()
+  let force=0, direction=0, reviewAngle=false
+  const recoil=new T.Vector3()
   return {
     setPlayMode(mode:'bat'|'pitch'){
       pitching=mode==='pitch'
@@ -59,18 +62,22 @@ export function createView(host:HTMLElement){
     },
     update(f:Frame){
       follow.update(f)
-      if(f.tick===0){lastTick=-1;aftermath=fovKick=push=0;loft=false}
+      if(f.tick===0){force=0;lastTick=-1;aftermath=fovKick=push=0;loft=false}
       const contact=f.events.find(e=>e.kind==='contact')
       if(contact){
         const v=f.ballVel
         loft=!!v && v.y>5
         // Lock the initial line of sight. Nearest rack changes halfway to second.
         lane=!v||Math.abs(v.x)<Math.abs(v.z)*.42?2:v.x>0?1:3
-        if(!reduced)fovKick=1+2.8*(contact.power??.7)*(contact.quality??.5)**2
+        if(!reduced){
+          force=strike(contact).force
+          direction=(v?.x??0)/Math.max(1,Math.hypot(v?.x??0,v?.z??0))
+          fovKick=-force*3.6
+        }
       }
       park.update(f)
     },
-    draw(f:Frame,dt:number){
+    draw(f:Frame,dt:number,review=false){
       if(host.clientWidth!==lastW || host.clientHeight!==lastH)resize()
       const narrow=camera.aspect<.85
       const travel=f.tick>follow.contactTick
@@ -113,12 +120,14 @@ export function createView(host:HTMLElement){
             .multiplyScalar(14+rise*2-(narrow?7.6:9)*stands+reveal*(narrow?3:2.4))
           position.copy(target).add(offset)
         } else if(f.base){
+          const tight=review || (!reduced && !narrow && closeRace(f))
+          if(review)yaw=lane===1?-.66:lane===3?.44:.59
           const box=follow.race(f,yaw)
-          const tilt=narrow?.88+.06*approach:.76
+          const tilt=review?(narrow?.71:.44):narrow?.88+.06*approach:tight?.56:.76
           const sin=Math.sin(tilt),cos=Math.cos(tilt)
           // Fit the near edge too. Reserve the top of a phone for the live
           // leave/race card and enough depth for a head-first finish.
-          const span=Math.max((box.width+.5)/camera.aspect,(box.depth*sin+1.8)/(narrow?.62:.78))
+          const span=Math.max((box.width+.5)/camera.aspect,(box.depth*sin+1.8)/(narrow?.62:review?.91:.78))
           const range=span/(2*Math.tan(baseFov*Math.PI/360))+box.depth*cos*.38
           target.set(box.x,.65,box.z)
           offset.set(Math.sin(yaw)*cos,sin,Math.cos(yaw)*cos)
@@ -137,11 +146,24 @@ export function createView(host:HTMLElement){
       }
       // Pitch mode cuts across the diamond on the hit, avoiding a 180-degree
       // orbit through the action. Otherwise keep the optical axis continuous.
-      const cut=pitching && travel && lastTick<=follow.contactTick
+      const cut=reviewAngle!==review || pitching && travel && lastTick<=follow.contactTick
+      reviewAngle=review
       const speed=f.base?10:loft?11:13
       const k=lastTick<0 || cut || behind || (!travel && !f.play) ? 1 : 1-Math.exp(-Math.min(dt,.08)*speed)
+      // Bounded, one-way kick opposite the hit. Remove the previous offset
+      // before following so camera motion never accumulates across frames.
+      camera.position.sub(recoil)
+      recoil.set(0,0,0)
       focus.lerp(target,k)
       camera.position.lerp(position,k)
+      if(force && !review && !f.play){
+        const t=(f.tick-follow.contactTick)/120
+        if(t>=0 && t<.21){
+          const impulse=force*Math.exp(-t*16)
+          recoil.set(-direction*.48,.19,.38).multiplyScalar(impulse)
+          camera.position.add(recoil)
+        }else force=0
+      }
       camera.lookAt(focus)
       // On short phones the two fixed score rows and live card can occupy
       // nearly half the viewport. A homer stays between the TV and verdict.
@@ -161,7 +183,7 @@ export function createView(host:HTMLElement){
       const lean=!reduced && f.powerLocked!==undefined && !travel && !f.play && !pitching ? 1 : 0
       push+=(lean-push)*(1-Math.exp(-Math.min(dt,.08)*(lean?7:13)))
       if(Math.abs(push-lean)<.004)push=lean
-      fovKick=fovKick>.02?fovKick*Math.exp(-Math.min(dt,.08)*11):0
+      fovKick=Math.abs(fovKick)>.02?fovKick*Math.exp(-Math.min(dt,.08)*11):0
       const fov=baseFov+fovKick-push*2.6
       if(camera.fov!==fov){
         camera.fov=fov
