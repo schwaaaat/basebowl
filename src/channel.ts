@@ -1,4 +1,6 @@
 import {factory,renderFactory} from './factory'
+import {cosmos,renderCosmos} from './cosmos'
+import {grave,renderGrave} from './grave'
 import type {Foley} from './foley'
 
 export type Cue = 'clear'|'foul'|'death'|'homer'|'out'|'safe'|'split'|'dive'|'turkey'|'cleanExit'|'fielderDown'|'miss'|'whiff'
@@ -12,6 +14,8 @@ function pack(series:string,stories:readonly Story[],draw:(c:CanvasRenderingCont
 
 const shows=[
   pack('Risk Management',factory,renderFactory),
+  pack('Deep Space',cosmos,renderCosmos),
+  pack('After Hours',grave,renderGrave),
 ]
 // Interleave the production units. Seeing the same ruling several times in a
 // row should still change the art direction and type of joke.

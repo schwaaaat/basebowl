@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Channel 07 · Basebowl</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--ink:#091213;--paper:#fff2cf;--gold:#ffbe3c;--rim:#47514c}
+body{margin:0;background:radial-gradient(ellipse at 24% 15%,#203932,transparent 68%),var(--ink);color:var(--paper);font-family:Arial,sans-serif;min-height:100svh}
+header,main{width:min(1190px,94vw);margin:auto}
+header{display:flex;align-items:center;gap:18px;padding:18px 0 14px;border-bottom:2px solid var(--rim)}
+h1,h2,p{margin:0}
+h1{font:italic 900 clamp(24px,4vw,38px)/1 Impact,Arial,sans-serif;letter-spacing:-1px}
+h1 b{color:var(--gold)}
+small,h2,#slug,#time,.tag,select{font:700 13px/1.25 'Courier New',monospace;letter-spacing:1px;text-transform:uppercase}
+header small{color:#b7c7ac;margin-left:auto;text-align:right}
+main{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(305px,1fr);gap:clamp(14px,3vw,35px);padding:20px 0}
+#tv{border-radius:24px;background:linear-gradient(140deg,#48534d 0,#1e2826 32%,#202625 100%);padding:clamp(10px,2vw,19px);box-shadow:inset 0 2px #75807a,inset 0 -5px #080e0e,0 18px 55px #0004}
+#monitor{position:relative;aspect-ratio:4/3;overflow:hidden;border-radius:5%/7%;background:#050a0a;box-shadow:0 0 0 5px #0b1111,0 0 0 7px #41504a}
+#monitor:after{content:'';position:absolute;inset:0;background:repeating-linear-gradient(#00121720 0 1px,transparent 1px 3px);box-shadow:inset 0 0 30px #0007;pointer-events:none}
+canvas{display:block;width:100%;height:auto}#monitor canvas{cursor:pointer}
+.strip{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:14px}
+#time, .tag{color:var(--gold)}
+#slug{font-size:12px;letter-spacing:.7px}
+#slug:before{content:'● ';color:#fb5038}
+button,select{cursor:pointer;min-height:42px;border:1px solid var(--rim);border-radius:5px;background:#202f2c;color:var(--paper);font-size:14px;font-weight:bold;padding:8px 12px}
+button:hover,select:hover{border-color:var(--paper)}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #71ffcf;outline-offset:2px}
+#play{background:var(--gold);color:var(--ink);min-width:90px;border-color:var(--gold)}
+#controls{display:flex;gap:6px;align-items:center}
+#sound{margin-left:auto}
+#seek{display:block;width:100%;margin:10px 0;accent-color:var(--gold);cursor:pointer}
+#library{display:flex;flex-direction:column;min-height:0;height:min(79svh,720px)}
+#library .strip{margin:0 0 10px}
+#list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;overflow:auto;padding:5px 10px 6px 5px;scrollbar-color:var(--rim) transparent}
+#list button{position:relative;margin:0;padding:0;overflow:hidden;border-radius:8px;border-width:2px}
+#list button[aria-current=true]{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold)}
+.tag{position:absolute;bottom:0;left:0;background:#091213ed;padding:4px 8px;font-size:12px;border-radius:0 6px 0 0}
+@media(min-width:850px){section{max-width:calc(122svh - 230px);width:100%;margin:auto}}
+@media(max-width:849px){main{display:block}section{max-width:630px;margin:auto}#library{height:auto;margin:20px auto 0;max-width:630px}#list{grid-template-columns:repeat(3,minmax(0,1fr));max-height:55svh;gap:6px}header small{font-size:10px;max-width:155px}#controls button{padding:7px 9px;font-size:13px}#play{min-width:67px}#slug,#time{font-size:10px}select{font-size:11px}}
+@media(max-height:480px) and (orientation:landscape){header{display:none}main{display:grid;grid-template-columns:1.3fr 1fr;padding:4px 0}#library{height:95svh;margin-top:0}#list{max-height:none}#tv{padding:6px}#tv .strip{display:none}#monitor{max-width:calc(133svh - 140px);margin:auto}#seek{margin:5px 0}}
+</style>
+</head>
+<body>
+<header><h1>CHANNEL <b>07</b></h1><small>Basebowl &nbsp; / &nbsp; Dead Ball League</small></header>
+<main>
+<section aria-label="Playback">
+<div id="tv"><div id="monitor"><canvas id="screen" width="1080" height="810" aria-label="Bowling short"></canvas></div>
+<div class="strip"><span id="slug" aria-live="polite"></span><span id="time"></span></div></div>
+<input aria-label="Playback position" id="seek" type="range" min="0" max="1000" value="0">
+<div id="controls"><button id="prev" aria-label="Previous short">◀</button><button id="play">Play</button><button id="next" aria-label="Next short">▶</button><button id="loop" aria-pressed="false">Loop one</button><button id="sound" aria-pressed="false">Mute</button></div>
+</section>
+<aside id="library">
+<div class="strip"><h2 id="count"></h2><select id="filter" aria-label="Filter by series"><option value="">All series</option></select></div>
+<div id="list"></div>
+</aside>
+</main>
+<script type="module" src="./src/channelPlayer.ts"></script>
+</body>
+</html>
