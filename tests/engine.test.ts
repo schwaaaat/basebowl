@@ -584,3 +584,19 @@ test('showcase seeds only change flight once an arrow lock is used',()=>{
   assert.notDeepEqual(locked,plain)
   assert.deepEqual(exit(swing(174,1)),plain)
 })
+test('on live swings a heavier ball knocks down more of the rack before the throw',()=>{
+  const felled = WEIGHTS.map(weight=>{
+    const contact = contactTickFor(weight)
+    let down = 0
+    for(const seed of LIVE) for(const middle of [-18,0,18]) for(const error of [-1,1]){
+      const input = {...swing(contact+middle+error,seed),weight,power:1}
+      const sim = live(input)
+      try {
+        while(!sim.frame.play && !sim.frame.windup) sim.step(input)
+        down += sim.frame.pins.filter(p=>p.base===sim.frame.base && p.down).length
+      } finally { sim.dispose() }
+    }
+    return down
+  })
+  assert.ok(felled[0]<felled[1] && felled[1]<felled[2],felled.join(' < '))
+})
