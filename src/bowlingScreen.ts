@@ -1,3 +1,5 @@
+import { RAID_MS, renderRaid } from './raid'
+
 export type BowlingClip =
   | 'clear' // ALL TEN!
   | 'turkey' // TURKEY!
@@ -10,6 +12,7 @@ export type BowlingClip =
   | 'dive' // CLUTCH SAFE!
   | 'cleanExit' // LEFT THE COUNTY!!
   | 'fielderDown' // SHORTSTOP DOWN!!
+  | 'raid' // last pin captured on the return
 
 export type BowlingScreenOpts = {
   seed?: number
@@ -26,6 +29,7 @@ export type BowlingScreen = {
 }
 
 export const CLIP_DURATION_MS = 2600
+const durationFor = (clip:BowlingClip) => clip === 'raid' ? RAID_MS : CLIP_DURATION_MS
 export const BOWLING_CLIPS: readonly BowlingClip[] = [
   'clear',
   'turkey',
@@ -40,6 +44,7 @@ export const BOWLING_CLIPS: readonly BowlingClip[] = [
 export const EXTRA_BOWLING_CLIPS: readonly BowlingClip[] = [
   'cleanExit',
   'fielderDown',
+  'raid',
 ] as const
 
 const CANVAS_W = 360
@@ -1882,6 +1887,9 @@ export function renderBowlingFrame(
 
   let impactFlash = 0
   switch (clip) {
+    case 'raid':
+      renderRaid(ctx, nt, w, h)
+      break
     case 'clear':
       impactFlash = renderClear(ctx, nt, w, h, opts)
       break
@@ -1999,7 +2007,7 @@ export function createBowlingScreen(host: HTMLElement): BowlingScreen {
         timerId = setTimeout(() => {
           active = false
           timerId = null
-        }, CLIP_DURATION_MS)
+        }, durationFor(_clip))
       },
       dismiss() {
         clearTimers()
@@ -2067,13 +2075,14 @@ export function createBowlingScreen(host: HTMLElement): BowlingScreen {
     clearTimers()
     active = true
     root.dataset.clip = clip
+    const duration = durationFor(clip)
     root.classList.add('on')
 
     if (prefersReducedMotion()) {
       if (ctx) renderBowlingFrame(ctx, clip, REDUCED_HERO_T, CANVAS_W, CANVAS_H, opts)
       timerId = setTimeout(() => {
         dismiss()
-      }, CLIP_DURATION_MS)
+      }, duration)
       return
     }
 
@@ -2081,7 +2090,7 @@ export function createBowlingScreen(host: HTMLElement): BowlingScreen {
     const step = (now: number) => {
       if (!active || disposed) return
       const elapsed = now - start
-      const norm = elapsed / CLIP_DURATION_MS
+      const norm = elapsed / duration
       if (norm >= 1) {
         dismiss()
         return
@@ -2098,7 +2107,7 @@ export function createBowlingScreen(host: HTMLElement): BowlingScreen {
     } else {
       timerId = setTimeout(() => {
         dismiss()
-      }, CLIP_DURATION_MS)
+      }, duration)
     }
   }
 

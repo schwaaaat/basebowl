@@ -461,6 +461,7 @@ async function start(){
       :fielderKnocked && ['safe','clear','miss'].includes(play.result)?'fielderDown'
       :sideBySide(leaveAtThrow) || sideBySide(leave)?'twin'
       :box.turkeys>prevTurkeys?'turkey'
+      :play.result==='out' && leaveAtThrow.length===1 && !leave.length?'raid'
       :play.result==='safe' && sim.frame.dive?.quality==='perfect'?'dive'
       :splitLabel?'split'
       :['clear','homer','death','foul','out'].includes(play.result)?play.result as BowlingClip:undefined

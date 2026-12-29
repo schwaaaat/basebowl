@@ -135,6 +135,29 @@ test('full contact, a physical split and a return in the 3D park',async({page})=
   expect(await swing(page,181)).toMatch(/OUT BY [0-9.]+ S/i)
 })
 
+test('a last-pin out gets the full Channel 07 raid and next pitch cuts it short',async({page})=>{
+  await open(page,true,7)
+  await page.mouse.move(180,380)
+  await page.mouse.down()
+  await advance(page,atTick(179.5))
+  await page.mouse.up()
+  const tv=page.locator('.dbl-crt.on')
+  await page.evaluate(()=>{
+    for(let i=0;i<450;i++){
+      if(document.querySelector('.dbl-crt.on'))return
+      window.framesBy(40)
+    }
+    throw Error('No last-pin broadcast')
+  })
+  await expect(page.locator('#game')).toHaveAttribute('data-mode','result')
+  await expect(tv).toHaveAttribute('data-clip','raid')
+  await advance(page,7350)
+  await expect(tv).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(tv).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
 test('the alley TV waits for the last pin, cancels on advance and lets the homer play out',async({page})=>{
   await page.setViewportSize({width:390,height:844})
   const tv=page.locator('.dbl-crt.on')

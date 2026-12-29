@@ -236,4 +236,4 @@ Completed across three parallel `high`-effort specialists (`09762ac5` Codex 2 As
 
 ## Sprint 13 · Bowling screen backlog
 
-- [ ] **Operation Pin Laden** — After the play is settled, cut to a grainy green night-vision feed. SEAL Team 6 rolls in. Each bowling ball wears three glowing lenses arranged exactly like its finger holes. They capture Pin Laden. Hard cut to a press conference. Barrack Bowlbama, the league’s bowling-ball president, steps up to the microphones. “Ladies and gentlepins, we gottem.” Hold for one solemn beat. He dabs. Cut back to the score.
+- [x] **Operation Pin Laden** — Channel 07 special after a defensive return finishes a lone pin for an out. SEAL Team 6 rolls in with three night-vision lenses per ball. A net bags the bearded pin, turban and all. Hard cut to Barrack Bowlbama, the league’s bowling-ball president. “Ladies and gentlepins, we gottem.” Hold for one solemn beat. He dabs. Advancing dismisses the short. Reproduce with seed 7, hold from the start and release at tick 180.
