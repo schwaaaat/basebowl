@@ -16,6 +16,7 @@ export type BowlingClip =
   | 'dive' // CLUTCH SAFE!
   | 'cleanExit' // LEFT THE COUNTY!!
   | 'fielderDown' // SHORTSTOP DOWN!!
+  | 'lightOut' // LIGHTS OUT!!
   | 'raid' // last pin captured on the return
   | 'flight' // ten-pin aerial strike
 
@@ -50,6 +51,7 @@ export const BOWLING_CLIPS: readonly BowlingClip[] = [
 export const EXTRA_BOWLING_CLIPS: readonly BowlingClip[] = [
   'cleanExit',
   'fielderDown',
+  'lightOut',
   'raid',
   'flight',
 ] as const
@@ -2202,6 +2204,9 @@ export function renderBowlingFrame(
     case 'fielderDown':
       impactFlash = renderFielderDown(ctx, nt, w, h, opts)
       break
+    case 'lightOut':
+      impactFlash = renderLightOut(ctx, nt, w, h, opts)
+      break
   }
 
   // Subtle RGB chromatic split flash on big impacts
@@ -2959,4 +2964,122 @@ function renderFielderDown(
   })
 
   return t >= hitT - 0.04 && t < hitT + 0.1 ? 0.72 : 0
+}
+
+function renderLightOut(
+  ctx: CanvasRenderingContext2D,
+  t: number,
+  w: number,
+  h: number,
+  opts?: BowlingScreenOpts,
+): number {
+  const hitT = 0.28
+  const after = clamp((t - hitT) / (1 - hitT), 0, 1)
+  const darkened = t >= hitT
+
+  // Night stadium sky plunges from glowing blue-gold to pitch emergency blackout!
+  drawSkyGradient(ctx, w, h, darkened
+    ? [[0, '#02040a'], [0.65, '#080e1c'], [1, '#1a0a12']]
+    : [[0, '#0a1834'], [0.6, '#1c3a6e'], [1, '#3a5d8a']])
+
+  // Floodlight steel lattice mast & giant halide lamp head center-right
+  const tx = w * 0.56
+  const ty = h * 0.42
+  ctx.fillStyle = '#182433'
+  ctx.fillRect(tx - 10, ty + 20, 20, h - ty)
+  ctx.strokeStyle = '#334861'
+  ctx.lineWidth = 2.5
+  for (let i = 0; i < 6; i++) {
+    const yy = ty + 28 + i * 22
+    ctx.beginPath()
+    ctx.moveTo(tx - 10, yy)
+    ctx.lineTo(tx + 10, yy + 18)
+    ctx.moveTo(tx + 10, yy)
+    ctx.lineTo(tx - 10, yy + 18)
+    ctx.stroke()
+  }
+
+  // Lamp bank housing (tilts slightly after impact)
+  ctx.save()
+  ctx.translate(tx, ty)
+  if (darkened) ctx.rotate(easeOutCubic(clamp(after * 2.4, 0, 1)) * 0.24)
+  ctx.fillStyle = '#111924'
+  ctx.strokeStyle = '#485d78'
+  ctx.lineWidth = 2.5
+  drawRoundRect(ctx, -64, -28, 128, 56, 6)
+  ctx.fill()
+  ctx.stroke()
+
+  // 7x3 halide bulb grid: blindingly lit before impact, sparking & shattered after
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 7; c++) {
+      const bx = -50 + c * 16.6
+      const by = -16 + r * 16
+      const sputter = darkened && after < 0.36 && hash01(c * 13 + r * 29 + Math.floor(t * 40)) > 0.68
+      ctx.fillStyle = !darkened ? '#fff8dc' : sputter ? '#78f3ff' : '#1b222c'
+      ctx.fillRect(bx - 5.5, by - 5, 11, 10)
+    }
+  }
+  ctx.restore()
+
+  // Bright volumetric glow cone before hit
+  if (!darkened) {
+    drawLensFlare(ctx, tx, ty, 78, '#fff2c2', 0.85)
+  }
+
+  // Flaming bowling ball rocketing straight through the lamp bank!
+  const ballU = clamp(t / 0.56, 0, 1)
+  const bx = lerp(-26, w + 40, ballU)
+  const by = lerp(h * 0.82, h * 0.14, ballU)
+  if (t < 0.58) {
+    drawChromeBall(ctx, bx, by, 21, {
+      tint: '#ffffff',
+      midTint: '#ffbe3d',
+      darkTint: '#2b1206',
+      spin: t * 34,
+      decor: 'flaming',
+    })
+  }
+
+  // Roy Hobbs golden-cyan incandescent spark waterfall raining down!
+  if (darkened) {
+    if (after < 0.24) {
+      const u = after / 0.24
+      drawStarburst(ctx, tx, ty, 30 + u * 72, 12 + u * 28, 12, '#ffffff', '#52f0ff')
+    }
+    for (let i = 0; i < 36; i++) {
+      const seedI = i * 37 + 19
+      const vx = (hash01(seedI) - 0.5) * 190
+      const vy0 = -35 - hash01(seedI + 3) * 75
+      const delay = hash01(seedI + 7) * 0.14
+      const age = Math.max(0, after - delay)
+      if (age <= 0) continue
+      const sx = tx + vx * age
+      const sy = ty + vy0 * age + 260 * age * age
+      const rad = Math.max(1.2, (1 - age * 0.7) * (2.5 + hash01(seedI + 11) * 3.2))
+      ctx.fillStyle = i % 3 === 0 ? '#ffffff' : i % 3 === 1 ? '#ffd84a' : '#5ef2ff'
+      ctx.beginPath()
+      ctx.arc(sx, sy, rad, 0, Math.PI * 2)
+      ctx.fill()
+    }
+
+    // Emergency red beacon strobe in bottom corner
+    const strobe = Math.sin(t * 28) > 0
+    ctx.fillStyle = strobe ? 'rgba(255,36,64,.24)' : 'rgba(255,36,64,.06)'
+    ctx.fillRect(0, 0, w, h)
+  }
+
+  const count = opts?.count ?? 1
+  const headline = opts?.headline ?? (count >= 4 ? 'BLACKOUT!!' : 'LIGHTS OUT!!')
+  const subtitle = opts?.subtitle ?? (count >= 4 ? 'ALL 4 TOWERS DESTROYED · +8 BONUS' : 'ELECTRIC BILL FORWARDED · +3 BONUS')
+  drawChromeWordArt(ctx, headline, w * 0.5, h * 0.2, (t - 0.32) / 0.28, {
+    size: 38,
+    hueTop: '#ffffff',
+    hueMid: '#7ef4ff',
+    hueBot: '#ffbe33',
+    extrudeCol: '#121830',
+    subtitle,
+  })
+
+  return t >= hitT - 0.02 && t < hitT + 0.12 ? 0.92 : 0
 }

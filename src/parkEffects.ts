@@ -67,6 +67,8 @@ export type ParkEffects = {
   triggerCorpseHit: (pos: Vec) => void
   triggerFielderHit: (pos: Vec, dir: Vec) => void
   triggerFireworks: (x: number, y: number, z: number, paletteIdx?: number) => void
+  triggerLightExplosion: (pos: Vec) => void
+  triggerLightSparks: (pos: Vec) => void
   updateFielderStars: (visible: boolean, x: number, y: number, z: number, age: number) => void
   updateSwingArc: (
     visible: boolean,
@@ -829,6 +831,78 @@ export function createParkEffects(
     }
   }
 
+  // Roy Hobbs / The Natural incandescent floodlight explosion: blinding arc burst + showering sparks & glass shards
+  const LIGHT_PALETTE = [0xffffff, 0xfff5c0, 0xffc83d, 0x62f2ff, 0xff9224] as const
+  const triggerLightExplosion: ParkEffects['triggerLightExplosion'] = (pos) => {
+    const { x, y, z } = pos
+    const burstSize = low ? 48 : 112
+    for (let i = 0; i < burstSize; i++) {
+      const f = fireworks[fireworkCursor]
+      fireworkCursor = (fireworkCursor + 1) % fireworkCount
+      const theta = nextRand() * Math.PI * 2
+      const spread = 2.5 + nextRand() * 14.5
+      const shower = i >= burstSize * 0.45
+      f.active = true
+      f.x = x + (nextRand() - 0.5) * 5.2
+      f.y = y + (nextRand() - 0.5) * 2.2
+      f.z = z + (nextRand() - 0.5) * 1.4
+      f.vx = Math.cos(theta) * spread * (shower ? 0.55 : 1.0)
+      f.vy = shower ? -1.5 + nextRand() * 7.5 : 3.5 + nextRand() * 12.5
+      f.vz = Math.sin(theta) * spread * (shower ? 0.55 : 0.85) + 4.5
+      f.age = 0
+      f.life = shower ? 1.5 + nextRand() * 1.15 : 0.65 + nextRand() * 0.55
+      f.size = shower ? 0.85 + nextRand() * 0.95 : 1.15 + nextRand() * 1.05
+      f.color = LIGHT_PALETTE[i % LIGHT_PALETTE.length]
+      f.phase = nextRand() * Math.PI * 2
+    }
+    spawnStreaks(
+      x,
+      y,
+      z,
+      low ? 12 : 24,
+      16.5,
+      0,
+      3.5,
+      7.5,
+      0xffffff,
+      0x62f2ff,
+      2.6,
+    )
+    // Pop oversized electric starburst right on the shattered bank
+    contactAge = 0
+    contactClean = true
+    contactScale = 3.8
+    contactOrigin.set(x, y, z)
+    contactDir.set(-x, -4, -z).normalize()
+    launchRing.quaternion.setFromUnitVectors(zAxis, contactDir)
+    launchRing2.quaternion.setFromUnitVectors(zAxis, contactDir)
+    launchRingMat.color.setHex(0xffffff)
+    launchRing2Mat.color.setHex(0x62f2ff)
+    starMat.color.setHex(0xfffbe0)
+    starGroup.position.set(x, y, z)
+    starGroup.visible = true
+  }
+
+  const triggerLightSparks: ParkEffects['triggerLightSparks'] = (pos) => {
+    const count = low ? 3 : 6
+    for (let i = 0; i < count; i++) {
+      const f = fireworks[fireworkCursor]
+      fireworkCursor = (fireworkCursor + 1) % fireworkCount
+      f.active = true
+      f.x = pos.x + (nextRand() - 0.5) * 4.0
+      f.y = pos.y + (nextRand() - 0.5) * 1.4
+      f.z = pos.z + (nextRand() - 0.5) * 0.8
+      f.vx = (nextRand() - 0.5) * 5.2
+      f.vy = -1.2 - nextRand() * 2.5
+      f.vz = (nextRand() - 0.5) * 4.2 + 1.5
+      f.age = 0
+      f.life = 0.75 + nextRand() * 0.65
+      f.size = 0.45 + nextRand() * 0.45
+      f.color = i % 2 === 0 ? 0x7ef4ff : 0xffd452
+      f.phase = nextRand() * Math.PI * 2
+    }
+  }
+
   const updateFielderStars: ParkEffects['updateFielderStars'] = (visible, x, y, z, age) => {
     dizzyGroup.visible = visible
     if (!visible) return
@@ -1241,6 +1315,8 @@ export function createParkEffects(
     triggerCorpseHit,
     triggerFielderHit,
     triggerFireworks,
+    triggerLightExplosion,
+    triggerLightSparks,
     updateFielderStars,
     updateSwingArc,
     updateRunnerChevrons,

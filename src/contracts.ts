@@ -35,18 +35,43 @@ export type BallWeight = 8|12|16
 export type PitchDelivery = {aimX:number,spin:number,speed:number,weight:BallWeight}
 export type PitchPreview = {aimX:number,spin:number,speed:number,weight:BallWeight,active:boolean}
 export type FanHit = {seat:number,section:number,tier:number,pos:Vec,tick:number,combo:number}
+export type StadiumLight = {
+  id:number,name:string,x:number,z:number,yaw:number,scaleY:number,scaleW:number,side:boolean,
+  bankPos:Vec,halfW:number,halfH:number
+}
+export const STADIUM_LIGHTS: readonly StadiumLight[] = [
+  ...([
+    [-0.51,'Right Field'],
+    [-0.31,'Right-Center'],
+    [0.31,'Left-Center'],
+    [0.51,'Left Field'],
+  ] as const).map(([a,name],id)=>{
+    const x = -54.5*Math.sin(a), z = -54.5*Math.cos(a), scaleY = 1.04
+    return {
+      id,name,x,z,yaw:a,scaleY,scaleW:1,side:false,
+      bankPos:{x:x+Math.sin(a)*.45,y:20.9*scaleY,z:z+Math.cos(a)*.45},
+      halfW:3.65,halfH:3.85,
+    }
+  }),
+  {id:4,name:'Third-Base Mast',x:-29.5,z:-12,yaw:-1.32,scaleY:.8,scaleW:.84,side:true,
+    bankPos:{x:-29.5+Math.sin(-1.32)*.38,y:20.9*.8,z:-12+Math.cos(-1.32)*.38},halfW:3.2,halfH:2.8},
+  {id:5,name:'First-Base Mast',x:29.5,z:-12,yaw:1.32,scaleY:.8,scaleW:.84,side:true,
+    bankPos:{x:29.5+Math.sin(1.32)*.38,y:20.9*.8,z:-12+Math.cos(1.32)*.38},halfW:3.2,halfH:2.8},
+]
+export type LightHit = {light:number,tick:number,pos:Vec}
 export type Swing = {
   seed:number,holdTick:number,releaseTick:number|null,bailTick?:number,diveTick?:number,dashTick?:number,
   shift?:Shift,pitchZone?:PitchZone,power?:number,powerTick?:number,
-  weight?:BallWeight,pitch?:PitchDelivery,deadFans?:readonly number[],deadBases?:readonly Base[],hook?:-1|1
+  weight?:BallWeight,pitch?:PitchDelivery,deadFans?:readonly number[],deadBases?:readonly Base[],
+  brokenLights?:readonly number[],hook?:-1|1
 }
 export type Result = 'whiff'|'taken'|'foul'|'miss'|'death'|'homer'|'clear'|'safe'|'out'
 export type Play = {result:Result,base?:Base,down:number,tick:number}
-export type EventKind = 'pitch'|'powerLock'|'swing'|'contact'|'pin'|'rack'|'pickup'|'return'|'dive'|'arrival'|'bounds'|'fanHit'|'fielderHit'|'corpseHit'|Result
+export type EventKind = 'pitch'|'powerLock'|'swing'|'contact'|'pin'|'rack'|'pickup'|'return'|'dive'|'arrival'|'bounds'|'fanHit'|'fielderHit'|'corpseHit'|'lightHit'|Result
 export type GameEvent = {
   kind:EventKind,tick:number,base?:Base,id?:number,power?:number,quality?:number,
   releaseTick?:number,target?:Vec,seat?:number,section?:number,combo?:number,pos?:Vec,weight?:BallWeight,
-  cleanExit?:boolean
+  cleanExit?:boolean,light?:number
 }
 export type Pickup = {tick:number,ball:Vec,standing:Pin[],fallen?:Pin[],arrivalTick:number,base:Base,seed:number}
 export type Throw = {releaseTick:number,velocity:Vec}
@@ -55,13 +80,13 @@ export type Race = {base:Base,down:number,tick:number,arrivalTick:number,clearTi
 export type Decisions = {decide:Decide,resolve:(race:Race)=>Play}
 export type Windup = {startTick:number,releaseTick:number,target:Vec}
 export type Dive = {tick:number,quality:'perfect'|'early',deltaTicks:number}
-export type BoardState = {runs:number,outs:number,strikes:number,deaths:number,batter:number,headline?:string,detail?:string,fanKills?:number,fanBonus?:number,weight?:BallWeight}
+export type BoardState = {runs:number,outs:number,strikes:number,deaths:number,batter:number,headline?:string,detail?:string,fanKills?:number,fanBonus?:number,lightsOut?:number,weight?:BallWeight}
 export type FielderDown = {tick:number,pos:Vec,dir:Vec}
 export type Frame = {
   tick:number,ball:Vec,ballVel?:Vec,pins:Pin[],fielder:Vec,runner:Vec,lean:number,inside:boolean,
   shift?:Shift,pitchZone?:PitchZone,weight?:BallWeight,spin?:number,contactTick?:number,powerLocked?:number,
   base?:Base,rackTick?:number,dashTick?:number,arrivalTick?:number,originalArrivalTick?:number,windup?:Windup,dive?:Dive,fanHits?:FanHit[],coastTick?:number,
-  cleanExit?:boolean,fielderDown?:FielderDown,
+  cleanExit?:boolean,fielderDown?:FielderDown,lightHit?:LightHit,
   play?:Play,events:GameEvent[]
 }
 export type Simulation = {frame:Frame,step:(input:Swing)=>Frame,coast?:()=>Frame,dispose:()=>void}
@@ -73,6 +98,7 @@ export type Park = {
   setInning?:(inning:Inning)=>void
   setBoard?:(board:BoardState)=>void
   setDeadFans?:(seats:ReadonlySet<number>|readonly number[])=>void
+  setBrokenLights?:(lights:ReadonlySet<number>|readonly number[])=>void
   setPitchPreview?:(preview:PitchPreview|null)=>void
   setPlayMode?:(mode:'bat'|'pitch')=>void
   dispose:()=>void

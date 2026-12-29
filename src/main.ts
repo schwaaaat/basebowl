@@ -1,6 +1,6 @@
 import css from './style.css?inline'
 document.head.appendChild(document.createElement('style')).textContent=css
-import { CONTACT,HZ,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
+import { CONTACT,HZ,STADIUM_LIGHTS,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
 import { decideAiSwing } from './aiBatter'
 import { COURSE, freshDuel, freshRush, multiplier, rounds, scoreShot, scoreTurn, targetName, winner } from './rush'
 import { CAMPAIGN } from './campaign'
@@ -22,7 +22,7 @@ import flightTrack from './flight.mp3?inline'
 import { createBowlingScreen, sideBySide, type BowlingClip } from './bowlingScreen'
 import { schedule, type Cue } from './channel'
 import { BUILD_VERSION } from './version'
-import { battingCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
+import { battingCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,lightShatterCall,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
 import { dailySeed,loadCareer,recordInning,saveCareer } from './stats'
 import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,formatWeightBadge } from './hud'
 
@@ -140,7 +140,7 @@ async function start(){
     const homer=frame.play?.result==='homer' && !frame.cleanExit
     // Yield the entire race to the field. On a bleacher homer wait through the final
     // bounce and the landing of the last spectator, even on a slow phone.
-    if(clipAge<(homer?2.15:pendingClip==='cleanExit'?1.55:pendingClip==='death'?1.45:1.05))return
+    if(clipAge<(homer?2.15:pendingClip==='lightOut'?2.15:pendingClip==='cleanExit'?1.85:pendingClip==='death'?1.45:1.05))return
     if(homer && clipAge<5){
       const elapsed=(frame.coastTick??frame.tick)-(frame.fanHits?.at(-1)?.tick??frame.tick)
       const v=frame.ballVel
@@ -150,7 +150,7 @@ async function start(){
     // Only count a visit once the play and any replay have finished.
     const cue=pendingClip
     pendingClip=undefined
-    if(cue!=='twin' && cue!=='raid' && cue!=='flight' && cue!=='short'){
+    if(cue!=='twin' && cue!=='raid' && cue!=='flight' && cue!=='short' && cue!=='lightOut'){
       const key='tv.'+cue
       const visit=load(key)
       const episode=schedule(cue,visit)
@@ -158,8 +158,9 @@ async function start(){
       if(episode)return crt.play('short',{episode,seed,count})
       if(cue==='miss'||cue==='whiff'||cue==='safe')return
     }
-    crt.play(cue,{seed,count,subtitle:cue==='split'?splitLabel+' · DAD KEPT THE HOUSE'
-      :cue==='cleanExit'?'PARKING LOT TOTALED · ZERO FAN BONUS'
+    crt.play(cue,{seed,count:cue==='lightOut'?outLights().size:count,subtitle:cue==='split'?splitLabel+' · DAD KEPT THE HOUSE'
+      :cue==='lightOut'?(outLights().size>=4?'ALL 4 TOWERS DESTROYED · +8 BONUS':'FLOODLIGHT SHATTERED · +3 BONUS')
+      :cue==='cleanExit'?'PARKING LOT TOTALED · AIM FOR LIGHTS'
       :cue==='fielderDown'?'NO SPARE ATTEMPT FORTHCOMING'
       :cue==='homer'?count ? count+' DOWN · '+(count===1?'SINGLE SEAT AVAILABLE':'GROUP RATE STILL APPLIES'):'THE NET WAS AN ADD-ON'
       :undefined})
@@ -181,8 +182,11 @@ async function start(){
   const deadFans=new Set<number>()
   const arcadeSeats=new Set<number>()
   const fallenFans=()=>arcade()?arcadeSeats:deadFans
+  const brokenLights=new Set<number>()
+  const arcadeLights=new Set<number>()
+  const outLights=()=>arcade()?arcadeLights:brokenLights
   let diehardBonus=0,liveCoast=false,combo=0,lastReplayable=false
-  let inningFanKills=0,inningBestCombo=0,inningFanBonus=0,inningPitchK=0,inningPitchOuts=0
+  let inningFanKills=0,inningBestCombo=0,inningFanBonus=0,inningLightsBroken=0,inningPitchK=0,inningPitchOuts=0
   let delivery:PitchDelivery={weight:12,speed:1,spin:0,aimX:0}
   let swipe:SwipeSample[]=[]
   let dailyInfo=dailySeed()
@@ -222,7 +226,7 @@ async function start(){
     view.setBoard?.({
       runs:rush?.points??state.runs,outs:state.outs,strikes:state.strikes,
       deaths:state.deaths.length,batter:state.batter,
-      fanKills:deadFans.size,fanBonus:diehardBonus,weight:currentWeight(),
+      fanKills:deadFans.size,fanBonus:diehardBonus,lightsOut:outLights().size,weight:currentWeight(),
       ...(headline?{headline}:{}),...(detail?{detail}:{}),
     })
   }
@@ -390,7 +394,7 @@ async function start(){
   function replayCoastDone(f:Frame,elapsed:number){
     if(!f.play)return true
     if(f.play.result==='homer'){
-      if(f.cleanExit)return elapsed>=2.8
+      if(f.cleanExit)return elapsed>=(f.lightHit?3.4:2.8)
       const v=f.ballVel, spd=v?Math.hypot(v.x,v.y,v.z):0
       const lastHit=f.fanHits?.at(-1)?.tick
       const sinceHit=lastHit!==undefined?((f.coastTick??f.tick)-lastHit)/HZ:Infinity
@@ -416,6 +420,7 @@ async function start(){
       replaying=false;replayCoasting=false;replayCoastElapsed=0
       view.setInning?.(state)
       view.setDeadFans(fallenFans())
+      view.setBrokenLights(outLights())
       change('result')
       telemetryEl.textContent=lastTelemetry
       renderBox()
@@ -462,16 +467,17 @@ async function start(){
     }
     if(state.over && !challenge && !arcade()){
       if(!pitching){
-        const rec=recordInning(career,state,{...box,fanKills:inningFanKills,bestFanCombo:inningBestCombo,fanBonus:inningFanBonus},dailyMode?{dailyDate:dailyInfo.date,dailySeed:dailyInfo.seed}:{})
+        const rec=recordInning(career,state,{...box,fanKills:inningFanKills,bestFanCombo:inningBestCombo,fanBonus:inningFanBonus,lightsBroken:inningLightsBroken},dailyMode?{dailyDate:dailyInfo.date,dailySeed:dailyInfo.seed}:{})
         career=rec.next
         best=Math.max(best,career.bestRuns)
         lastMilestones=rec.milestones
         saveCareer(career)
-      }else if(inningPitchOuts || inningPitchK || inningFanKills){
+      }else if(inningPitchOuts || inningPitchK || inningFanKills || inningLightsBroken){
         career={...career,
           totalFanKills:career.totalFanKills+inningFanKills,
           bestFanCombo:Math.max(career.bestFanCombo,inningBestCombo),
           totalFanBonus:career.totalFanBonus+inningFanBonus,
+          totalLightsBroken:career.totalLightsBroken+inningLightsBroken,
           pitchStrikeouts:career.pitchStrikeouts+inningPitchK,
           pitchOuts:career.pitchOuts+inningPitchOuts,
         }
@@ -540,7 +546,7 @@ async function start(){
     })
     const diveTag=sim.frame.dive?(sim.frame.dive.quality==='early'?'Early dive':play.result==='safe'?'Clutch dive':'Dive'):''
     const chaosTag=fielderKnocked?'Fielder KO':corpseHitBase?'Corpse bounce':''
-    const cleanTip=play.result==='homer' && sim.frame.cleanExit?'Clean exit · Dial to 78–92% for Bleacher Pachinko bonus':''
+    const cleanTip=play.result==='homer' && sim.frame.cleanExit?'Clean exit · Snipe floodlights (+3) or dial 78–92% for Bleacher Pachinko':''
     $('#coaching').textContent=[cleanTip||tel.primary,f.dashTick&&'Sprint',diveTag,chaosTag].filter(Boolean).join(' · ')
     if(challenge && progress!=='continue'){
       $('#headline').textContent=progress==='won'?'Challenge complete!':'Try again'
@@ -584,6 +590,7 @@ async function start(){
     sim.dispose()
     input={...source}
     view.setDeadFans(new Set(input.deadFans))
+    view.setBrokenLights(new Set(input.brokenLights))
     sim=createSimulation(input.seed,decisions,input)
     view.setPitchPreview(null)
     view.setInning?.(top?reel.top!.before:beforeState)
@@ -617,6 +624,7 @@ async function start(){
     modes.textContent=duel?'Duel':rush?'Rush':practice?'Drill':challenge?'Clutch':pitching?'Pitch':'Bat'
     view.setPlayMode(pitching?'pitch':'bat')
     view.setDeadFans(fallenFans())
+    view.setBrokenLights(outLights())
     showMission()
     showWeights()
   }
@@ -624,8 +632,9 @@ async function start(){
     dismissClip()
     replaying=false;replayCoasting=false;replayCoastElapsed=0;liveCoast=false;pointer=null;swipe=[]
     arcadeSeats.clear()
+    arcadeLights.clear()
     progress='continue';attemptPitch=0;reel=freshReel();diehardBonus=0
-    inningFanKills=0;inningBestCombo=0;inningFanBonus=0;inningPitchK=0;inningPitchOuts=0
+    inningFanKills=0;inningBestCombo=0;inningFanBonus=0;inningLightsBroken=0;inningPitchK=0;inningPitchOuts=0
     state=challenge?createChallengeInning(challenge):fresh()
     beforeState=state;box=freshBox();bestBeforeInning=best;recordChimed=false
     markRelease(null);nextShift='center';lastInput=null;lastMilestones=[];lastBoardTitle='';lastBoardDetail='';lastTelemetry=''
@@ -707,8 +716,11 @@ async function start(){
   clearStands.onclick=()=>{
     deadFans.clear()
     arcadeSeats.clear()
+    brokenLights.clear()
+    arcadeLights.clear()
     liveCoast=false
     view.setDeadFans(deadFans)
+    view.setBrokenLights(brokenLights)
     clearStands.hidden=true
     syncJumbotron()
   }
@@ -720,7 +732,8 @@ async function start(){
     else challenges.hidden=true
     for(const b of document.querySelectorAll<HTMLButtonElement>('#mode-picker button'))
       b.setAttribute('aria-pressed',String(b.dataset.mode===game.dataset.role))
-    clearStands.hidden=!fallenFans().size
+    clearStands.hidden=!fallenFans().size && !outLights().size
+    clearStands.textContent=outLights().size && fallenFans().size?'Repair lights & clear stands':outLights().size?'Repair stadium lights':'Clear stands'
     if(!dailyMode)dailyInfo=dailySeed()
     updateDailyUi()
     almanacEl.innerHTML=formatCareerLedger(career,dailyInfo)
@@ -750,6 +763,7 @@ async function start(){
       replaying=false;replayCoasting=false;replayCoastElapsed=0
       view.setInning?.(state)
       view.setDeadFans(fallenFans())
+      view.setBrokenLights(outLights())
       contactTick=0
       change('result')
       return begin(deliverOnly,bowl)
@@ -808,11 +822,13 @@ async function start(){
     input=bowl?decideAiSwing(bowl,seed,state):{seed,holdTick:deliverOnly?Infinity:0,releaseTick:null,weight:currentWeight()}
     input.shift=shift()
     input.deadFans=[...fallenFans()]
+    input.brokenLights=[...outLights()]
     if(seed>1000 && !challenge && !arcade()){
       const db=deadBases()
       if(db.length)input.deadBases=db
     }
     view.setDeadFans(fallenFans())
+    view.setBrokenLights(outLights())
     game.dataset.batStep=deliverOnly?'arrows':'aim'
     change('pitch',deliverOnly?'Step 1 · Hold at arrows':'Release to swing!',deliverOnly?'Press & hold as the ball crosses the 7 arrows':'Release on 3B · ◆ HR · 2B · ◆ HR · 1B')
     previous=performance.now();remaining=0;freeze=0;returnTick=0
@@ -989,6 +1005,7 @@ async function start(){
       replaying=false;replayCoasting=false;replayCoastElapsed=0
       view.setInning?.(state)
       view.setDeadFans(fallenFans())
+      view.setBrokenLights(outLights())
       contactTick=0
       change('result')
       telemetryEl.textContent=lastTelemetry
@@ -1230,6 +1247,51 @@ async function start(){
   }
   function coast(f:Frame){
     for(const e of f.events){
+      if(e.kind==='lightHit' && e.light!==undefined){
+        audio.event(e)
+        if(liveCoast && !reduced.matches)motor.pulse(.95,.72,180,true)
+        if(!liveCoast || outLights().has(e.light))continue
+        outLights().add(e.light)
+        const towerName=STADIUM_LIGHTS[e.light]?.name??'Outfield'
+        const totalOut=outLights().size
+        const blackout=totalOut>=4
+        pendingClip='lightOut'
+        if(arcade()){
+          punch(blackout?'TOTAL BLACKOUT!':'LIGHTS OUT!')
+          light(e.pos?.x??0)
+          continue
+        }
+        const award=blackout?8:3
+        diehardBonus+=award
+        inningFanBonus+=award
+        inningLightsBroken++
+        state={...state,runs:state.runs+award}
+        board()
+        const call=blackout?'TOTAL BLACKOUT! +8!':'LIGHTS OUT! +3!'
+        punch(call)
+        light(e.pos?.x??0)
+        if(!state.over){
+          $('#headline').textContent=blackout?'Total blackout! +'+award:'Lights out! +'+award
+          $('#ruling').textContent=lightShatterCall(towerName,totalOut,seed+e.light)
+          $('#coaching').textContent=blackout
+            ?'All 4 outfield floodlights destroyed · +8 Blackout bonus'
+            :towerName+' floodlight shattered · +3 bonus · '+String(4-totalOut)+' left standing'
+        }
+        if(f.play){
+          const tel=formatSwingTelemetry({
+            releaseTick:input.releaseTick,expectedContactTick:f.contactTick,
+            powerTick:input.powerTick,contactTick,lean:f.lean,quality:contactQuality,
+            exitSpeed,play:f.play,powerLocked:input.powerTick!==undefined?input.power:undefined,
+            weight:currentWeight(),lightHitName:towerName,
+          })
+          lastTelemetry=tel.detail
+          telemetryEl.textContent=lastTelemetry
+        }
+        lastBoardTitle=blackout?'BLACKOUT! +8':'LIGHTS OUT! +3'
+        lastBoardDetail=towerName.toUpperCase()+' TOWER DARK'
+        syncJumbotron(lastBoardTitle,lastBoardDetail)
+        continue
+      }
       if(e.kind!=='fanHit' || e.seat===undefined)continue
       // The replay and arcade modes share the spectacle, never the run bonus.
       audio.event(e)

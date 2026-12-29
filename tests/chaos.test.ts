@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { before, test } from 'node:test'
-import { HZ, type BallWeight, type Base, type GameEvent, type Swing, type Vec } from '../src/contracts'
+import { HZ, STADIUM_LIGHTS, type BallWeight, type Base, type GameEvent, type Swing, type Vec } from '../src/contracts'
+import { lightShatterCall } from '../src/copy'
 import { decide } from '../src/defense'
 import { contactTickFor, createSimulation, initEngine, replay } from '../src/engine'
 import { resolve } from '../src/rules'
@@ -127,4 +128,39 @@ test('a spare can strike the body even when the offensive shot missed it',()=>{
   assert.notDeepEqual(open.path[hit.tick+5],blocked.path[hit.tick+5])
   assert.deepEqual([open.play.down,blocked.play.down],[9,8])
   assert.deepEqual(replay({...input,deadBases:[1]},decisions),{play:blocked.play,events:blocked.events})
+})
+
+function coastCleanHomer(input:Swing){
+  const sim = createSimulation(input.seed,decisions,{brokenLights:input.brokenLights})
+  const events:GameEvent[] = []
+  try {
+    while(!sim.frame.play && sim.frame.tick<2400) events.push(...sim.step(input).events)
+    assert.equal(sim.frame.play?.result,'homer')
+    assert.equal(sim.frame.cleanExit,true)
+    for(let i=0;i<5*HZ;i++) events.push(...sim.coast!().events)
+    return {events,lightHit:sim.frame.lightHit}
+  } finally { sim.dispose() }
+}
+
+test('clean-exit homers can shatter all four outfield floodlight towers and skip already-broken ones',()=>{
+  const shots: readonly [number, Swing][] = [
+    [0, {...shot(12,10,1),hook:1}],   // Right Field
+    [1, shot(12,9,1)],                // Right-Center
+    [2, shot(12,-8,1)],               // Left-Center
+    [3, shot(12,-10,1)],              // Left Field
+  ]
+  for(const [expectedId,input] of shots){
+    const hit = coastCleanHomer(input)
+    const lightEvents = hit.events.filter(e=>e.kind==='lightHit')
+    assert.equal(lightEvents.length,1,`expected tower ${expectedId} hit`)
+    assert.equal(lightEvents[0].light,expectedId)
+    assert.equal(hit.lightHit?.light,expectedId)
+    const spec = STADIUM_LIGHTS[expectedId]
+    assert.ok(Math.hypot(hit.lightHit!.pos.x-spec.bankPos.x,hit.lightHit!.pos.z-spec.bankPos.z)<spec.halfW+2.5)
+    // Repeating with that tower already destroyed does not emit a second hit.
+    const again = coastCleanHomer({...input,brokenLights:[expectedId]})
+    assert.equal(again.events.filter(e=>e.kind==='lightHit').length,0)
+    assert.equal(again.lightHit,undefined)
+    assert.ok(lightShatterCall(spec.name,expectedId+1,1002).includes(spec.name))
+  }
 })

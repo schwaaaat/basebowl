@@ -694,6 +694,34 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     smashVacuum(next)
   }
 
+  function lightShatter(next: Bus, t: number) {
+    // Transformer blow + high-voltage electrical arc pop + cascading halide glass shatter
+    sweepTone(next, t, 96, 32, 'sine', 0.28, 0.002, 0.24)
+    sweepTone(next, t, 120, 48, 'sawtooth', 0.09, 0.003, 0.32)
+    burst(next, t, 0.24, 0.085, 3400, 1.15, 'bandpass', 1400, 0.0018)
+    burst(next, t + 0.014, 0.18, 0.14, 5200, 0.9, 'highpass', undefined, 0.002)
+    // Cascading crystalline bulb shatters & electric spark crackles
+    const shards = [
+      [0.01, 4180], [0.042, 3120], [0.08, 5240], [0.125, 2760],
+      [0.17, 4680], [0.23, 3540], [0.31, 4920], [0.41, 2940],
+    ] as const
+    for (let i = 0; i < shards.length; i++) {
+      const [dt, freq] = shards[i]
+      const at = t + dt
+      tone(next, at, freq, 'triangle', 0.055 * (1 - i * 0.07), 0.0015, 0.055)
+      tone(next, at + 0.005, freq * 1.41, 'sine', 0.032 * (1 - i * 0.07), 0.0015, 0.04)
+      if (i % 2 === 0) burst(next, at + 0.01, 0.085, 0.032, 3600 + i * 320, 3.2, 'bandpass', undefined, 0.0012)
+    }
+    // Brief crowd shock dip into stunned roar
+    if (!muted && !silenced && !paused) {
+      const now = next.ctx.currentTime
+      next.crowd.gain.cancelScheduledValues(now)
+      next.crowd.gain.setTargetAtTime(0.008, now, 0.012)
+      next.crowd.gain.setTargetAtTime(0.24, now + 0.16, 0.04)
+      next.crowd.gain.setTargetAtTime(STADIUM, now + 0.72, 0.24)
+    }
+  }
+
   function fireworks(next: Bus, t: number) {
     const pops = [0.06, 0.13, 0.19, 0.27, 0.34, 0.43, 0.51]
     for (let i = 0; i < pops.length; i++) {
@@ -942,6 +970,9 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
       case 'fanHit':
         stands ??= createStandSound(next.ctx,next.sfx)
         stands.hit(e,ballWeight)
+        break
+      case 'lightHit':
+        lightShatter(next, t)
         break
       case 'contact':
         contacted = true

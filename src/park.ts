@@ -6,6 +6,7 @@ import {
   CONTACT,
   HZ,
   PIN_HEIGHT,
+  STADIUM_LIGHTS,
   center,
   deadBodyPose,
   type Base,
@@ -351,8 +352,11 @@ export function createPark(low: boolean): Park {
   const textures = createParkTextures(reg, low)
 
   // Cool sky fill, warm near-bank floodlights and a hard edge from center field.
-  const hemi = new T.HemisphereLight(0xb5ceff, 0x685d83, low ? 1.54 : 1.18)
-  const sun = new T.DirectionalLight(0xffeed7, 2.46)
+  const baseHemi = low ? 1.54 : 1.18
+  const baseSun = 2.46
+  const baseRim = low ? 1.7 : 2.15
+  const hemi = new T.HemisphereLight(0xb5ceff, 0x685d83, baseHemi)
+  const sun = new T.DirectionalLight(0xffeed7, baseSun)
   sun.position.set(-21, 30, 4)
   sun.target.position.set(0,0,-12)
   scene.add(hemi,sun,sun.target)
@@ -365,7 +369,7 @@ export function createPark(low: boolean): Park {
     sun.shadow.normalBias = .018
     sun.shadow.radius = 1.35
   }
-  const rim = new T.DirectionalLight(0x83c5ff,low ? 1.7 : 2.15)
+  const rim = new T.DirectionalLight(0x83c5ff, baseRim)
   rim.position.set(18,10,-37)
   rim.target.position.set(0,0,-12)
   scene.add(rim,rim.target)
@@ -374,6 +378,42 @@ export function createPark(low: boolean): Park {
   const stadium = buildStadium(scene, reg, textures, low)
   const fieldIdentity = createFieldIdentity(scene, reg, textures, low)
   const effects = createParkEffects(scene, reg, textures, low)
+  let brownoutAge = 99
+  let sparkTimer = 0
+  let lightExplosionAge = 99
+  const syncFieldLighting = (dt: number) => {
+    stadium.lights.update(dt)
+    const broken = stadium.lights.brokenCount()
+    // Each destroyed outfield floodlight visibly dims the stadium; 4/4 plunges the park into moody noir emergency light.
+    const dim = clamp(1 - broken * 0.16, 0.36, 1)
+    let pulseMult = 1
+    if (brownoutAge < 0.65) {
+      brownoutAge += dt
+      if (brownoutAge < 0.10) pulseMult = 1.38
+      else if (brownoutAge < 0.52) {
+        const dip = Math.sin(brownoutAge * 58) > 0.15 ? 0.42 : 0.78
+        pulseMult = T.MathUtils.lerp(dip, 1, clamp((brownoutAge - 0.10) / 0.42, 0, 1))
+      }
+    }
+    const mult = dim * pulseMult
+    sun.intensity = baseSun * mult
+    hemi.intensity = baseHemi * clamp(0.45 + 0.55 * mult, 0.42, 1.35)
+    rim.intensity = baseRim * clamp(0.55 + 0.45 * mult, 0.52, 1.35)
+    if (broken > 0 && dt > 0) {
+      sparkTimer += dt
+      const interval = lightExplosionAge < 2.2 ? 0.18 : 1.35
+      if (lightExplosionAge < 3) lightExplosionAge += dt
+      if (sparkTimer >= interval) {
+        sparkTimer = 0
+        const ids = stadium.lights.brokenIds()
+        if (ids.length) {
+          const pick = ids[Math.floor((brownoutAge * 7 + sparkTimer * 13 + ids.length) % ids.length)]
+          const spec = STADIUM_LIGHTS[pick]
+          if (spec) effects.triggerLightSparks(spec.bankPos)
+        }
+      }
+    }
+  }
 
   // --- Hand-Crafted Instanced Pins + Grounded Contact Shadows ---
   const pinGeo = createPinGeometry(reg, low ? 10 : 18)
@@ -1721,6 +1761,13 @@ export function createPark(low: boolean): Park {
       if (ev.kind === 'fanHit' && ev.seat != null) {
         const p = ev.pos ?? frame.ball
         fanHit(ev.seat,ev.tick,p.x,p.y,p.z)
+      } else if (ev.kind === 'lightHit' && ev.light != null) {
+        stadium.lights.shatterLight(ev.light)
+        const spec = STADIUM_LIGHTS[ev.light]
+        const lp = ev.pos ?? spec?.bankPos ?? frame.ball
+        effects.triggerLightExplosion(lp)
+        brownoutAge = 0
+        lightExplosionAge = 0
       } else if (ev.kind === 'powerLock' && lockedPower === null) {
         lockPower(ev.power ?? frame.powerLocked ?? frame.lean,frame)
       } else if (ev.kind === 'swing') {
@@ -2668,6 +2715,7 @@ export function createPark(low: boolean): Park {
       isCleanExit && hasContact && !spareInFlightNow,
     )
     effects.step(dt)
+    syncFieldLighting(dt)
   }
 
   const dispose = (): void => {
@@ -2715,6 +2763,7 @@ export function createPark(low: boolean): Park {
       stadium.updateCrowd(0, 0)
       return
     }
+    if (aftermathDt > 0) syncFieldLighting(aftermathDt)
     if (frame.play?.result === 'homer' || frame.play?.result === 'clear') {
       const energy = clamp(1 - safeSec / 2.8, 0, 1)
       stadium.updateCrowd(energy, frame.coastTick ?? frame.tick + Math.floor(safeSec * 120))
@@ -2724,9 +2773,17 @@ export function createPark(low: boolean): Park {
           launchFireworkVolley(fireworkBurstIdx++)
         }
         if (aftermathDt > 0) effects.step(aftermathDt)
+      } else if (aftermathDt > 0 && stadium.lights.brokenCount() > 0) {
+        effects.step(aftermathDt)
       }
     }
   }
 
-  return { scene, update, aftermath, setInning, setBoard, setPlayMode, setPitchPreview, setDeadFans:stadium.setDeadFans, dispose }
+  const setBrokenLights = (ids: ReadonlySet<number> | readonly number[]) => {
+    stadium.lights.setBrokenLights(ids)
+    brownoutAge = 99
+    syncFieldLighting(0)
+  }
+
+  return { scene, update, aftermath, setInning, setBoard, setPlayMode, setPitchPreview, setDeadFans:stadium.setDeadFans, setBrokenLights, dispose }
 }

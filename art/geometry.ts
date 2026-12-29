@@ -2,7 +2,7 @@ import * as T from 'three'
 import { BASES, FENCE, PIN_HEIGHT, center, rack } from '../src/contracts'
 import { allBleacherSeats, BLEACHER_TIERS, SEATS_PER_TIER } from '../src/bleachers'
 import { timingColors, timingStops, type ArtRegistry, type ParkTextures } from './textures'
-import { buildNightStadiumExtras, createPatternedOutfieldGeometry } from './nightStadium'
+import { buildNightStadiumExtras, createPatternedOutfieldGeometry, type FloodlightRig } from './nightStadium'
 import type { PitchPreview } from '../src/contracts'
 import { sampleLaneCurve } from '../src/swipe'
 
@@ -621,6 +621,7 @@ export type StadiumHandles = {
   scoreboardLampMesh: T.InstancedMesh
   gutterGlowLeft: T.MeshBasicMaterial
   gutterGlowRight: T.MeshBasicMaterial
+  lights: FloodlightRig
   setDeadFans: (seats: ReadonlySet<number> | readonly number[]) => void
   hitFan: (seat:number,tick:number) => void
   updateCrowd: (energy: number, tick: number) => void
@@ -1436,7 +1437,7 @@ export function buildStadium(
   scene.add(sbGroup)
 
   // 13. Night Floodlight Towers (Soft Luminous Glow + Volumetric Hazy Rays), Lit Architecture & Scoreboard Spill
-  buildNightStadiumExtras(scene, sbGroup, reg, textures, low)
+  const lights = buildNightStadiumExtras(scene, sbGroup, reg, textures, low)
 
   const pennants: T.Mesh[] = []
   if (!low) {
@@ -1473,5 +1474,5 @@ export function buildStadium(
     scene.add(mastInst)
   }
 
-  return { hitFan, setDeadFans, deckLights, caps, pennants, scoreboardLampMesh, gutterGlowLeft, gutterGlowRight, updateCrowd }
+  return { hitFan, setDeadFans, lights, deckLights, caps, pennants, scoreboardLampMesh, gutterGlowLeft, gutterGlowRight, updateCrowd }
 }

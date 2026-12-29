@@ -14,7 +14,7 @@ const seconds=(ticks:number)=>(ticks/HZ).toFixed(2)+' s'
 const pad=(n:number)=>String(n).padStart(2,'0')
 
 export type SwingTelemetry = {
-  powerLocked?:number,weight?:BallWeight,fanHits?:number,
+  powerLocked?:number,weight?:BallWeight,fanHits?:number,lightHitName?:string,
   releaseTick:number|null,
   /** When this pitch reaches the plate, `Frame.contactTick`. Left out, the ball's weight decides, then CONTACT. */
   expectedContactTick?:number,
@@ -60,11 +60,12 @@ function plateRead(offset:number):string{
 
 export function formatSwingTelemetry(params:SwingTelemetry):{primary:string,detail:string}{
   const {primary,detail}=swingCall(params)
-  const {weight,powerLocked,fanHits=0}=params
+  const {weight,powerLocked,fanHits=0,lightHitName}=params
   const power=!quickSwing(params)&&powerLocked!==undefined&&Number.isFinite(powerLocked)&&'Arrow power '+Math.round(powerLocked*100)+'%'
   const bonus=params.play.result==='homer'&&fanHits>0
     &&`${fanHits} fan${fanHits===1?'':'s'} bonked · +${fanHits} bonus`
-  return {primary,detail:join(detail,formatWeightBadge(weight),power,bonus)}
+  const light=params.play.result==='homer'&&lightHitName&&`${lightHitName} light destroyed`
+  return {primary,detail:join(detail,formatWeightBadge(weight),power,bonus,light)}
 }
 
 function swingCall(params:SwingTelemetry):{primary:string,detail:string}{
@@ -170,7 +171,7 @@ export function formatCareerLedger(career:CareerStats,today:{date:string,seed:nu
       stat('Hits',career.totalHits),stat('Clears',career.totalClears),stat('Homers',career.totalHomers),
       stat('Turkeys',career.totalTurkeys),stat('Saved by dive',career.totalDivesSaved),stat('Best streak',career.bestStreak))
     +stats(stat('Bleacher Casualties',career.totalFanKills),stat('Best Pachinko Combo',career.bestFanCombo),
-      stat('Diehard Bonus',career.totalFanBonus))
+      stat('Diehard Bonus',career.totalFanBonus),stat('Floodlights Destroyed',career.totalLightsBroken))
     +(career.totalFanKills>0?'<p>Protective netting status: under committee review.</p>':'')
     +stats(stat('Pitch strikeouts',career.pitchStrikeouts),stat('Pitch outs',career.pitchOuts))
     +`<h4>Spray chart</h4>`+spray('hits',career.baseHits)+spray('clears',career.baseClears)

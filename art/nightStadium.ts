@@ -1,7 +1,15 @@
 import * as T from 'three'
-import { FENCE } from '../src/contracts'
+import { FENCE, STADIUM_LIGHTS } from '../src/contracts'
 import { BLEACHER_TIERS } from '../src/bleachers'
 import type { ArtRegistry, ParkTextures } from './textures'
+
+export type FloodlightRig = {
+  setBrokenLights: (ids: ReadonlySet<number> | readonly number[]) => void
+  shatterLight: (id: number) => void
+  update: (dt: number) => void
+  brokenCount: () => number
+  brokenIds: () => readonly number[]
+}
 
 /**
  * Polar-grid outfield turf geometry centered on Home Plate (0, 0, 0) with world-space UVs
@@ -177,24 +185,14 @@ export function buildNightStadiumExtras(
   reg: ArtRegistry,
   textures: ParkTextures,
   low: boolean,
-): void {
+): FloodlightRig {
   const dummy = new T.Object3D()
   const tmpCol = new T.Color()
   const glowTex = textures.glow ?? textures.falloff
 
-  // --- 1. Six Stadium Floodlight Towers (4 tall outfield + 2 flanking side-stand masts) ---
-  const towerSpecs: { x: number; z: number; yaw: number; scaleY: number; scaleW: number; side: boolean }[] = [
-    ...[-0.76, -0.30, 0.30, 0.76].map((a) => ({
-      x: -54.5 * Math.sin(a),
-      z: -54.5 * Math.cos(a),
-      yaw: a,
-      scaleY: 1.04,
-      scaleW: 1.0,
-      side: false,
-    })),
-    { x: -29.5, z: -12.0, yaw: -1.32, scaleY: 0.80, scaleW: 0.84, side: true },
-    { x: 29.5, z: -12.0, yaw: 1.32, scaleY: 0.80, scaleW: 0.84, side: true },
-  ]
+  // --- 1. Six Stadium Floodlight Towers (4 tall destructible outfield + 2 flanking side-stand masts) ---
+  const towerSpecs = STADIUM_LIGHTS
+  const hiddenMat = new T.Matrix4().makeScale(0, 0, 0)
 
   const placeTower = (mesh: T.InstancedMesh, i: number, spec: (typeof towerSpecs)[number]) => {
     dummy.position.set(spec.x, 0, spec.z)
@@ -221,8 +219,12 @@ export function buildNightStadiumExtras(
     reg.mat(new T.MeshBasicMaterial({ vertexColors: true, fog: false })),
     towerSpecs.length,
   )
-  for (let i = 0; i < towerSpecs.length; i++) placeTower(banks, i, towerSpecs[i])
+  for (let i = 0; i < towerSpecs.length; i++) {
+    placeTower(banks, i, towerSpecs[i])
+    banks.setColorAt(i, tmpCol.setHex(0xffffff))
+  }
   banks.instanceMatrix.needsUpdate = true
+  if (banks.instanceColor) banks.instanceColor.needsUpdate = true
   scene.add(banks)
 
   // Multi-layered soft luminous floodlight glow halos (1 draw call!)
@@ -240,6 +242,8 @@ export function buildNightStadiumExtras(
     }),
   )
   const halos = new T.InstancedMesh(haloPlane, haloMat, towerSpecs.length * layersPerTower)
+  const haloBaseMats: T.Matrix4[] = []
+  const haloBaseCols: number[] = []
   let hi = 0
   for (let i = 0; i < towerSpecs.length; i++) {
     const s = towerSpecs[i]
@@ -254,8 +258,11 @@ export function buildNightStadiumExtras(
     dummy.rotation.set(0.32, s.yaw, 0, 'YXZ')
     dummy.scale.set((low ? 20.0 : 15.5) * s.scaleW, (low ? 12.5 : 9.2) * s.scaleY, 1)
     dummy.updateMatrix()
+    haloBaseMats.push(dummy.matrix.clone())
+    const c1 = low ? 0xfff0c8 : 0xfff4d6
+    haloBaseCols.push(c1)
     halos.setMatrixAt(hi, dummy.matrix)
-    halos.setColorAt(hi++, tmpCol.setHex(low ? 0xfff0c8 : 0xfff4d6))
+    halos.setColorAt(hi++, tmpCol.setHex(c1))
 
     if (!low) {
       // Layer 2: rich warm-gold intermediate atmospheric glow
@@ -263,16 +270,22 @@ export function buildNightStadiumExtras(
       dummy.rotation.set(0.38, s.yaw, 0, 'YXZ')
       dummy.scale.set(27.0 * s.scaleW, 17.5 * s.scaleY, 1)
       dummy.updateMatrix()
+      haloBaseMats.push(dummy.matrix.clone())
+      const c2 = s.side ? 0x766c56 : 0x8f8166
+      haloBaseCols.push(c2)
       halos.setMatrixAt(hi, dummy.matrix)
-      halos.setColorAt(hi++, tmpCol.setHex(s.side ? 0x766c56 : 0x8f8166))
+      halos.setColorAt(hi++, tmpCol.setHex(c2))
 
       // Layer 3: wide cool-blue humid night air corona
       dummy.position.set(bx + sin * 0.55, by - 0.35, bz + cos * 0.55)
       dummy.rotation.set(0.45, s.yaw, 0, 'YXZ')
       dummy.scale.set(42.0 * s.scaleW, 27.0 * s.scaleY, 1)
       dummy.updateMatrix()
+      haloBaseMats.push(dummy.matrix.clone())
+      const c3 = s.side ? 0x2b4d6d : 0x38648c
+      haloBaseCols.push(c3)
       halos.setMatrixAt(hi, dummy.matrix)
-      halos.setColorAt(hi++, tmpCol.setHex(s.side ? 0x2b4d6d : 0x38648c))
+      halos.setColorAt(hi++, tmpCol.setHex(c3))
     }
   }
   halos.instanceMatrix.needsUpdate = true
@@ -296,10 +309,128 @@ export function buildNightStadiumExtras(
     ),
     towerSpecs.length,
   )
-  for (let i = 0; i < towerSpecs.length; i++) placeTower(shafts, i, towerSpecs[i])
+  const shaftBaseMats: T.Matrix4[] = []
+  for (let i = 0; i < towerSpecs.length; i++) {
+    placeTower(shafts, i, towerSpecs[i])
+    shaftBaseMats.push(dummy.matrix.clone())
+  }
   shafts.instanceMatrix.needsUpdate = true
   shafts.renderOrder = 2
   scene.add(shafts)
+
+  const broken = new Uint8Array(towerSpecs.length)
+  const shatterAge = new Float32Array(towerSpecs.length).fill(99)
+  const flashMat = new T.Matrix4()
+  const scaleTmp = new T.Matrix4()
+  let rigClock = 0
+
+  const applyTowerVisual = (i: number) => {
+    const isBroken = broken[i] !== 0
+    const age = shatterAge[i]
+    if (!isBroken) {
+      banks.setColorAt(i, tmpCol.setHex(0xffffff))
+      shafts.setMatrixAt(i, shaftBaseMats[i])
+      for (let l = 0; l < layersPerTower; l++) {
+        const idx = i * layersPerTower + l
+        halos.setMatrixAt(idx, haloBaseMats[idx])
+        halos.setColorAt(idx, tmpCol.setHex(haloBaseCols[idx]))
+      }
+      return
+    }
+    if (age < 0.16) {
+      // Blinding white-cyan electrical arc flash right on impact
+      const u = age / 0.16
+      const grow = 1.55 + Math.sin(u * Math.PI) * 1.15
+      banks.setColorAt(i, tmpCol.setHex(0xe8fbff))
+      shafts.setMatrixAt(i, shaftBaseMats[i])
+      for (let l = 0; l < layersPerTower; l++) {
+        const idx = i * layersPerTower + l
+        scaleTmp.makeScale(grow, grow, 1)
+        flashMat.copy(haloBaseMats[idx]).multiply(scaleTmp)
+        halos.setMatrixAt(idx, flashMat)
+        halos.setColorAt(idx, tmpCol.setHex(l === 0 ? 0xffffff : 0x7df3ff))
+      }
+    } else if (age < 0.85) {
+      // Violent electrical stutter-flicker as bulbs pop and transformers die
+      const sputter = Math.sin(age * 74 + i * 2.1) * Math.sin(age * 31 + i) > 0.28
+      banks.setColorAt(i, tmpCol.setHex(sputter ? 0x9ceeff : 0x161b22))
+      shafts.setMatrixAt(i, sputter ? shaftBaseMats[i] : hiddenMat)
+      for (let l = 0; l < layersPerTower; l++) {
+        const idx = i * layersPerTower + l
+        if (sputter && l === 0) {
+          halos.setMatrixAt(idx, haloBaseMats[idx])
+          halos.setColorAt(idx, tmpCol.setHex(0x88f0ff))
+        } else {
+          halos.setMatrixAt(idx, hiddenMat)
+        }
+      }
+    } else {
+      // Permanently dead charred bank with occasional tiny short-circuit blue-gold spark
+      const spark = Math.sin(rigClock * 3.7 + i * 5.3) > 0.992
+      banks.setColorAt(i, tmpCol.setHex(spark ? 0x4ca8c8 : 0x12171e))
+      shafts.setMatrixAt(i, hiddenMat)
+      for (let l = 0; l < layersPerTower; l++) {
+        const idx = i * layersPerTower + l
+        if (spark && l === 0) {
+          scaleTmp.makeScale(0.35, 0.35, 1)
+          flashMat.copy(haloBaseMats[idx]).multiply(scaleTmp)
+          halos.setMatrixAt(idx, flashMat)
+          halos.setColorAt(idx, tmpCol.setHex(0x6eeeff))
+        } else {
+          halos.setMatrixAt(idx, hiddenMat)
+        }
+      }
+    }
+  }
+
+  const uploadTowers = () => {
+    if (banks.instanceColor) banks.instanceColor.needsUpdate = true
+    halos.instanceMatrix.needsUpdate = true
+    if (halos.instanceColor) halos.instanceColor.needsUpdate = true
+    shafts.instanceMatrix.needsUpdate = true
+  }
+
+  const setBrokenLights = (ids: ReadonlySet<number> | readonly number[]) => {
+    broken.fill(0)
+    shatterAge.fill(99)
+    for (const id of ids) {
+      if (id >= 0 && id < towerSpecs.length) broken[id] = 1
+    }
+    for (let i = 0; i < towerSpecs.length; i++) applyTowerVisual(i)
+    uploadTowers()
+  }
+
+  const shatterLight = (id: number) => {
+    if (id < 0 || id >= towerSpecs.length) return
+    broken[id] = 1
+    shatterAge[id] = 0
+    applyTowerVisual(id)
+    uploadTowers()
+  }
+
+  const updateLights = (dt: number) => {
+    rigClock += dt
+    let dirty = false
+    for (let i = 0; i < towerSpecs.length; i++) {
+      if (!broken[i]) continue
+      if (shatterAge[i] < 0.95) shatterAge[i] += dt
+      applyTowerVisual(i)
+      dirty = true
+    }
+    if (dirty) uploadTowers()
+  }
+
+  const brokenCount = () => {
+    let n = 0
+    for (let i = 0; i < 4; i++) if (broken[i]) n++
+    return n
+  }
+
+  const brokenIds = () => {
+    const out: number[] = []
+    for (let i = 0; i < towerSpecs.length; i++) if (broken[i]) out.push(i)
+    return out
+  }
 
   // --- 2. Outfield Wall Top Gooseneck Uplights & Foul Pole Glow Collars ---
   const wallLightCount = 12
@@ -682,6 +813,8 @@ export function buildNightStadiumExtras(
   grassSpill.scale.set(26, 16, 1)
   grassSpill.renderOrder = 1
   scene.add(grassSpill)
+
+  return { setBrokenLights, shatterLight, update: updateLights, brokenCount, brokenIds }
 }
 
 /** Organic rounded multi-canopy evergreen cluster (eliminates harsh single-cone triangles!). */

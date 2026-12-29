@@ -1287,3 +1287,23 @@ export function corpseBounceCall(base?: Base, seed?: number): string {
     'A corpse redirected the ball. The league is unmoved.',
   ], n)
 }
+
+export function lightShatterCall(towerName: string, brokenCount: number, seed?: number): string {
+  const n = seed ?? 0
+  if (brokenCount >= 4) {
+    return pick([
+      `${towerName} tower obliterated. All four floodlights are out. Play continues in emergency darkness.`,
+      `Total blackout. ${towerName} is the fourth tower down. Scoreboard glow deemed legally playable.`,
+      `${towerName} gone — all four outfield light banks destroyed. The league declines to postpone.`,
+      `${towerName} shattered. Zero towers remain. Batters are advised to listen closely.`,
+    ], n)
+  }
+  return pick([
+    `${towerName} floodlight obliterated. The league will play in partial darkness. +3 bonus.`,
+    `Direct hit on the ${towerName} light tower. The electric bill has been forwarded to the batter. +3 bonus.`,
+    `${towerName} halide bank shattered. Spark shower cleared from the bleachers. +3 bonus.`,
+    `Lights out in ${towerName}. Electrical contractor quoted six weeks; next pitch proceeds. +3 bonus.`,
+    `Roy Hobbs territory in ${towerName}. Fifty-five bulbs converted to confetti. +3 bonus.`,
+    `${towerName} tower dark. Management classifies falling tungsten as an ambiance upgrade. +3 bonus.`,
+  ], n)
+}

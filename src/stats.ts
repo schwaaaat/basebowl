@@ -10,7 +10,7 @@ export type CareerStats = {
   totalTurkeys:number, totalDivesSaved:number,
   /** The lifetime memorial toll. */
   totalDeaths:number,
-  totalFanKills:number, bestFanCombo:number, totalFanBonus:number,
+  totalFanKills:number, bestFanCombo:number, totalFanBonus:number, totalLightsBroken:number,
   pitchStrikeouts:number, pitchOuts:number,
   bestStreak:number,
   /** The spray chart. Hits include clears. Homers have no base, and innings from before the chart are not in it,
@@ -21,14 +21,14 @@ export type CareerStats = {
 }
 /** A `BoxScore` fits as is. Turkeys and saving dives are counted by the caller. The spray chart is read from `history`. */
 export type InningSummary = {hits:number,clears:number,homers:number,turkeys?:number,divesSaved?:number,bestStreak:number,
-  fanKills?:number,bestFanCombo?:number,fanBonus?:number,pitchStrikeouts?:number,pitchOuts?:number,
+  fanKills?:number,bestFanCombo?:number,fanBonus?:number,lightsBroken?:number,pitchStrikeouts?:number,pitchOuts?:number,
   history?:readonly {result:Result,base?:Base}[]}
 
 const KEY='dbl.career', LEGACY='dbl.best', RECENT=5
 
 export function freshCareer():CareerStats{
   return {innings:0,bestRuns:0,totalRuns:0,totalHits:0,totalClears:0,totalHomers:0,totalTurkeys:0,totalDivesSaved:0,
-    totalFanKills:0,bestFanCombo:0,totalFanBonus:0,pitchStrikeouts:0,pitchOuts:0,
+    totalFanKills:0,bestFanCombo:0,totalFanBonus:0,totalLightsBroken:0,pitchStrikeouts:0,pitchOuts:0,
     totalDeaths:0,bestStreak:0,baseHits:[0,0,0],baseClears:[0,0,0],recent:[],daily:null}
 }
 
@@ -91,6 +91,7 @@ export function loadCareer(storage?:Pick<Storage,'getItem'>|null):CareerStats{
     totalHomers:count(s.totalHomers),totalTurkeys:count(s.totalTurkeys),totalDivesSaved:count(s.totalDivesSaved),
     totalDeaths:count(s.totalDeaths),bestStreak:count(s.bestStreak),
     totalFanKills:count(s.totalFanKills),bestFanCombo:count(s.bestFanCombo),totalFanBonus:count(s.totalFanBonus),
+    totalLightsBroken:count(s.totalLightsBroken),
     pitchStrikeouts:count(s.pitchStrikeouts),pitchOuts:count(s.pitchOuts),
     baseHits:readBases(s.baseHits),baseClears:readBases(s.baseClears),
     recent:readRecent(s.recent),daily:readDaily(s.daily),
@@ -107,7 +108,7 @@ export function saveCareer(stats:CareerStats,storage?:Pick<Storage,'setItem'>|nu
 }
 
 type Total='innings'|'totalRuns'|'totalHits'|'totalClears'|'totalHomers'|'totalTurkeys'|'totalDivesSaved'|'totalDeaths'
-const MILESTONES:[Total|'totalFanKills'|'bestFanCombo',number,string][]=[
+const MILESTONES:[Total|'totalFanKills'|'bestFanCombo'|'totalLightsBroken',number,string][]=[
   ['innings',1,'First inning on file. The league has opened a folder.'],
   ['innings',100,'100 innings. The folder is now a cabinet.'],
   ['totalRuns',100,'100 lifetime runs. The total is entered in ink.'],
@@ -125,6 +126,8 @@ const MILESTONES:[Total|'totalFanKills'|'bestFanCombo',number,string][]=[
   ['totalFanKills',10,'10 bleacher casualties. The fans remain literally diehard.'],
   ['totalFanKills',50,'50 bleacher casualties. Attendance sets a franchise record.'],
   ['bestFanCombo',4,'Four-skull home run. Insurance inquiries have been redirected.'],
+  ['totalLightsBroken',1,'First floodlight shattered. The electric bill has been forwarded to the batter.'],
+  ['totalLightsBroken',4,'Four floodlights destroyed. Night games are now officially dusk games.'],
 ]
 
 /** Pure. Call once per completed inning. The daily record is tracked when `dailyDate` is given. */
@@ -158,6 +161,7 @@ export function recordInning(career:CareerStats,inning:Inning,summary:InningSumm
     totalFanKills:career.totalFanKills+count(summary.fanKills),
     bestFanCombo:Math.max(career.bestFanCombo,count(summary.bestFanCombo)),
     totalFanBonus:career.totalFanBonus+count(summary.fanBonus),
+    totalLightsBroken:career.totalLightsBroken+count(summary.lightsBroken),
     pitchStrikeouts:career.pitchStrikeouts+count(summary.pitchStrikeouts),
     pitchOuts:career.pitchOuts+count(summary.pitchOuts),
     bestStreak:Math.max(career.bestStreak,summary.bestStreak),

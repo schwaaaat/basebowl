@@ -1,7 +1,7 @@
 import R from '@dimforge/rapier3d-compat'
 import { stepBleacherPachinko, stepFlight, type PachinkoState } from '../bleachers'
 import {
-  BALL_RADIUS as radius, BASES, center, CONTACT, deadBodyPose, FENCE, HZ, PIN_HEIGHT, rack,
+  BALL_RADIUS as radius, BASES, center, CONTACT, deadBodyPose, FENCE, HZ, PIN_HEIGHT, rack, STADIUM_LIGHTS,
   type Base, type Decisions, type Frame, type GameEvent, type Pin, type Play,
   type BallWeight, type PitchZone, type Shift, type Simulation, type Swing, type Throw, type Vec,
 } from '../contracts'
@@ -122,7 +122,7 @@ const flight = {
   16:{homer:.78,oldHomer:.9,rise:.985,drive:1},
 }
 function liveLaunch(frame:Frame, variation:number, carryZone:PitchZone|undefined, batting:boolean,
-                    playerPitch:boolean, legacyLock:boolean){
+                    playerPitch:boolean, legacyLock:boolean, hook?:Swing['hook']){
   const offset = frame.tick-(frame.contactTick??CONTACT)
   const lane = Math.round(offset/SIDE)
   const error = offset-lane*SIDE
@@ -150,10 +150,12 @@ function liveLaunch(frame:Frame, variation:number, carryZone:PitchZone|undefined
   const homer = diamond && power>=threshold
   if(homer && !playerPitch){
     frame.cleanExit = power>=.94
+    // Optional wrist roll steers a clean-exit moonshot toward the outer floodlight towers.
+    const launchAngle = angle + (frame.cleanExit && hook ? hook*.095 : 0)
     // Equal carry into the middle tiers. The clean shot keeps its weight-specific exit speed.
     const speed = frame.cleanExit ? 40*profile.exit : 30
     const y = frame.cleanExit ? flight[weight].rise*(27.5+variation) : 17.6+variation
-    return {x:Math.sin(angle)*speed,y,z:-Math.cos(angle)*speed}
+    return {x:Math.sin(launchAngle)*speed,y,z:-Math.cos(launchAngle)*speed}
   }
   const drive = 12+(1-.35*(1-power))*(18+(gap||lane?0:12*Math.max(0,1-Math.abs(offset)/14)))
   const speed = homer ? 30*profile.exit
@@ -162,7 +164,7 @@ function liveLaunch(frame:Frame, variation:number, carryZone:PitchZone|undefined
   return {x:Math.sin(angle)*speed,y:homer?flight[weight].rise*(21.5+variation):lift,z:-Math.cos(angle)*speed}
 }
 
-type Options = Pick<Swing,'shift'|'pitchZone'|'weight'|'pitch'|'deadFans'|'deadBases'>
+type Options = Pick<Swing,'shift'|'pitchZone'|'weight'|'pitch'|'deadFans'|'deadBases'|'brokenLights'>
 export function createSimulation(seed:number, decisions:Decisions, opts:Options={}):Simulation{
   const random = Math.imul(seed ^ 0x51ac,0x9e3779b1) >>> 0
   const variation = random/2**31-1
@@ -171,6 +173,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
   let playerPitch = false, legacyLock = false
   let pitchX:number, aimX:number, contactTick:number
   let dead = new Set(opts.deadFans)
+  let brokenLights = new Set(opts.brokenLights)
   let pachinko:PachinkoState|undefined
   const frame:Frame = {
     tick:0,ball:{x:0,y:radius,z:-14},pins:BASES.flatMap(rack),
@@ -278,6 +281,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         ball.recomputeMassPropertiesFromColliders()
       }
       if(input.deadFans) dead = new Set(input.deadFans)
+      if(input.brokenLights) brokenLights = new Set(input.brokenLights)
       const bases = input.deadBases??opts.deadBases
       if(bases?.length) addCorpses(bases)
       emit('pitch',{weight:frame.weight})
@@ -301,7 +305,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       if(Math.abs(t-contactTick)<=WINDOW){
         hit = t
         const velocity = live()
-          ? liveLaunch(frame,variation,carryZone,batting,playerPitch,legacyLock)
+          ? liveLaunch(frame,variation,carryZone,batting,playerPitch,legacyLock,input.hook)
           : launch(frame,variation,carryZone)
         ball.setTranslation(frame.ball,true)
         ball.applyImpulse({x:velocity.x*ball.mass(),y:velocity.y*ball.mass(),z:velocity.z*ball.mass()},true)
@@ -532,7 +536,32 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     if(homer){
       frame.coastTick = frame.tick + coastTicks
       if(frame.cleanExit){
+        const prevX = frame.ball.x, prevY = frame.ball.y, prevZ = frame.ball.z
         stepFlight(frame.ball,frame.ballVel!,1/HZ)
+        if(!frame.lightHit){
+          const bx = frame.ball.x, by = frame.ball.y, bz = frame.ball.z
+          for(const light of STADIUM_LIGHTS){
+            if(light.side || brokenLights.has(light.id)) continue
+            const cos = Math.cos(light.yaw), sin = Math.sin(light.yaw)
+            const pz = (prevX-light.x)*sin + (prevZ-light.z)*cos
+            const cz = (bx-light.x)*sin + (bz-light.z)*cos
+            // Check crossing or passage through the lamp bank's plane.
+            const crossed = (pz>=0 && cz<=0) || (pz<=0 && cz>=0)
+            const inDepth = Math.abs(cz)<=2.2
+            if(!crossed && !inDepth) continue
+            const t = crossed && Math.abs(cz-pz)>1e-6 ? clamp(-pz/(cz-pz),0,1) : 1
+            const hx = prevX+(bx-prevX)*t, hy = prevY+(by-prevY)*t, hz = prevZ+(bz-prevZ)*t
+            const lx = (hx-light.x)*cos - (hz-light.z)*sin
+            const ly = hy-light.bankPos.y
+            if(Math.abs(lx)<=light.halfW && Math.abs(ly)<=light.halfH){
+              brokenLights.add(light.id)
+              const pos = {x:hx,y:hy,z:hz}
+              frame.lightHit = {light:light.id,tick:frame.coastTick,pos}
+              emit('lightHit',{tick:frame.coastTick,light:light.id,pos,weight:frame.weight})
+              break
+            }
+          }
+        }
         return frame
       }
       pachinko ??= {pos:{...frame.ball},vel:{...frame.ballVel!},weight:frame.weight!,seed,

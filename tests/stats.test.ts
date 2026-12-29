@@ -82,7 +82,7 @@ test('recording an inning is pure, adds totals and keeps the last five, newest f
   assert.deepEqual(career.recent.map(r=>r.runs),[7,6,5,4,3])
   const {recent,...totals}=career
   assert.deepEqual(totals,{innings:7,bestRuns:7,totalRuns:28,totalHits:14,totalClears:7,totalHomers:7,
-    totalFanKills:0,bestFanCombo:0,totalFanBonus:0,pitchStrikeouts:0,pitchOuts:0,
+    totalFanKills:0,bestFanCombo:0,totalFanBonus:0,totalLightsBroken:0,pitchStrikeouts:0,pitchOuts:0,
     totalTurkeys:7,totalDivesSaved:7,totalDeaths:7,bestStreak:7,baseHits:[0,0,0],baseClears:[0,0,0],daily:null})
 })
 

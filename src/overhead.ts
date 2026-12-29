@@ -276,6 +276,7 @@ export function overhead(canvas:HTMLCanvasElement){
     setPlayMode(mode:'bat'|'pitch'){pitching=mode==='pitch'},
     setPitchPreview(p:PitchPreview|null){preview=p},
     setDeadFans(seats:ReadonlySet<number>){dead=seats},
+    setBrokenLights(_lights:ReadonlySet<number>){},
     setInning(next:Inning){inning=next},
     setBoard(_board:BoardState){},
     update:follow.update,

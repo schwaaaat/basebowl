@@ -63,6 +63,9 @@ export function createView(host:HTMLElement){
     setDeadFans(seats:ReadonlySet<number>){
       park.setDeadFans?.(seats)
     },
+    setBrokenLights(lights:ReadonlySet<number>){
+      park.setBrokenLights?.(lights)
+    },
     setInning(inning:Inning){
       park.setInning?.(inning)
     },
@@ -88,6 +91,7 @@ export function createView(host:HTMLElement){
         for(const e of f.events){
           if(e.kind==='fielderHit'){jolt=1;fovKick=-3.6}
           else if(e.kind==='corpseHit'){jolt=Math.max(jolt,.6);fovKick=Math.min(fovKick,-1.8)}
+          else if(e.kind==='lightHit'){jolt=1.25;fovKick=-4.8}
         }
       }
       park.update(f)
@@ -133,10 +137,23 @@ export function createView(host:HTMLElement){
           if(f.cleanExit){
             // Clean out-of-the-park moonshot: low dramatic hero angle looking up over
             // the centerfield scoreboard & floodlights as the blazing ball leaves the stadium.
-            const v=f.ballVel,lead=.08
-            target.set(b.x+(v?.x??0)*lead,Math.max(4,b.y+(v?.y??0)*lead),b.z+(v?.z??0)*lead)
-            const soar=T.MathUtils.smoothstep(Math.hypot(b.x,b.z),12,56)
-            position.set(T.MathUtils.lerp(-2.4,b.x*.16,soar),T.MathUtils.lerp(4.2,6.6,soar),T.MathUtils.lerp(6.8,-4.5,soar))
+            if(f.lightHit){
+              const lp=f.lightHit.pos
+              const since=((f.coastTick??f.tick)-f.lightHit.tick)/120
+              const linger=T.MathUtils.smoothstep(since,0,.35)
+              const v=f.ballVel,lead=.08
+              target.set(
+                T.MathUtils.lerp(b.x+(v?.x??0)*lead,lp.x,linger),
+                T.MathUtils.lerp(Math.max(4,b.y+(v?.y??0)*lead),lp.y-2.5,linger),
+                T.MathUtils.lerp(b.z+(v?.z??0)*lead,lp.z,linger),
+              )
+              position.set(lp.x*.18,7.2,-6.5)
+            } else {
+              const v=f.ballVel,lead=.08
+              target.set(b.x+(v?.x??0)*lead,Math.max(4,b.y+(v?.y??0)*lead),b.z+(v?.z??0)*lead)
+              const soar=T.MathUtils.smoothstep(Math.hypot(b.x,b.z),12,56)
+              position.set(T.MathUtils.lerp(-2.4,b.x*.16,soar),T.MathUtils.lerp(4.2,6.6,soar),T.MathUtils.lerp(6.8,-4.5,soar))
+            }
           } else {
             // Lead by roughly one smoothing interval. Follow the arc before the fence ruling.
             const v=f.ballVel,lead=f.play?.055:.15
