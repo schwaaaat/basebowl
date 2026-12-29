@@ -21,6 +21,7 @@
   <div id="flash" aria-hidden="true"></div>
   <div id="impact" aria-hidden="true"></div>
   <div id="scout" hidden><span></span><b></b></div>
+  <div id="mission" hidden></div>
   <header>
     <div class="brand">
       <svg viewBox="0 0 78 66" aria-hidden="true">
@@ -38,16 +39,17 @@
       <div class="record">Best <b id="best">0</b></div>
     </section>
     <nav>
+      <button id="modes" aria-label="Game modes" aria-haspopup="dialog">Bat</button>
       <button id="sound" aria-label="Mute sound"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3Z" fill="currentColor"/><path id="waves" d="M16 8q4 4 0 8m3-11q7 7 0 14"/><path id="silent" d="m16 9 6 6m0-6-6 6"/></svg></button>
       <button id="help" aria-label="How to play">?</button>
     </nav>
   </header>
-  <div id="status"><span id="batter"></span><span id="lost"></span><span id="streak" hidden></span><span id="daily-tag" hidden>Daily</span><span id="replay-tag" hidden>Replay</span></div>
+  <div id="status"><span id="batter"></span><span id="lost"></span><span id="streak" hidden></span><span id="daily-tag" hidden>Daily</span><span id="replay-tag" hidden>Replay</span><span id="bonus" hidden></span></div>
   <aside id="live" hidden><div id="leave"></div><strong id="call"></strong><span id="detail"></span><div id="race"><i></i><s id="dive-zone"></s></div><div id="dive-cue" hidden>Dive now! <kbd>Space</kbd></div></aside>
   <section id="panel">
     <div id="verdict" aria-live="polite" hidden>
       <div id="headline"></div><div id="ruling"></div><div id="coaching"></div><div id="telemetry"></div><div id="box" hidden></div>
-      <div id="verdict-actions"><button id="replay" type="button" hidden>Instant replay <kbd>R</kbd></button></div>
+      <div id="verdict-actions"><button id="replay" type="button" hidden>Instant replay <kbd>R</kbd></button><button id="highlight" hidden></button></div>
     </div>
     <div id="console">
       <div id="meter">
@@ -58,19 +60,36 @@
           <s id="last" hidden></s><b id="needle"></b>
         </div>
         <div id="power" aria-hidden="true"><i></i></div>
-        <div id="key"><span>Full lean ◆ Home run</span><span id="previous"></span></div>
+        <div id="key"><span>Full power ◆ Home run</span><span id="previous"></span></div>
       </div>
-      <button id="swing" disabled><span>Loading park…</span><kbd>Space</kbd></button>
-      <div id="hint">Hold to pitch · Release to swing</div>
+      <div id="weights" role="group" aria-label="Ball weight" hidden>
+        <button data-weight="8">8 lb <span>Flyer</span></button>
+        <button data-weight="12">12 lb <span>Curve</span></button>
+        <button data-weight="16">16 lb <span>Anvil</span></button>
+      </div>
+      <div id="controls">
+        <button id="pitch-btn" disabled>Pitch</button>
+        <button id="swing" disabled><span>Loading park…</span></button>
+      </div>
+      <div id="hint">Pitch first · Hold at the arrows · Release on a band</div>
     </div>
   </section>
   <button id="bail" hidden>Bail <kbd>Esc</kbd></button>
 </main>
 <dialog id="how-to-play" closedby="any" aria-labelledby="how-title">
-  <h2 id="how-title">Rules &amp; controls</h2>
-  <p><b>Hold Space or press the field</b> to start the pitch. Release when the white marker crosses a colored zone. Early aims for third, center for second, late for first.</p>
+  <h2 id="how-title">Game modes</h2>
+  <div id="mode-picker">
+    <button data-mode="bat">Bat</button><button data-mode="pitch">Pitch</button><button data-mode="challenges">Challenges</button>
+  </div>
+  <p id="mode-note">Changing modes starts a fresh inning.</p>
+  <div id="challenges" hidden></div>
+  <button id="clear-stands" hidden>Clear stands</button>
+  <h2>Rules &amp; controls</h2>
+  <p><b>Bat</b> · Tap Pitch. Hold Swing or Space as the ball crosses the seven arrows to lock power. Release on a plate band. Early aims for third, center for second, late for first.</p>
+  <p><b>Pitch</b> · Keep the AI from scoring. Choose a weight and swipe up the lane. Curve the swipe to add spin. Or use 1 / 2 / 3 for weight, ← / → for aim, Q / E for spin and Space to bowl.</p>
+  <p>Each new spectator struck by a home run adds one run. The stands stay that way until you clear them.</p>
   <p>Aim for the middle of each zone. For a home run, hold from the start and release on a <b>gold diamond</b> between zones. Miss the gap and you risk a fair out. The small white triangle marks your last swing.</p>
-  <p>For a softer shot, tap quickly to start the pitch, then hold and release closer to contact.</p>
+  <p>For the classic full-power swing, hold Space or press the field from the start and release on a band.</p>
   <p><b>Watch for inside pitches.</b> Bail with Esc or slide your finger up to take a strike. Lean too long and your batter gets first posthumously.</p>
   <p><b>Drop all ten</b> to secure the base. Leave pins up and the defense bowls them back. Beat the last pin to stay safe. A tie is yours. Optional: tap once in the gold zone near arrival for a clutch head-first dive.</p>
   <p>Score runs by crossing home. A fair miss is an out. Three strikes make an out. Three outs or nine deaths end the inning. Press <kbd>R</kbd> for instant replay or <kbd>M</kbd> to toggle sound.</p>
