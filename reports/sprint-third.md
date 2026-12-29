@@ -22,7 +22,7 @@ Each race is paired with the same swing without a sprint, at 95% power and nine 
 - Counting clears, the runner holds third in 72% of these races with a sprint at +65, up from 66%. With the dive it is 74%.
 - For comparison, the sprint to second turned 13/59 outs in the tracker's sample and 13/50 on seeds 1025–1048.
 - In every reversal the runner arrived before the throw that got them out without a sprint. No safe runner became an out.
-- One of 291 clears became a plain safe, only when sprinting on the first legal tick (seed 1088, offset −20). The earlier arrival hurried the fielder's throw. The base and runs are the same.
+- One of 291 clears became a plain safe when sprinting at +38 (seed 1088, offset −20). None did at +65 or +90. See the scoring note below.
 
 I chose the speed on seeds 1025–1048 and confirmed it on 1049–1096. At +65, then with a dive, 13 m/s turned 6 and 8 of 75, 14 m/s turned 9 and 14, and 15 m/s turned 14 and 18.
 
@@ -58,8 +58,11 @@ node --import tsx tests/sprint-curve.ts 1049 48 3 ../.local/base/src/engine/inde
 +        assert.ok(step<(base===3?.117:.081))
 ```
 
+**A fast sprint can cost a clear.** On seed 1088, offset −20, any sprint from +38 to +50 reaches third before the tenth pin counts, and the play ends as safe. From +51 to +68 it stays a clear. The base and runs are the same, but a safe is worth 10 points less in Rack Rush before the multiplier, ends the clear streak that builds turkeys, and does not meet a challenge that asks for a clear. The scoring rules are unchanged. This did not happen with the old sprint in these samples.
+
 ## Not verified
 
 - How the faster runner and the longer dive look on screen at third.
 - Human reaction times and win rates. These are deterministic samples.
 - Runs per inning with sprints in play.
+- The full browser suite. Only the two tests that use the sprint were run, and both passed.
