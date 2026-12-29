@@ -1,5 +1,6 @@
 import test from 'node:test'
 import { createHash } from 'node:crypto'
+import { ARROW_TICK, ARROW_WINDOW, powerAtTick, weightForSeed } from '../src/engine'
 import assert from 'node:assert/strict'
 import { center, CONTACT, FENCE, HZ, type Decisions, type GameEvent, type Swing } from '../src/contracts'
 import { decide } from '../src/defense'
@@ -29,7 +30,9 @@ test('unshifted seeds 1–25 preserve every legacy frame from 09deb49',()=>{
     try {
       assert.deepEqual(sim.frame.fielder,{x:0,y:0,z:-18})
       do {
-        const {pitchZone,originalArrivalTick,...legacy} = sim.frame
+        const {pitchZone,originalArrivalTick,weight,spin,contactTick,...legacy} = sim.frame
+        // Strip only additive telemetry. Keep the original pre-Pass-5 digest.
+        legacy.events = legacy.events.map(({weight,...event})=>event)
         hash.update(JSON.stringify(legacy))
         if(sim.frame.play) break
         sim.step(input)
@@ -124,6 +127,105 @@ function live(input:Swing){
   }
   return {...sim,until}
 }
+
+test('arrow power locks once and changes exit speed independently of aim',()=>{
+  assert.equal(powerAtTick(ARROW_TICK),1)
+  for(const sign of [-1,1]){
+    assert.ok(Math.abs(powerAtTick(ARROW_TICK+sign*ARROW_WINDOW)-.45)<1e-12)
+    assert.equal(powerAtTick(ARROW_TICK+sign*100),.35)
+  }
+  for(const [power,powerTick,expected] of [[undefined,115,1],[undefined,145,.45],[.1,undefined,.25]] as const){
+    const input = {...swing(180),power,powerTick}
+    const sim = live(input)
+    try {
+      const f = sim.until('powerLock')
+      assert.equal(f.tick,powerTick??1)
+      assert.ok(Math.abs(f.powerLocked!-expected)<1e-10)
+      sim.until('contact')
+      assert.equal(f.lean,f.powerLocked)
+      assert.ok(Math.abs(Math.hypot(f.ballVel!.x,f.ballVel!.z)-(12+30*expected))<1e-5)
+      assert.equal(replay(input,{decide,resolve}).events.filter(e=>e.kind==='powerLock').length,1)
+    } finally { sim.dispose() }
+  }
+})
+
+test('weight changes the pitch clock, flight and rack momentum',()=>{
+  for(let i=1;i<=1000;i++) assert.equal(weightForSeed(i),12)
+  assert.deepEqual(new Set(Array.from({length:50},(_,i)=>weightForSeed(1001+i))),new Set([8,12,16]))
+  const flights = ([8,12,16] as const).map(weight=>{
+    const tick = weight===8?168:weight===16?194:180
+    const sim = live({...swing(tick-9),weight})
+    try {
+      const f = sim.until('pitch')
+      assert.equal(f.contactTick,tick)
+      assert.equal(f.events[0].weight,weight)
+      sim.until('contact')
+      assert.equal(f.events.find(e=>e.kind==='contact')?.weight,weight)
+      for(let i=0;i<HZ;i++) sim.step({...swing(tick-9),weight})
+      const {x,y,z} = f.ball
+      return {height:y,range:Math.hypot(x,z)}
+    } finally { sim.dispose() }
+  })
+  for(const key of ['height','range'] as const){
+    assert.ok(flights[0][key]>flights[1][key] && flights[1][key]>flights[2][key])
+  }
+  const down = ([8,16] as const).map(weight=>{
+    const sim = live({...swing(weight===8?168:194,2),weight})
+    try {
+      return sim.until('pickup').pins.filter(p=>p.base===2 && p.down).length
+    } finally { sim.dispose() }
+  })
+  assert.ok(down[1]>down[0])
+})
+
+test('swipe hook has analytical velocity, shifted contact and a lethal inside edge',()=>{
+  const pitch = {aimX:.2,spin:-.8,speed:1.25,weight:12} as const
+  const input = {...swing(144),pitch}
+  const sim = live(input)
+  try {
+    const f = sim.until('pitch')
+    assert.equal(f.spin,pitch.spin)
+    assert.equal(f.contactTick,144)
+    while(f.tick<72) sim.step(input)
+    assert.ok(Math.abs(f.ball.x-(-.01))<1e-10)
+    assert.equal(f.ball.z,-7)
+    assert.ok(Math.abs(f.ballVel!.x-(-.2))<1e-10)
+    assert.equal(f.ballVel!.z,14*HZ/144)
+    sim.until('contact')
+    assert.equal(f.ball.z,0)
+    assert.equal(f.events.find(e=>e.kind==='contact')?.quality,1)
+  } finally { sim.dispose() }
+  const brush = replay({...input,releaseTick:null,pitch:{...pitch,aimX:-.1}},{decide,resolve})
+  assert.deepEqual(brush.play,{result:'death',tick:156,down:0})
+  const ai = live(swing(null,1001))
+  try { assert.ok(ai.until('pitch').spin) } finally { ai.dispose() }
+})
+
+test('homer coast emits a cascade and skips seats lost in a prior play',()=>{
+  function cascade(deadFans:number[]){
+    const sim = live({...swing(171),deadFans})
+    try {
+      const f = sim.until('homer')
+      const seats:number[] = []
+      for(let i=1;i<=5*HZ;i++){
+        for(const e of sim.coast!().events){
+          assert.equal(e.kind,'fanHit')
+          assert.equal(e.tick,f.tick+i)
+          assert.equal(e.weight,12)
+          assert.equal(e.combo,seats.length+1)
+          assert.ok(!deadFans.includes(e.seat!) && !seats.includes(e.seat!))
+          seats.push(e.seat!)
+        }
+      }
+      assert.deepEqual(f.fanHits?.map(hit=>hit.seat),seats)
+      assert.ok(seats.length>1)
+      const final = structuredClone(f.ball)
+      assert.deepEqual(sim.coast!().ball,final)
+      return seats
+    } finally { sim.dispose() }
+  }
+  cascade(cascade([]))
+})
 
 test('homer coasts beyond the fence while the ruling and gameplay clock stay frozen',()=>{
   const input = swing(171)

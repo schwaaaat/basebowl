@@ -1,8 +1,9 @@
 import R from '@dimforge/rapier3d-compat'
+import { stepBleacherPachinko, type PachinkoState } from '../bleachers'
 import {
   BALL_RADIUS as radius, BASES, center, CONTACT, FENCE, HZ, PIN_HEIGHT, rack,
   type Base, type Decisions, type Frame, type GameEvent, type Pin, type Play,
-  type PitchZone, type Shift, type Simulation, type Swing, type Throw, type Vec,
+  type BallWeight, type PitchZone, type Shift, type Simulation, type Swing, type Throw, type Vec,
 } from '../contracts'
 
 let ready: Promise<void> | undefined
@@ -11,6 +12,24 @@ export async function initEngine(){
 }
 
 export const WINDOW = 24
+export const ARROW_TICK = 115
+export const ARROW_WINDOW = 30
+const clamp = (n:number,min:number,max:number)=>Math.max(min,Math.min(max,n))
+export function powerAtTick(tick:number){
+  return clamp(1-.55*((tick-ARROW_TICK)/ARROW_WINDOW)**2,.35,1)
+}
+
+const weights = {
+  8: {mass:4.2,speed:1.07,exit:1.10,loft:1.18,hook:.44},
+  12:{mass:6,speed:1,exit:1,loft:1,hook:.55},
+  16:{mass:8.8,speed:.93,exit:.94,loft:.78,hook:.36},
+}
+export function weightForSeed(seed:number,override?:BallWeight):BallWeight{
+  if(override!=null) return override
+  if(seed<=1000) return 12
+  const mixed = Math.imul(seed,0x85ebca6b)
+  return ([8,12,16] as const)[((mixed ^ (mixed>>>16))>>>0)%3]
+}
 export const SIDE = 18
 export const DIVE_MIN = 6
 export const DIVE_MAX = 54
@@ -47,7 +66,8 @@ function advance(a:Vec,b:Vec,metres:number){
 // The offensive shot starts at the actual pitch position. Correct for its
 // depth, then compress a few degrees near each lane to widen the sweet spot.
 function launch(frame:Frame, variation:number, carryZone?:PitchZone){
-  const offset = frame.tick-CONTACT
+  const offset = frame.tick-(frame.contactTick??CONTACT)
+  const profile = weights[frame.weight??12]
   const lane = Math.round(offset/SIDE)
   const target = center((2-lane) as Base)
   const error = offset-lane*SIDE
@@ -55,35 +75,60 @@ function launch(frame:Frame, variation:number, carryZone?:PitchZone){
   // squares up that same delivery. Only the launch direction changes.
   const deflection = variation * (.037 + .23*Math.sqrt(1-frame.lean))
   const angle = Math.atan2(target.x-frame.ball.x,frame.ball.z-target.z)
-    + (batAngle(frame.tick)-lane*Math.PI/4)*(.55+.05*Math.abs(error)) + deflection
+    + (batAngle(CONTACT+offset)-lane*Math.PI/4)*(.55+.05*Math.abs(error)) + deflection + (frame.spin??0)*.018
   const carry = carryZone==='outside' && lane===1 ? 1.05 : carryZone==='middle' && lane===0 ? 1.03 : 1
-  const speed = (12+frame.lean*(18+12*Math.max(0,1-Math.abs(offset)/6)))*(1-.025*Math.abs(error))*carry
-  const lift = Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*frame.lean
+  const speed = (12+frame.lean*(18+12*Math.max(0,1-Math.abs(offset)/6)))*(1-.025*Math.abs(error))*carry*profile.exit
+  const lift = Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*frame.lean*profile.loft
   return {x:Math.sin(angle)*speed,y:lift*(19+4*variation),z:-Math.cos(angle)*speed}
 }
 
-export function createSimulation(seed:number, decisions:Decisions, opts:Pick<Swing,'shift'|'pitchZone'>={}):Simulation{
+type Options = Pick<Swing,'shift'|'pitchZone'|'weight'|'pitch'|'deadFans'>
+export function createSimulation(seed:number, decisions:Decisions, opts:Options={}):Simulation{
   const random = Math.imul(seed ^ 0x51ac,0x9e3779b1) >>> 0
   const variation = random/2**31-1
   let carryZone:PitchZone|undefined
-  let pitchX:number
+  let pitchX:number, aimX:number, contactTick:number
+  let dead = new Set(opts.deadFans)
+  let pachinko:PachinkoState|undefined
   const frame:Frame = {
     tick:0,ball:{x:0,y:radius,z:-14},pins:BASES.flatMap(rack),
     ballVel:{x:0,y:0,z:14*HZ/CONTACT},
     fielder:{x:0,y:0,z:-18},runner:{...home},lean:0,inside:false,events:[],
   }
-  function configure(shift?:Shift,override?:PitchZone){
+  function configure({shift,pitchZone:override,weight,pitch}:Options){
     if(shift){
       frame.shift = shift
       frame.fielder = {...SHIFT_POS[shift]}
     }
-    const zone = pitchZoneFor(seed,override)
+    frame.weight = weightForSeed(seed,weight??pitch?.weight)
+    const profile = weights[frame.weight]
+    const speed = pitch ? clamp(pitch.speed,.78,1.25) : profile.speed
+    contactTick = Math.max(120,Math.round(CONTACT/speed))
+    frame.contactTick = contactTick
+    let zone = pitchZoneFor(seed,override)
+    aimX = 0
+    frame.spin = 0
+    if(pitch){
+      aimX = pitch.aimX
+      frame.spin = pitch.spin
+      pitchX = pitch.spin*profile.hook
+      const end = aimX+pitchX
+      zone = end<-.45 ? 'inside' : end>.18 ? 'outside' : 'middle'
+    } else {
+      pitchX = zone==='inside' ? -.61 : zone==='outside' ? .24 : variation*.12
+      if(seed>1000 && zone!=='inside'){
+        // Bend the path without moving the advertised plate location.
+        frame.spin = Math.sign(variation||1)*(.18+.24*Math.abs(variation))
+        aimX = pitchX-frame.spin*profile.hook
+        pitchX = frame.spin*profile.hook
+      }
+    }
+    frame.ballVel = {x:aimX*HZ/contactTick,y:0,z:14*HZ/contactTick}
     frame.pitchZone = zone
     frame.inside = zone==='inside'
-    pitchX = frame.inside ? -.61 : zone==='outside' ? .24 : variation*.12
     carryZone = seed>1000 || override ? zone : undefined
   }
-  configure(opts.shift,opts.pitchZone)
+  configure(opts)
   const world = new R.World({x:0,y:-9.81,z:0})
   world.timestep = 1/HZ
   world.integrationParameters.maxCcdSubsteps = 4
@@ -100,7 +145,8 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Pick<Swi
     return body
   })
   const ball = world.createRigidBody(R.RigidBodyDesc.dynamic().setCcdEnabled(true).setLinearDamping(.48))
-  const sphere = world.createCollider(R.ColliderDesc.ball(radius).setMass(6).setFriction(.25)
+  const initialMass = weights[frame.weight!].mass
+  const sphere = world.createCollider(R.ColliderDesc.ball(radius).setMass(initialMass).setFriction(.25)
     .setRestitution(.18).setActiveEvents(R.ActiveEvents.COLLISION_EVENTS),ball)
   let hit = 0, down = 0
   let swung = false, bailed = false, returned = false
@@ -123,31 +169,43 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Pick<Swi
   function pitch(input:Swing){
     const t = frame.tick
     if(t===1){
-      if(input.shift || input.pitchZone) configure(input.shift,input.pitchZone??opts.pitchZone)
-      emit('pitch')
+      configure({shift:input.shift??opts.shift,pitchZone:input.pitchZone??opts.pitchZone,
+        weight:input.weight??opts.weight,pitch:input.pitch??opts.pitch})
+      const mass = weights[frame.weight!].mass
+      if(mass!==initialMass){
+        sphere.setMass(mass)
+        ball.recomputeMassPropertiesFromColliders()
+      }
+      if(input.deadFans) dead = new Set(input.deadFans)
+      emit('pitch',{weight:frame.weight})
     }
     if(input.bailTick!=null && input.bailTick<=t) bailed = true
-    if(!swung) frame.lean = Math.max(0,Math.min(1,(t-input.holdTick)/144))
+    if(frame.powerLocked==null && (input.power!=null || input.powerTick!=null) && t>=(input.powerTick??1)){
+      frame.powerLocked = clamp(input.power??powerAtTick(input.powerTick!),.25,1)
+      emit('powerLock',{power:frame.powerLocked})
+    }
+    if(!swung) frame.lean = frame.powerLocked??clamp((t-input.holdTick)/144,0,1)
     if(bailed) frame.lean = 0
-    frame.ball = {x:pitchX*(t/CONTACT)**2,y:radius,z:14*(t/CONTACT-1)}
-    frame.ballVel = {x:2*pitchX*t*HZ/CONTACT**2,y:0,z:14*HZ/CONTACT}
+    const u = t/contactTick
+    frame.ball = {x:aimX*u+pitchX*u**2,y:radius,z:14*(u-1)}
+    frame.ballVel = {x:aimX*HZ/contactTick+2*pitchX*t*HZ/contactTick**2,y:0,z:14*HZ/contactTick}
     if(!swung && !bailed && input.releaseTick!=null && input.releaseTick<=t){
       swung = true
       emit('swing',{power:frame.lean})
-      if(Math.abs(t-CONTACT)<=WINDOW){
+      if(Math.abs(t-contactTick)<=WINDOW){
         hit = t
         const velocity = launch(frame,variation,carryZone)
         ball.setTranslation(frame.ball,true)
         ball.applyImpulse({x:velocity.x*ball.mass(),y:velocity.y*ball.mass(),z:velocity.z*ball.mass()},true)
         frame.ballVel = {...ball.linvel()}
-        const offset = t-CONTACT
+        const offset = t-contactTick
         const error = offset-Math.round(offset/SIDE)*SIDE
-        emit('contact',{power:frame.lean,quality:Math.max(0,1-Math.abs(error)/(SIDE/2))})
+        emit('contact',{power:frame.lean,weight:frame.weight,quality:Math.max(0,1-Math.abs(error)/(SIDE/2))})
         return frame
       }
     }
-    if(frame.inside && !swung && t>=CONTACT+12 && frame.lean>.72) return result('death')
-    if(t>CONTACT+WINDOW) return result(swung?'whiff':'taken')
+    if(frame.inside && !swung && t>=contactTick+12 && frame.lean>.72) return result('death')
+    if(t>contactTick+WINDOW) return result(swung?'whiff':'taken')
     return frame
   }
 
@@ -287,10 +345,22 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Pick<Swi
   function coast(){
     if(!frame.play) return frame
     if(frame.events.length) frame.events = []
-    if(coastTicks>=3*HZ) return frame
+    const homer = frame.play.result==='homer'
+    if(coastTicks>=(homer?5:3)*HZ) return frame
     coastTicks++
     // Keep the ruling clock frozen. Only body poses and visual motion advance.
-    if(hit) integrate()
+    if(homer){
+      pachinko ??= {pos:{...frame.ball},vel:{...frame.ballVel!},weight:frame.weight!,seed,combo:0,dead,lastHitTick:-Infinity}
+      const fan = stepBleacherPachinko(pachinko,frame.tick+coastTicks,1/HZ)
+      frame.ball = {...pachinko.pos}
+      frame.ballVel = {...pachinko.vel}
+      if(fan){
+        frame.fanHits ??= []
+        frame.fanHits.push(fan)
+        const {tick,seat,section,combo,pos} = fan
+        emit('fanHit',{tick,seat,section,combo,pos,weight:frame.weight})
+      }
+    } else if(hit) integrate()
     else if(frame.play.result==='death' && frame.ballVel){
       const v = frame.ballVel
       frame.ball.x += v.x/HZ
