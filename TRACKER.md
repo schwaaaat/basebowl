@@ -233,3 +233,7 @@ Completed across three parallel `high`-effort specialists (`09762ac5` Codex 2 As
 - `npm run build`: passed (`dist/index.html` 149.21 kB + `dist/game.js` 5.39 MB / 2.02 MB gzipped)
 - `npm run e2e`: **38/38 passed** in Chrome (including version stamp, fielder KO, 2B sprint reversal, and clean-exit vs Bleacher Pachinko browser verification)
 - Remaining unverified: physical phones, physical controllers, Safari, Firefox, and live human listening of the audio mix.
+
+## Sprint 13 · Bowling screen backlog
+
+- [ ] **Operation Pin Laden** — After the play is settled, cut to a grainy green night-vision feed. SEAL Team 6 rolls in. Each bowling ball wears three glowing lenses arranged exactly like its finger holes. They capture Pin Laden. Hard cut to a press conference. Barrack Bowlbama, the league’s bowling-ball president, steps up to the microphones. “Ladies and gentlepins, we gottem.” Hold for one solemn beat. He dabs. Cut back to the score.
