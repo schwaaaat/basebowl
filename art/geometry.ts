@@ -2,6 +2,7 @@ import * as T from 'three'
 import { BASES, FENCE, PIN_HEIGHT, center, rack } from '../src/contracts'
 import { allBleacherSeats, BLEACHER_TIERS, SEATS_PER_TIER } from '../src/bleachers'
 import { timingColors, timingStops, type ArtRegistry, type ParkTextures } from './textures'
+import { buildNightStadiumExtras, createPatternedOutfieldGeometry } from './nightStadium'
 import type { PitchPreview } from '../src/contracts'
 import { sampleLaneCurve } from '../src/swipe'
 
@@ -643,6 +644,7 @@ export function buildStadium(
       const lambertOpts: T.MeshLambertMaterialParameters = { color: cleanOpts.color }
       if (cleanOpts.map) lambertOpts.map = cleanOpts.map
       if (cleanOpts.side !== undefined) lambertOpts.side = cleanOpts.side
+      if (cleanOpts.vertexColors !== undefined) lambertOpts.vertexColors = cleanOpts.vertexColors
       return reg.mat(new T.MeshLambertMaterial(lambertOpts))
     }
     return reg.mat(new T.MeshStandardMaterial(cleanOpts))
@@ -650,18 +652,27 @@ export function buildStadium(
 
   const dummy = new T.Object3D()
 
-  scene.background = new T.Color(0xffd29b)
+  // Cool inky night ballpark atmosphere + HDR night floodlight reflection environment
+  scene.background = new T.Color(0x050e1c)
   if (textures.sky) {
     scene.environment = textures.sky
-    scene.environmentIntensity = .52
-    if (textures.sunset) {
-      const dome = new T.Mesh(reg.geo(new T.SphereGeometry(110,32,20)),reg.mat(new T.MeshBasicMaterial({
-        map:textures.sunset,side:T.BackSide,depthWrite:false,fog:false,
-      })))
-      scene.add(dome)
-    }
+    scene.environmentIntensity = 0.74
   }
-  scene.fog = new T.Fog(0xffcf9c, 27, 90)
+  if (textures.sunset) {
+    const dome = new T.Mesh(
+      reg.geo(new T.SphereGeometry(126, low ? 18 : 32, low ? 12 : 20)),
+      reg.mat(
+        new T.MeshBasicMaterial({
+          map: textures.sunset,
+          side: T.BackSide,
+          depthWrite: false,
+          fog: false,
+        }),
+      ),
+    )
+    scene.add(dome)
+  }
+  scene.fog = new T.Fog(0x081626, 36, 118)
 
   // ShapeGeometry UVs are metres, while circle/plane UVs default to [0,1].
   const fieldUV = (mesh: T.Mesh) => {
@@ -673,25 +684,24 @@ export function buildStadium(
       uv.setXY(i, v.x, -v.z)
     }
   }
-  // 2. Outfield Emerald Turf Base Plane (y = -0.025)
+  // 2. Outfield Rich Patterned Emerald/Forest Turf with High-Angle Sunburst & Night Floodlight Pool (y = -0.025)
   const grassMat = matStandard({
-    color: textures.turf ? 0xffffff : 0x2d8a4b,
+    color: textures.turf ? 0xffffff : 0x165e3b,
     map: textures.turf,
-    roughness: 0.92,
+    vertexColors: true,
+    roughness: 0.9,
     metalness: 0.0,
   })
-  const outfield = new T.Mesh(reg.geo(new T.CircleGeometry(96, low ? 24 : 44)), grassMat)
-  outfield.rotation.x = -Math.PI / 2
-  outfield.position.set(0, -0.025, -18)
+  const outfield = new T.Mesh(createPatternedOutfieldGeometry(reg, low), grassMat)
+  outfield.position.set(0, -0.025, 0)
   if (!low) outfield.receiveShadow = true
-  fieldUV(outfield)
   scene.add(outfield)
 
   // 3. Warning Track Clay Band just inside the 37m fence (y = -0.012)
   const clayMat = matStandard({
-    color: textures.clay ? 0xffffff : 0xc68b55,
+    color: textures.clay ? 0xffffff : 0x9e5232,
     map: textures.clay,
-    roughness: 0.94,
+    roughness: 0.93,
     metalness: 0.0,
   })
   const warnTrack = new T.Mesh(
@@ -720,48 +730,65 @@ export function buildStadium(
     depth: .01, bevelSegments: 1, bevelSize: .075, bevelThickness: .022, curveSegments: low ? 16 : 32,
   }))
   lip.rotateX(-Math.PI / 2)
-  const edging = new T.Mesh(lip,reg.mat(new T.MeshLambertMaterial({color:0x744323})))
+  const edging = new T.Mesh(lip,reg.mat(new T.MeshLambertMaterial({color:0x522a15})))
   edging.position.y = -.044
   scene.add(edging)
   const wear = new T.InstancedMesh(reg.geo(new T.RingGeometry(2.66,2.82,48)).rotateX(-Math.PI/2),
-    reg.mat(new T.MeshBasicMaterial({color:0xf8bd82,transparent:true,opacity:.28,depthWrite:false})),4)
+    reg.mat(new T.MeshBasicMaterial({color:0xe8a872,transparent:true,opacity:.24,depthWrite:false})),4)
   for (let i = 0; i < 4; i++) {
     const c = i === 3 ? {x:0,z:0} : center(BASES[i])
     wear.setMatrixAt(i,new T.Matrix4().makeTranslation(c.x,-.005,c.z))
   }
   scene.add(wear)
 
-  // 5. Lush Inner Diamond Grass Square (rotated 45°, centered at (0, 0, -12), y = -0.002)
+  // 5. Lush Inner Diamond Grass Square with 45° Diamond-Cut Mowing Contrast (centered at (0, 0, -12), y = -0.002)
+  const innerGrassBorder = new T.Mesh(
+    reg.geo(new T.PlaneGeometry(13.68, 13.68)),
+    matStandard({ color: 0x0b3c25, roughness: 0.94, metalness: 0.0 }),
+  )
+  innerGrassBorder.rotation.set(-Math.PI / 2, 0, Math.PI / 4)
+  innerGrassBorder.position.set(0, -0.004, -12)
+  if (!low) innerGrassBorder.receiveShadow = true
+  scene.add(innerGrassBorder)
+
+  const innerGeo = reg.geo(new T.PlaneGeometry(13.15, 13.15))
+  // Map UVs in diamond-aligned metres (13.15m x 13.15m) so stripes cut crisply at 45° along the basepaths!
+  const innerUv = innerGeo.attributes.uv
+  for (let i = 0; i < innerUv.count; i++) {
+    innerUv.setXY(i, (innerUv.getX(i) - 0.5) * 15.2, (innerUv.getY(i) - 0.5) * 15.2)
+  }
+  innerUv.needsUpdate = true
   const innerGrass = new T.Mesh(
-    reg.geo(new T.PlaneGeometry(13.2, 13.2)),
+    innerGeo,
     matStandard({
-      color: textures.turf ? 0xf6fff6 : 0x339652,
+      color: textures.turf ? 0xf2fff4 : 0x1d7548,
       map: textures.turf,
-      roughness: 0.88,
+      roughness: 0.87,
       metalness: 0.0,
     }),
   )
   innerGrass.rotation.set(-Math.PI / 2, 0, Math.PI / 4)
   innerGrass.position.set(0, -0.002, -12)
   if (!low) innerGrass.receiveShadow = true
-  fieldUV(innerGrass)
   scene.add(innerGrass)
 
-  // 6. Center Maple Hardwood Bowling Lane (Pitcher at z=-14.8 through Home Plate z=0, y = 0.004)
+  // 6. Center Warm Amber Maple Hardwood Bowling Lane (Pitcher at z=-14.8 through Home Plate z=0, y = 0.004)
   const mapleMat = matStandard({
-    color: textures.maple ? 0xffffff : 0xdfb270,
+    color: textures.maple ? 0xffffff : 0xd99244,
     map: textures.maple,
-    roughness: textures.oil ? 1 : .26,
-    ...(textures.oil && {roughnessMap:textures.oil}),
-    metalness: .14,
+    roughness: textures.oil ? 1 : .24,
+    ...(textures.oil && { roughnessMap: textures.oil }),
+    metalness: .18,
+    envMapIntensity: 1.25,
   })
-  const laneTrimMat = matStandard({ color: 0x3b2617, roughness: 0.72, metalness: 0.08 })
+  const laneTrimMat = matStandard({ color: 0x26150a, roughness: 0.62, metalness: 0.16 })
 
   const laneLength = 17.6
   const laneWidth = 2.35
   const laneMat = reg.mat(mapleMat.clone())
   laneMat.map = textures.lane ?? null
   const centerLane = new T.Mesh(reg.geo(new T.PlaneGeometry(laneWidth, laneLength)), laneMat)
+  centerLane.name = 'Pitch maple'
   centerLane.rotation.x = -Math.PI / 2
   centerLane.position.set(0, 0.004, -6.9)
   if (!low) centerLane.receiveShadow = true
@@ -781,7 +808,7 @@ export function buildStadium(
   scene.add(trimInst)
 
   // 7. Three Hardwood Pin Decks at Bases 1, 2, 3 (instanced across the 3 bases!)
-  const deckBorderMat = matStandard({ color: 0x1b242f, roughness: 0.65, metalness: 0.14 })
+  const deckBorderMat = matStandard({ color: 0x131d28, roughness: 0.55, metalness: 0.22 })
   const whiteMat = reg.mat(new T.MeshLambertMaterial({ color: 0xf9fafc }))
 
   const deckSurrounds = new T.InstancedMesh(reg.geo(new T.BoxGeometry(4.4, 0.036, 4.7)), deckBorderMat, 3)
@@ -790,6 +817,7 @@ export function buildStadium(
     mapleMat,
     3,
   )
+  deckMaples.name = 'Rack maple'
   const baseBags = new T.InstancedMesh(reg.geo(new T.BoxGeometry(0.72, 0.065, 0.72)), whiteMat, 3)
   if (!low) {
     deckSurrounds.receiveShadow = true
@@ -1013,9 +1041,9 @@ export function buildStadium(
   scene.add(poleInst, finInst)
 
   // 11. Curved Stadium Outfield Bleachers (True Annular Ring Sectors strictly behind FENCE = 37m!)
-  const concreteMat = matStandard({ color: 0x3b4856, roughness: 0.85, metalness: 0.08 })
-  const seatTierMat = matStandard({ color: 0x1e354a, roughness: 0.78, metalness: 0.06 })
-  const roofTrimMat = matStandard({ color: 0xd9cdb2, roughness: 0.65, metalness: 0.1 })
+  const concreteMat = matStandard({ color: 0x202e3e, roughness: 0.85, metalness: 0.10 })
+  const seatTierMat = matStandard({ color: 0x102234, roughness: 0.78, metalness: 0.08 })
+  const roofTrimMat = matStandard({ color: 0xc2b69a, roughness: 0.62, metalness: 0.14 })
 
   const tierCount = BLEACHER_TIERS
   const bleacherHalfArc = Math.PI * 0.31
@@ -1033,8 +1061,8 @@ export function buildStadium(
   // Flanking side stands along 1B and 3B foul territory (instanced -> 2 draw calls!)
   const parts = new Parts()
   const painted = reg.mat(new T.MeshLambertMaterial({vertexColors:true}))
-  const enamel = low ? painted : reg.mat(new T.MeshStandardMaterial({vertexColors:true,roughness:.32,metalness:.23}))
-  const steel = 0x26384b, cream = 0xffebbf, red = 0xb32b36, teal = 0x145562
+  const enamel = low ? painted : reg.mat(new T.MeshStandardMaterial({vertexColors:true,roughness:.30,metalness:.26}))
+  const steel = 0x142435, cream = 0xf4dca4, red = 0x9e232d, teal = 0x0d3d45
   const inst = (count: number, mat: T.Material = painted) => {
     const mesh = new T.InstancedMesh(parts.bake(reg),mat,count)
     scene.add(mesh)
@@ -1080,7 +1108,13 @@ export function buildStadium(
   scene.add(roofs)
   dugout.castShadow = dugout.receiveShadow = !low
   parts.add(steel,0,1.5,0,5.5,3,23)
-  parts.add(cream,0,3.11,0,5.75,.22,23.3)
+  // Rich dark ribbed night-ballpark terraced stand top with warm brass edge coping (no bright cream slab!)
+  parts.add(0x11202e,0,3.08,0,5.72,.18,23.2)
+  for (let s = 0; s < 3; s++) {
+    parts.add(s % 2 ? 0x162b3b : 0x0d1c29, 0, 3.22 + s * 0.16, 0, 5.2 - s * 1.4, 0.14, 22.6)
+  }
+  parts.add(0xd9b563,-2.84,3.16,0,.12,.09,23.25)
+  parts.add(0xd9b563,2.84,3.16,0,.12,.09,23.25)
   for(let z=-11;z<11;z+=2) {
     parts.add(teal,-2.77,1.35,z,.1,2.67,1.97)
     parts.add(teal,2.77,1.35,z,.1,2.67,1.97)
@@ -1135,11 +1169,11 @@ export function buildStadium(
 
   for (let i=0;i<tierCount*5;i++) {
     const h = 1.96+i*.25
-    parts.add(0xb2a697,0,h/2,-39.45-i*.5,1.13,h,.5)
+    parts.add(0x4f5c69,0,h/2,-39.45-i*.5,1.13,h,.5)
   }
   const aisles = inst(9)
   for (let i=0;i<9;i++) place(aisles,i,0,0,0,-.88+i*.22)
-  // Repeated chrome inserts along each channel catch the sun at glancing angles.
+  // Repeated chrome inserts along each channel catch the lights at glancing angles.
   for (let j=0;j<25;j++) {
     parts.add(0x576979,0,.029,(j-12)*1.3,.89,.004,.027)
     parts.add(0xe6bf65,.36,.031,(j-12)*1.3,.045,.005,.69)
@@ -1150,9 +1184,9 @@ export function buildStadium(
     const side=i*2-1
     place(channels,i,side*(gMid+2.95)*Math.SQRT1_2,0,(2.95-gMid)*Math.SQRT1_2,-side*Math.PI/4)
   }
-  // Padding seams and ivy spilling just under the rail.
-  parts.add(0x163f35,0,1.36,0,.076,2.72,.115)
-  for (let i=0;i<6;i++) parts.round(i%2 ? 0x235633 : 0x3e793c,
+  // Padding seams and deep forest ivy spilling just under the rail.
+  parts.add(0x0c2b22,0,1.36,0,.076,2.72,.115)
+  for (let i=0;i<6;i++) parts.round(i%2 ? 0x123b26 : 0x215732,
     (i-2.5)*.26,2.58+.058*Math.sin(i*3.6),.072,.4,.32+.14*Math.sin(i*5),.34)
   const ivy = inst(40)
   for (let i=0;i<40;i++) {
@@ -1163,7 +1197,9 @@ export function buildStadium(
   // Join the side terraces to the foul poles so the camera never looks out under the bleachers.
   parts.add(steel,0,1.38,0,2.46,2.8,15)
   parts.add(teal,0,1.3,.04,2.56,2.64,14.9)
-  parts.add(cream,0,2.855,0,2.68,.19,15)
+  parts.add(0x11202e,0,2.855,0,2.68,.19,15)
+  parts.add(0xd9b563,-1.28,2.95,0,.12,.06,14.95)
+  parts.add(0xd9b563,1.28,2.95,0,.12,.06,14.95)
   const tunnels = inst(2)
   for(let i=0;i<2;i++) {
     const side=i*2-1
@@ -1399,39 +1435,8 @@ export function buildStadium(
   sbGroup.add(scoreboardLampMesh)
   scene.add(sbGroup)
 
-  // 13. Four Stadium Floodlight Towers (instanced -> 3-4 draw calls total!)
-  for (const sign of [-1,1]) {
-    parts.add(steel,sign*.89,10,0,.17,20,.25)
-    for (let j=0;j<8;j++) {
-      parts.add(steel,0,1.25+j*2.5,0,.098,3.06,.105,0,0,sign*.62)
-      parts.add(steel,0,2.5+j*2.5,0,1.81,.12,.22)
-    }
-  }
-  parts.add(steel,0,21,0,6.2,2.64,.55,.32)
-  parts.add(cream,0,19.53,.5,6.6,.12,1.7)
-  const towers = inst(4)
-  for (let y=-2;y<=2;y++) for (let x=-5;x<=5;x++) {
-    parts.add(0xfff5db,x*.527,20.873+y*.45,.41+y*.15,.419,.343,.115,.32)
-  }
-  const banks = inst(4,reg.mat(new T.MeshBasicMaterial({vertexColors:true})))
-  // Feather both edges and the foot of each shaft with vertex alpha.
-  const shaftGeo = reg.geo(new T.PlaneGeometry(1,1,10,6))
-  const pos = shaftGeo.attributes.position
-  const rgba = new T.Float32BufferAttribute(new Float32Array(pos.count*4),4)
-  for (let i=0;i<pos.count;i++) {
-    const u = pos.getX(i)*2, v = .5-pos.getY(i)
-    pos.setXYZ(i,u*(5+v*9),21-v*19,.65+v*16)
-    rgba.setXYZW(i,1,.86,.62,.134*(1-u*u)**2*(1-v)**2)
-  }
-  shaftGeo.setAttribute('color',rgba)
-  const shafts = low ? null : new T.InstancedMesh(shaftGeo,reg.mat(new T.MeshBasicMaterial({
-    vertexColors:true, transparent:true, depthWrite:false, blending:T.AdditiveBlending, fog:false,
-  })),4)
-  if (shafts) scene.add(shafts)
-  for (let i=0;i<4;i++) {
-    const a = (i < 2 ? -1 : 1) * (i === 0 || i === 3 ? .78 : .32)
-    for (const mesh of [towers,banks,shafts]) if (mesh) place(mesh,i,-54*Math.sin(a),0,-54*Math.cos(a),a)
-  }
+  // 13. Night Floodlight Towers (Soft Luminous Glow + Volumetric Hazy Rays), Lit Architecture & Scoreboard Spill
+  buildNightStadiumExtras(scene, sbGroup, reg, textures, low)
 
   const pennants: T.Mesh[] = []
   if (!low) {
