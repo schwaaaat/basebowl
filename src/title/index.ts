@@ -30,7 +30,8 @@ export function mount(root:HTMLElement){
     <div id="settings"><h2>Settings</h2>
      <label>Volume <input type="range" id="volume" aria-label="Volume"></label>
      <label>Mute <input type="checkbox" id="mute"></label>
-     <label>Quality <select id="quality"><option>Low</option><option>Medium</option><option>High</option></select></label></div>
+     <label>Quality <select id="quality"><option>Low</option><option>Medium</option><option>High</option></select></label>
+     <button id="watch" hidden>Replay intro</button></div>
     <button id="back">Back</button>
    </section>
  </div>
@@ -69,12 +70,25 @@ export function mount(root:HTMLElement){
    save('seen','1')
    state='menu';t=0
    load.hidden=skip.hidden=true
-   root.classList.remove('reveal')
+   board.style.transform=choices.style.opacity=''
+   board.inert=false;brand.hidden=false
+   panel.hidden=true
+   get('#watch').hidden=!scene||reduced.matches
    board.hidden=choices.hidden=get('small').hidden=false
-   brand.style.transform=''
+   brand.style.opacity='1';brand.style.transform=''
    canvas.style.opacity=shade.style.opacity='1'
-   burst.replaceChildren()
+   burst.hidden=true
    audio.rumble(0)
+ }
+ function intro(){
+   state='intro';last=t=time=0
+   board.hidden=panel.hidden=load.hidden=get('small').hidden=true
+   shade.style.opacity=canvas.style.opacity='0'
+   choices.style.opacity='0'
+   choices.hidden=brand.hidden=skip.hidden=false
+   board.inert=true
+   if(!burst.children.length)burst.append(...Array.from(rack.children))
+   burst.hidden=true
  }
  function fallback(){
    if(signal.aborted)return
@@ -106,7 +120,7 @@ export function mount(root:HTMLElement){
  }
  function interact(){
    audio.unlock()
-   if(state==='loading')skipRequested=true
+   if(state==='loading')return false
    if(state==='intro'){showMenu();return true}
    return false
  }
@@ -127,6 +141,7 @@ export function mount(root:HTMLElement){
    if(interact()||state!=='menu')return
    const el=e.target as HTMLElement
    if(el.id==='play')start()
+   if(el.id==='watch')intro()
    if(el.id==='back')close()
    if(el.id==='options'||el.id==='how')open(el)
  },{signal})
@@ -192,11 +207,11 @@ export function mount(root:HTMLElement){
    const settle=intro?ease((t-4.96)/1.04):1
    const approach=intro?Math.pow(clamp(t/3.19),3):1
    const zoom=leaving?Math.pow(clamp(t/.62),3):0
-   const target=portrait?.5:Math.min(.705,1-.405*h/w)
+   const target=portrait?.5:.73
    const cx=.5+(target-.5)*settle*(1-zoom)
-   const radius=portrait?Math.min(.283,w/h*.437):.39
+   const radius=portrait?Math.min(.263,w/h*.437):Math.min(.39,w/h*.246)
    const r=.036+(radius-.036)*approach+zoom*1.1
-   const cy=.359+.41*r+(portrait?.20:0)*settle-zoom*.28
+   const cy=.359+.41*r+(portrait?.23:0)*settle-zoom*.28
    if(intro){
      canvas.style.opacity=String(ease(t/1.85))
      shade.style.opacity=String(settle)
@@ -207,7 +222,15 @@ export function mount(root:HTMLElement){
      if(old<4.45&&t>=4.45)audio.thock()
      if(t>4.21){
        board.hidden=false
-       root.classList.toggle('reveal',settle===0)
+       // Interpolate from the centered reveal to the measured responsive menu.
+       const width=board.offsetWidth
+       const anchor=portrait?'translateX(-50%)':'translateY(-50%)'
+       const dx=portrait?0:w*.5-board.offsetLeft-width*.5
+       const dy=h*.5-board.offsetTop+(portrait?0:board.offsetHeight*.5)-brand.offsetHeight*.5
+       const size=Math.min(w*.75,h*1.18)/width
+       board.style.transformOrigin='50% '+brand.offsetHeight*.5+'px'
+       board.style.transform=anchor+' translate('+dx*(1-settle)+'px,'+dy*(1-settle)+'px) scale('+(1+(size-1)*(1-settle))+')'
+       choices.style.opacity=String(ease((settle-.64)/.36))
        const impact=ease((t-4.21)/.24)
        brand.style.opacity=String(impact)
        brand.style.transform='rotate(-5deg) scale('+(1+2*(1-impact))+')'
@@ -250,7 +273,10 @@ export function mount(root:HTMLElement){
    last=0;audio.pause(document.hidden)
    if(!document.hidden&&!raf)raf=requestAnimationFrame(tick)
  },{signal})
- reduced.addEventListener('change',()=>{if(state==='intro')showMenu()},{signal})
+ reduced.addEventListener('change',()=>{
+   get('#watch').hidden=!scene||reduced.matches
+   if(state==='intro')showMenu()
+ },{signal})
  setProgress(0)
  raf=requestAnimationFrame(tick)
  async function boot(){
@@ -262,11 +288,7 @@ export function mount(root:HTMLElement){
      if(signal.aborted)return
      setProgress(1)
      if(read('seen')||reduced.matches||skipRequested)showMenu()
-     else{
-       state='intro';last=0;shade.style.opacity=canvas.style.opacity='0'
-       burst.append(...Array.from(rack.children));burst.hidden=true
-       skip.hidden=false;load.hidden=true
-     }
+     else intro()
    }catch(error){
      if(navigator.gpu)console.info('Static title',error)
      fallback()

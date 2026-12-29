@@ -1,6 +1,8 @@
 # Basebowl | Dead Ball League
 
-**Open dist/index.html in a browser to play offline.** A fresh checkout needs the build below first. No account, network, audio samples or asset downloads are required at play time.
+**Open dist/index.html in a browser to play offline.** Keep the whole dist folder together. The title loads game.js after Play. A fresh checkout needs the build below first. No account, network, audio samples or asset downloads are required at play time.
+
+Run `npm run dev` for the local server. The first visit plays the opening shot when WebGPU is available and reduced motion is off. Use Settings → Replay intro to watch with sound after interacting. A URL with an explicit `?seed=…` goes straight to the game for reproducible gameplay tests.
 
 Hold Space, the mouse or a finger on the field. Release as the white marker reaches the middle of a colored zone. Early sends the ball toward third, on time toward second and late toward first. Tap briefly and hold again to try a softer shot. Short holds are less accurate. Escape or a swipe up bails out for a strike.
 

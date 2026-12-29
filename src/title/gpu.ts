@@ -30,8 +30,9 @@ export type Scene={draw:(values:number[],scale:number)=>void,destroy:()=>void}
 export async function createScene(canvas:HTMLCanvasElement,progress:(n:number)=>void,lost:()=>void):Promise<Scene>{
   const adapter=await navigator.gpu?.requestAdapter()
   if(!adapter)throw Error('No adapter')
-  progress(.2)
+  progress(.1)
   const device=await adapter.requestDevice()
+  progress(.2)
   const ctx=canvas.getContext('webgpu')!
   let disposed=false
   function destroy(){
@@ -44,21 +45,26 @@ export async function createScene(canvas:HTMLCanvasElement,progress:(n:number)=>
     const format=navigator.gpu.getPreferredCanvasFormat()
     ctx.configure({device,format,alphaMode:'opaque'})
     const module=device.createShaderModule({code})
+    progress(.3)
     for(const m of (await module.getCompilationInfo()).messages)
       if(m.type!=='info')throw Error(m.lineNum+' '+m.message)
     progress(.4)
     const pipeline=device.createRenderPipelineAsync({layout:'auto',vertex:{module,entryPoint:'vs'},fragment:{module,entryPoint:'fs',targets:[{format}]}})
     const flags=GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST
     const seam=device.createTexture({size:[2048,1024],format:'rgba8unorm',usage:flags})
-    device.queue.writeTexture({texture:seam},seamMap(),{bytesPerRow:8192},[2048,1024])
+    const strip=seamMap()
+    progress(.5)
+    device.queue.writeTexture({texture:seam},strip,{bytesPerRow:8192},[2048,1024])
     progress(.6)
     const volume=device.createTexture({dimension:'3d',size:[64,64,64],format:'r8unorm',usage:flags})
     const noise=new Uint8Array(64**3)
     let seed=517
     for(let i=0;i<noise.length;i++){seed=(Math.imul(seed,1664525)+1013904223)>>>0; noise[i]=seed>>>24}
+    progress(.7)
     device.queue.writeTexture({texture:volume},noise,{bytesPerRow:64,rowsPerImage:64},[64,64,64])
     const sampler=device.createSampler({magFilter:'linear',minFilter:'linear',addressModeU:'repeat',addressModeV:'repeat',addressModeW:'repeat'})
     const buffer=device.createBuffer({size:48,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST})
+    progress(.8)
     const pipe=await pipeline
     const group=device.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:
       [{buffer},sampler,seam.createView(),volume.createView()].map((resource,binding)=>({binding,resource}))})

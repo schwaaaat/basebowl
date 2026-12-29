@@ -1,0 +1,9 @@
+# Basebowl opening shot
+
+I used Patricio Gonzalez Vivo and Jen Lowe’s [The Book of Shaders](https://thebookofshaders.com/) as a guide. The shader in `src/title/scene.wgsl` is original WGSL.
+
+- [Shaping](https://thebookofshaders.com/05/) and [color](https://thebookofshaders.com/06/) inform the falloff of the floodlights, resin bands and traveling wave. The coat combines an angle-dependent Fresnel term with two warm light banks and a weak phase-shifted RGB interference tint.
+- [Shapes](https://thebookofshaders.com/07/) and [matrices](https://thebookofshaders.com/08/) inform the sphere, raised thread and three cylindrical cuts. I start the march at a bounding sphere and transform the ray into ball space. Column-major WGSL rotations use their transposes to bring normals back to the viewer.
+- [Patterns](https://thebookofshaders.com/09/) drive the stitches. In `gpu.ts` I sample the supplied curve, accumulate arc length and project a strip along its spherical normals into a 2048 × 1024 atlas. Two channels store circular stitch phase, one stores signed distance and the last marks valid samples. The shader folds the distance and offsets phase to make chevrons.
+- [Random](https://thebookofshaders.com/10/), [noise](https://thebookofshaders.com/11/) and [cellular noise](https://thebookofshaders.com/12/) informed the stands, staggered joints and lights. Each floodlight cell uses distance to its own fixed center. A seeded scalar volume and a repeating trilinear sampler supply continuous 3D value noise.
+- [Fractal Brownian motion](https://thebookofshaders.com/13/) drives the resin. A moving vector field warps the sample coordinates twice, then a periodic band mask picks out gold veins. The quality setting changes octave count and resolution. Explicit `textureSampleLevel` calls avoid implicit derivatives inside divergent raymarch loops. I flip the fragment Y coordinate once for a bottom-up scene.

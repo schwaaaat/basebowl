@@ -134,7 +134,7 @@ fn ball(xy:vec2f,bg:vec3f)->vec3f{
  if(u.pitch>2.35 && u.pitch<4.3){
    let pre=1.-smoothstep(2.35,3.19,u.pitch);
    let post=smoothstep(0.,.78,wave);
-   let q=rot(-.48-pre*1.3+post*2.)*(p+vec2f(u.radius+.053+pre*.94-post*2.,pre*.36-post*.6));
+   let q=rot(-.48-pre*1.3+post*2.)*(p+vec2f(u.radius+.086+pre*.94-post*2.,pre*.36-post*.6));
    let radius=.024+.071*smoothstep(-.97,-.38,q.x);
    let edge=length(vec2f(max(q.x,0.),q.y));
    if(edge<radius){
@@ -148,7 +148,7 @@ fn ball(xy:vec2f,bg:vec3f)->vec3f{
 }
 
 fn park(p:vec2f,uv:vec2f)->vec3f{
-  let horizon=.359;
+  let horizon=max(.359,u.center.y-.41*u.radius);
   let x=p.x;
   let y=uv.y-horizon;
   var sky=vec3f(.014,.041,.038)+vec3f(.055,.108,.09)*exp(-abs(y)*3.);
@@ -162,7 +162,7 @@ fn park(p:vec2f,uv:vec2f)->vec3f{
     sky+=mix(gold,ivory,lamp)*dotLight*pow(lamp,12.)*.64;
     sky+=vec3f(.27,.082,.035)*smoothstep(.86,.99,row);
   }
-  let mast=abs(x+.04)-.53;
+  let mast=abs(x+.04)-min(.53,.43*u.size.x/u.size.y);
   let q=rot(-sign(x)*.14)*vec2f(mast,y-.36);
   if(abs(mast)<.004 && y<.34){sky*=.3;}
   sky+=ivory*bank(q*1.86)*1.34+gold*.12*exp(-length(q)*4.);
