@@ -1,6 +1,6 @@
 import './style.css'
-import { CONTACT,HZ,type Frame,type Play,type Swing,type Result } from './contracts'
-import { createSimulation,DIVE_MAX,DIVE_MIN,initEngine } from './engine'
+import { CONTACT,HZ,type Frame,type Play,type Swing,type Result,type Shift,type Pin } from './contracts'
+import { createSimulation,DIVE_MAX,DIVE_MIN,SIDE,WINDOW,initEngine } from './engine'
 import { decide } from './defense'
 import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
@@ -16,6 +16,30 @@ const verdict=$('#verdict'), live=$('#live'), meterEl=$('#meter'), powerBar=$('#
 const boxEl=$('#box'), streakEl=$('#streak'), replayTag=$('#replay-tag'), replayBtn=$<HTMLButtonElement>('#replay')
 const diveCue=$('#dive-cue'), diveZone=$('#dive-zone'), telemetryEl=$('#telemetry')
 const dailyTag=$('#daily-tag'), dailyBtn=$<HTMLButtonElement>('#daily-btn'), almanacEl=$('#almanac')
+const scout=$('#scout'),impact=$('#impact'),flash=$('#flash'),field=$('#field')
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
+const reads={left:'Shifted left · 1st & 2nd open',right:'Shifted right · 2nd & 3rd open',center:'Deep center'}
+const isSplit=(up:Pin[])=>up.length===2 && Math.hypot(up[0].pos.x-up[1].pos.x,up[0].pos.z-up[1].pos.z)>1.5
+
+function cancelEffects(){
+  for(const el of [impact,flash,field])for(const a of el.getAnimations())a.cancel()
+  impact.textContent=''
+}
+function punch(text:string){
+  for(const a of impact.getAnimations())a.cancel()
+  impact.textContent=text
+  impact.animate([
+    {opacity:1,scale:reduced.matches?1:1.12},
+    {opacity:1,scale:1,offset:.18},
+    {opacity:1,offset:.72},
+    {opacity:0}
+  ],{duration:760,easing:'ease-out'})
+}
+function light(direction:number){
+  if(reduced.matches)return
+  flash.style.setProperty('--edge-x',direction<0?'0%':direction>0?'100%':'50%')
+  flash.animate([{opacity:1},{opacity:0}],{duration:290,easing:'ease-out'})
+}
 const decisions={decide,resolve}
 const names=['Home','First','Second','Third']
 const headlines:Record<Result,string>={
@@ -61,9 +85,9 @@ async function start(){
   let mode:'ready'|'pitch'|'flight'|'result'='ready', replaying=false
   let previous=performance.now(),remaining=0,freeze=0,returnTick=0
   let contactTick=0,contactQuality:number|undefined,exitSpeed:number|undefined
-  let leaveAtThrow=0,lastReleaseX:number|null=null,coastRemaining=0,boardFlash=''
+  let leaveAtThrow=0,coastRemaining=0,boardFlash=''
   let lastBoardTitle='',lastBoardDetail='',lastMilestones:string[]=[]
-  let resultAt=-1000,cameFromFlight=false,needsRedraw=false
+  let needsRedraw=false,nextShift:Shift='center'
   const leave=$('#leave')
   for(let row=0;row<4;row++)for(let col=0;col<=row;col++){
     const pin=document.createElement('i')
@@ -132,6 +156,9 @@ async function start(){
   }
   function change(next:typeof mode,label:string,hint:string){
     mode=next
+    if(next==='ready'||next==='pitch')cancelEffects()
+    scout.hidden=replaying || (next!=='ready' && next!=='pitch')
+    if(!scout.hidden)scouting(sim.frame)
     game.dataset.mode=next
     game.classList.remove('danger')
     $('#swing span').textContent=label
@@ -145,11 +172,41 @@ async function start(){
     if(next!=='result'){boxEl.hidden=true;replayBtn.hidden=true;telemetryEl.textContent=''}
     if(next!=='pitch')meterEl.removeAttribute('data-zone')
   }
+  function scouting(f:Frame){
+    // Only advertise a lateral shift once the engine confirms its position.
+    const positioning=reads[f.shift??'center']
+    const pitch=f.inside?'inside':f.pitchZone
+    const read=pitch?pitch+' pitch':''
+    if(scout.firstElementChild!.textContent!==positioning)scout.firstElementChild!.textContent=positioning
+    if(scout.lastElementChild!.textContent!==read)scout.lastElementChild!.textContent=read
+  }
   function needleX(tick:number){
     const t=tick+1-CONTACT
     return Math.min(99,t<-27?2+10*tick/(CONTACT-27):50+t*38/27)
   }
+  const lift=SIDE/2
+  document.querySelectorAll<HTMLElement>('.lift').forEach((el,i)=>{
+    el.style.left=needleX(CONTACT-1+(i?lift:-lift))+'%'
+  })
+  function markRelease(tick:number|null){
+    lastMark.hidden=tick===null
+    const label=$('#previous')
+    if(tick===null){label.textContent='';return}
+    lastMark.style.left=needleX(tick-1)+'%'
+    const offset=tick-CONTACT
+    const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE)))
+    const zone=Math.abs(offset)>WINDOW?(offset<0?'Early':'Late')
+      :Math.abs(offset)===lift?'HR gap':['3rd','2nd','1st'][lane+1]
+    label.textContent='Last '+tick+' · '+zone
+  }
   function finish(play:Play){
+    if(play.result==='death' && !reduced.matches){
+      field.animate([{filter:'grayscale(1)'},{filter:'grayscale(1)',offset:.52},{filter:'none'}],470)
+    }
+    if(play.result==='clear'||play.result==='homer'){
+      punch(play.result==='clear'?'All ten!':'Home run!')
+      light((input.releaseTick??CONTACT)-CONTACT)
+    }
     if(replaying){
       replaying=false
       view.setInning?.(state)
@@ -161,8 +218,6 @@ async function start(){
       return
     }
     const prevTurkeys=box.turkeys
-    cameFromFlight=mode==='flight'
-    resultAt=performance.now()
     beforeState=state
     state=apply(state,play)
     const dived=Boolean(sim.frame.dive)
@@ -182,8 +237,9 @@ async function start(){
       recordChimed=true
       audio.fanfare?.('record')
     }
-    if(box.turkeys>prevTurkeys)audio.fanfare?.('turkey')
-    if(input.releaseTick!==null)lastReleaseX=needleX(input.releaseTick-1)
+    if(box.turkeys>prevTurkeys){audio.fanfare?.('turkey');punch('Turkey!')}
+    if(play.base)nextShift=play.base===1?'right':play.base===3?'left':'center'
+    if(input.releaseTick!==null)markRelease(input.releaseTick)
     const runs=state.runs-beforeState.runs
     const title=state.outs>beforeState.outs && beforeState.strikes===2 && ['whiff','taken','foul'].includes(play.result)
       ? 'Strikeout' : headlines[play.result]
@@ -241,7 +297,8 @@ async function start(){
   }
   function resetToNewInning(){
     state=fresh();beforeState=state;box=freshBox();bestBeforeInning=best;recordChimed=false
-    lastReleaseX=null;lastInput=null;lastMilestones=[];lastBoardTitle='';lastBoardDetail=''
+    markRelease(null);nextShift='center';lastInput=null;lastMilestones=[];lastBoardTitle='';lastBoardDetail=''
+    rest=0
     if(dailyMode){dailyInfo=dailySeed();seed=dailyInfo.seed}
     else if(!replay){seed=nextPitch();if(seed%5===0)seed++}
     sim.dispose()
@@ -280,11 +337,9 @@ async function start(){
       replaying=false
       view.setInning?.(state)
       change('result',state.over?'New inning':'Next pitch',state.over?'Hold to start again':'Hold to pitch · Release to swing')
-      cameFromFlight=false
       return begin()
     }
     if(mode==='flight')return dive()
-    if(mode==='result' && cameFromFlight && performance.now()-resultAt<380)return false
     if(mode==='pitch'){
       if(input.holdTick!==Infinity||input.bailTick!==undefined)return false
       input.holdTick=sim.frame.tick
@@ -295,7 +350,7 @@ async function start(){
     if(mode==='result'){
       if(state.over){
         state=fresh();beforeState=state;box=freshBox();bestBeforeInning=best;recordChimed=false
-        lastReleaseX=null;lastInput=null;lastMilestones=[]
+        markRelease(null);nextShift='center';lastInput=null;lastMilestones=[]
         if(dailyMode){dailyInfo=dailySeed();seed=dailyInfo.seed-1}
         board()
       }
@@ -304,13 +359,12 @@ async function start(){
       game.dataset.seed=String(seed)
       sim=createSimulation(seed,decisions)
     }
-    input={seed,holdTick:0,releaseTick:null}
+    // In free play the defense shades toward the last rack attacked.
+    input={seed,holdTick:0,releaseTick:null,shift:replay||dailyMode?undefined:nextShift}
     change('pitch','Release to swing','Early to third · Center to second · Late to first')
     previous=performance.now();remaining=0;freeze=0;returnTick=0
     contactTick=0;contactQuality=undefined;exitSpeed=undefined
-    leaveAtThrow=0;coastRemaining=0;boardFlash='';cameFromFlight=false
-    if(lastReleaseX!==null){lastMark.hidden=false;lastMark.style.left=lastReleaseX+'%'}
-    else lastMark.hidden=true
+    leaveAtThrow=0;coastRemaining=0;boardFlash=''
     view.update(sim.frame)
     meter(sim.frame)
     syncJumbotron()
@@ -365,6 +419,7 @@ async function start(){
   window.onkeyup=e=>{if(e.code==='Space' && pointer===null)release()}
   function meter(f:Frame){
     const t=f.tick+1-CONTACT
+    scouting(f)
     $('#needle').style.left=needleX(f.tick)+'%'
     powerBar.style.width=Math.round(Math.max(0,Math.min(1,f.lean))*100)+'%'
     const zone=t>=-24&&t<=-12?'3':t>=-6&&t<=6?'2':t>=12&&t<=24?'1':''
@@ -381,7 +436,13 @@ async function start(){
     for(const e of f.events){
       audio.event(e)
       if(e.kind==='contact'){
-        change('flight','','');freeze=.055;contactTick=e.tick;contactQuality=e.quality
+        change('flight','','');contactTick=e.tick;contactQuality=e.quality
+        const force=(e.quality??0)*(e.power??f.lean)
+        freeze=.055+.018*Math.max(0,(force-.75)/.25)
+        if(force>=.85){
+          punch('Squared up!')
+          light((input.releaseTick??CONTACT)-CONTACT)
+        }
         if(f.ballVel)exitSpeed=Math.hypot(f.ballVel.x,f.ballVel.y,f.ballVel.z)
       }
       if(e.kind==='return'){
@@ -389,6 +450,7 @@ async function start(){
         leaveAtThrow=f.pins.filter(p=>p.base===f.base && !p.down).length
       }
       if(e.kind==='dive'){
+        if(e.quality)punch('Clutch dive!')
         syncJumbotron(e.quality?'CLUTCH DIVE!':'EARLY DIVE',names[f.base??1]+' base')
       }
     }
@@ -402,12 +464,18 @@ async function start(){
       const up=f.pins.filter(p=>p.base===f.base && !p.down)
       for(const el of leave.children)el.className='down'
       for(const p of up)leave.children[p.id-1].className=''
-      const split=up.length===2 && Math.hypot(up[0].pos.x-up[1].pos.x,up[0].pos.z-up[1].pos.z)>1.5
+      const split=isSplit(up)
       live.hidden=false
       const callText=split?up.map(p=>p.id).join('–')+' split':names[f.base]+' • '+up.length+' left'
       $('#call').textContent=callText
       $('#detail').textContent=returnTick?'Spare attempt':f.windup?(up.length<=3?splitCall(up.map(p=>p.id),seed):'Fielder lining up'):'Runner advancing'
-      if(split && (f.windup || returnTick) && boardFlash!==callText){boardFlash=callText;syncJumbotron(callText.toUpperCase(),'SPARE ATTEMPT')}
+      // The leave can change even after release. Call the visible pins once per leave.
+      if((split || up.length===1) && returnTick && !f.dive && boardFlash!==callText){
+        boardFlash=callText
+        const leaveCall=split?callText:'Pin '+up[0].id
+        punch(leaveCall+'!')
+        syncJumbotron(leaveCall.toUpperCase(),'SPARE ATTEMPT')
+      }
       const total=Math.max(1,(f.arrivalTick??f.tick+1)-contactTick)
       const fraction=(f.tick-contactTick)/total
       $('#race i').style.width=Math.min(100,100*fraction)+'%'

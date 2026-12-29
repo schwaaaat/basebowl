@@ -4,7 +4,11 @@ import {BASES,center,type BoardState,type Frame,type Inning} from './contracts'
 export function overhead(canvas:HTMLCanvasElement){
   const g=canvas.getContext('2d')!
   let inning:Inning|null=null
-  function resize(){canvas.width=innerWidth;canvas.height=innerHeight}
+  function resize(){
+    const ratio=Math.min(2,devicePixelRatio)
+    canvas.width=innerWidth*ratio;canvas.height=innerHeight*ratio
+    g.setTransform(ratio,0,0,ratio,0,0)
+  }
   resize()
   window.addEventListener('resize',resize)
   return {
@@ -12,25 +16,36 @@ export function overhead(canvas:HTMLCanvasElement){
     setBoard(_board:BoardState){},
     update(_f:Frame){},
     draw(f:Frame,_dt:number){
-    const w=canvas.width,h=canvas.height
-    const scale=Math.min(w/33,h/54)
+    const w=innerWidth,h=innerHeight
+    const scale=Math.min(w/34,h/56)
     g.fillStyle='#0d6958';g.fillRect(0,0,w,h)
     g.save()
-    g.translate(w/2,h*.48+12*scale)
+    g.translate(w/2,h*.72)
     g.scale(scale,scale)
     const disk=(x:number,z:number,r:number,color:string)=>{
       g.fillStyle=color;g.beginPath();g.arc(x,z,r,0,Math.PI*2);g.fill()
     }
+    g.strokeStyle='#ffffff09';g.lineWidth=2.5
+    for(let x=-40;x<=40;x+=5){
+      g.beginPath();g.moveTo(x-20,6);g.lineTo(x+20,-40);g.stroke()
+    }
+    g.strokeStyle='#fff8d6';g.lineWidth=.12
+    g.beginPath();g.arc(0,0,37,-Math.PI*.77,-Math.PI*.23);g.stroke()
+    g.fillStyle='#dba26c';g.fillRect(-1.2,-15,2.4,15)
     g.lineWidth=5;g.strokeStyle='#cc8856';g.beginPath();g.moveTo(0,0)
     for(const base of BASES){const c=center(base);g.lineTo(c.x,c.z)}
     g.closePath();g.stroke();g.lineWidth=.14;g.strokeStyle='#fff8d6';g.stroke()
+    g.font='bold 1.2px sans-serif';g.textAlign='center';g.textBaseline='middle'
     for(const base of BASES){
       const c=center(base)
       disk(c.x,c.z,3,'#e7b47a')
       const occ=inning?.bases[base-1]
       if(occ!==undefined && occ!==null){
         const dead=inning!.deaths.includes(occ)
-        disk(c.x*(1-2/Math.hypot(c.x,c.z)),c.z*(1-2/Math.hypot(c.x,c.z)),.65,dead?'#ff563b':'#89edb0')
+        const x=c.x+Math.sign(c.x||1)*3.4,z=c.z+1
+        disk(x,z,1.15,'#101f32')
+        disk(x,z,.93,dead?'#ff8066':'#89edb0')
+        g.fillStyle='#101f32';g.fillText(String(occ),x,z)
       }
     }
     for(const p of f.pins){
@@ -38,10 +53,33 @@ export function overhead(canvas:HTMLCanvasElement){
       disk(x,z,.43,p.down?'#945635':'#fff7e6')
       if(!p.down)disk(x,z,.21,'#ed4735')
     }
-    disk(f.fielder.x,f.fielder.z,.65,'#0c2841')
-    disk(f.runner.x,f.runner.z,.78,'#ffdb41')
-    disk(f.ball.x,f.ball.z,.6,'#161235')
-    disk(f.ball.x-.15,f.ball.z-.15,.16,'#c9b8fe')
+    const {x,z}=f.fielder
+    disk(x,z,1.07,'#fff8d6')
+    disk(x,z,.9,'#0c2841')
+    g.fillStyle='#fff8d6'
+    g.fillText(f.shift==='left'?'◀':f.shift==='right'?'▶':'F',x,z)
+    g.save()
+    g.translate(f.runner.x,f.runner.z)
+    if(f.dive && f.base){
+      const from=f.base===1?{x:0,z:0}:center(f.base===2?1:2)
+      const to=center(f.base)
+      g.rotate(Math.atan2(to.z-from.z,to.x-from.x))
+      const good=f.dive.quality==='perfect'
+      g.fillStyle=good?'#35e8ff80':'#ff947f80'
+      g.fillRect(-3.2,-.58,3.2,1.16)
+      g.fillStyle='#fff9e5'
+      g.fillRect(-1.7,-.45,1.7,.9)
+      for(const y of [-.65,.45])g.fillRect(-.65,y,1.75,.2)
+    }
+    disk(0,0,.93,'#101f32')
+    disk(0,0,.74,'#ffdb41')
+    g.restore()
+    const ball=f.ball,air=Math.min(1,ball.y/10)
+    disk(ball.x,ball.z,.78+air*.28,'#04162855')
+    const by=ball.z-air*1.6
+    disk(ball.x,by,.73+air*.28,'#fff9e5')
+    disk(ball.x,by,.6+air*.28,'#161235')
+    disk(ball.x-.15,by-.15,.16,'#c9b8fe')
     g.restore()
   }}
 }
