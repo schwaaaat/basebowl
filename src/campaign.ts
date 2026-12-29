@@ -22,10 +22,10 @@ export const CAMPAIGN:readonly (Challenge&{readonly id:CampaignId})[]=[
     hint:'Lock full power at the arrows. Do not let go.',seeds:[1030],
     start:{outs:2,bases:[3,2,1],batter:4}},
   {id:'three-weights',title:'Three Balls, Three Weights',brief:'8, 12, then 16 lb. Load the empty bases.',
-    hint:'Three singles. Heavier balls arrive later, so wait.',seeds:[1047,1056,1019],
+    hint:'Three singles. Heavier balls arrive later, so wait.',seeds:[1026,1056,1019],
     start:{outs:1}},
   {id:'last-standing',title:'Last One Standing',brief:'Eight dead, three on base. Bring them all home.',
-    hint:'A triple or a homer. Release early and live.',seeds:[1230],shift:'left',
+    hint:'A triple or a homer. Release early and live.',seeds:[1135],shift:'left',
     start:{outs:2,strikes:2,bases:[8,7,6],deaths:[1,2,3,4,5,6,7,8],batter:9}},
 ]
 
