@@ -592,9 +592,11 @@ function sceneDeathRoll(c: CanvasRenderingContext2D, k: Kit, t: number) {
     ring(180, 124, 58 + sin(t * 4) * 14, 22 + sin(t * 4) * 5, 'rgba(140,255,205,.38)', 2.2)
     ring(180, 124, 96 + u * 35, 36 + u * 14, 'rgba(140,255,205,.22)', 1.8)
 
-    // Wide flat scaly croc snout & dorsal ridges floating calmly across upper-center (y=72..154)
-    oval(180, 122 + bob, 92, 26, '#266939', INK, 2.6)
-    for (const dx of [-58, -32, 36, 62]) oval(180 + dx, 118 + bob, 11, 6, '#1a4a28', INK, 1.5)
+    // Wide flat scaly croc snout & nostrils floating calmly across upper-center (y=72..154)
+    oval(180, 122 + bob, 94, 27, '#266939', INK, 2.6)
+    for (const dx of [-62, -34, 34, 62]) oval(180 + dx, 118 + bob, 11, 6, '#1a4a28', INK, 1.5)
+    // Prominent crocodile nostrils on snout front
+    for (const nx of [166, 194]) oval(nx, 134 + bob, 4.5, 3, '#0a1f12', INK, 1.2)
     // Smug half-lidded golden croc eyes!
     for (const ex of [154, 206]) {
       oval(ex, 98 + bob, 12, 10, '#2c7a42', INK, 2.2)
@@ -716,9 +718,9 @@ function sceneDungBall(c: CanvasRenderingContext2D, k: Kit, t: number) {
       line(bx - 16 + s * 16 + sin(su * 10) * 5, by - 36 - su * 32, bx - 16 + s * 16 - sin(su * 10) * 5, by - 48 - su * 32, '#8eff52', 2.4)
     }
 
-    // Giant beetle doing a handstand pushing the ball backward with its hind legs!
+    // Giant beetle doing a handstand pushing the ball backward with hind legs firmly planted on it!
     c.save()
-    c.translate(bx - 56, by + 16)
+    c.translate(bx - 46, by + 12)
     c.rotate(-0.42)
     dungBeetle(0, 0, -1, 1.08)
     c.restore()
@@ -808,10 +810,10 @@ function sceneZooBreak(c: CanvasRenderingContext2D, k: Kit, t: number) {
       c.stroke()
     }
 
-    // Colossal gorilla fists gripping & ripping the center bars open!
+    // Colossal gorilla fists gripping the bars at chest level (never looking like ears!)
     gorilla(180, mix(178, 126, bend), mix(1.0, 1.35, bend), false)
     for (const s of [-1, 1]) {
-      oval(180 + s * (24 + bend * 52), 124, 18, 15, '#1f222b', INK, 2.2)
+      oval(180 + s * (28 + bend * 52), 146, 17, 14, '#1f222b', INK, 2.2)
     }
     if (t >= snap) dustBillow(180, 140, scatter, '#d6ccb8')
   } else {
@@ -840,10 +842,11 @@ function sceneZooBreak(c: CanvasRenderingContext2D, k: Kit, t: number) {
 
     // Smug giant gorilla standing calmly OUTSIDE on right wearing stolen ranger hat & eating peanuts!
     gorilla(284, 126, 1.02, true)
-    // Striped red-and-white peanut bag
-    rrect(240, 132, 26, 32, 3, white, INK, 1.8)
-    box(246, 132, 5, 32, RED)
-    box(256, 132, 5, 32, RED)
+    // Muscular gorilla arm holding the red-and-white striped peanut bag!
+    line(266, 134, 250, 146, '#1f222b', 14)
+    rrect(236, 132, 26, 32, 3, white, INK, 1.8)
+    box(242, 132, 5, 32, RED)
+    box(252, 132, 5, 32, RED)
     // Tossing a peanut into mouth!
     const nutU = (t * 2.4) % 1
     oval(mix(254, 282, nutU), mix(128, 108, nutU) - sin(nutU * PI) * 26, 4.5, 3, '#e8b668', INK, 1.2)
@@ -856,8 +859,8 @@ function sceneZooBreak(c: CanvasRenderingContext2D, k: Kit, t: number) {
 // ============================================================================
 function sceneMascotRage(c: CanvasRenderingContext2D, k: Kit, t: number) {
   const { box, oval, line, poly, rrect, vertical, dustBillow, duckHead, ball, pin } = k
-  const slam = 0.44
-  const [sx, sy] = shake(t, slam, 0.18, 8)
+  const slam = 0.47
+  const [sx, sy] = shake(t, slam, 0.16, 8)
 
   c.save()
   c.translate(sx, sy)
@@ -895,12 +898,12 @@ function sceneMascotRage(c: CanvasRenderingContext2D, k: Kit, t: number) {
     }
   } else {
     // Act 2-3: Mascot casually puts the giant goofy smiling duck head back on, standing proudly on the flattened KO ball!
-    const dt = sat((t - slam) / 0.56)
-    const bx = 216
-    const by = 154
+    const dt = sat((t - slam) / (1 - slam))
+    const bx = 212
+    const by = 148
 
     // Flattened pancake-dazed opposing bowling ball buried in turf crater!
-    oval(bx, by + 4, 48, 13, '#5c3c24', INK, 1.8)
+    oval(bx, by + 5, 48, 13, '#5c3c24', INK, 1.8)
     c.save()
     c.translate(bx, by)
     c.scale(1.28, 0.62)
@@ -908,16 +911,16 @@ function sceneMascotRage(c: CanvasRenderingContext2D, k: Kit, t: number) {
     c.restore()
 
     // Victorious fuzzy duck-pin mascot planting one giant orange webbed foot right on the ball!
-    const pose = ease(sat(dt * 3))
-    pin(mix(204, 152, pose), mix(118, 112, pose), 1.2, {
+    const pose = ease(sat(dt * 3.5))
+    pin(mix(204, 154, pose), mix(118, 110, pose), 1.2, {
       mood: 'happy',
       hat: 'duck',
       jersey: true,
       arm: sin(t * 8) * 1.4,
     })
-    // Giant orange webbed mascot foot planted heroically on the KO ball!
-    line(166, 136, bx - 6, by - 12, INK, 5)
-    oval(bx, by - 12, 16, 7, '#ff7b1c', INK, 2)
+    // Giant orange webbed mascot foot planted squarely atop the KO ball!
+    line(166, 134, bx - 6, by - 16, INK, 5.5)
+    oval(bx - 2, by - 17, 17, 7, '#ff7b1c', INK, 2)
 
     // Drifting yellow plush feathers floating peacefully through the stadium air!
     for (let f = 0; f < 6; f++) {
@@ -963,7 +966,7 @@ function sceneSwallowed(c: CanvasRenderingContext2D, k: Kit, t: number) {
   box(0, 170, W, 102, vertical(170, 270, '#2e4a23', '#142410'))
 
   const plantX = 204
-  const plantY = 122
+  const plantY = 112
 
   // Thick curving green stalk
   c.beginPath()
@@ -1019,9 +1022,10 @@ function sceneSwallowed(c: CanvasRenderingContext2D, k: Kit, t: number) {
     const dt = sat((t - chomp) / 0.56)
     const gulp = ease(sat(dt * 2.5))
 
-    // Distinct bowling-pin-shaped lump sliding down the green stalk!
-    const lumpY = mix(plantY + 12, plantY + 46, gulp)
-    oval(plantX + 20, lumpY, 22, 17, '#4ae060', INK, 2.2)
+    // Distinct bowling-pin-shaped bulge sliding down the green stalk!
+    const lumpY = mix(plantY + 14, plantY + 42, gulp)
+    oval(plantX + 20, lumpY - 12, 13, 12, '#4ae060', INK, 2.2)
+    oval(plantX + 22, lumpY + 6, 22, 17, '#4ae060', INK, 2.2)
 
     // Snapped-shut toothed flytrap head grinning smugly (upper 175px!)
     oval(plantX, plantY - 6, 66, 36, '#38c24e', INK, 2.6)
@@ -1161,6 +1165,11 @@ function sceneShockValue(c: CanvasRenderingContext2D, k: Kit, t: number) {
     pin(304 - vib, 104, 1.02, { mood: 'dizzy', frizzy: true })
     label('7', 56, 54, 24, '#8efaff', 30, 'Impact, sans-serif', INK)
     label('10', 304, 54, 24, '#8efaff', 38, 'Impact, sans-serif', INK)
+    // Gentle grey smoke puffs rising from both zapped pins
+    for (const sx2 of [56, 304]) {
+      const su = (t * 2) % 1
+      oval(sx2 + sin(su * 8) * 5, 76 - su * 32, 6 + su * 6, 5 + su * 5, `rgba(210,220,235,${0.55 * (1 - su)})`)
+    }
 
     // Tiny periodic static sparks crackling off the smug eel!
     for (let s = 0; s < 3; s++) {
@@ -1249,24 +1258,27 @@ function sceneStampede(c: CanvasRenderingContext2D, k: Kit, t: number) {
     }
     c.restore()
 
-    // Two smug rhinos trotting right carrying skewered dizzy bowling pins on their horns (upper 175px!)
+    // Two clearly separated smug rhinos trotting right carrying dizzy pins on their horns!
     for (let r = 0; r < 2; r++) {
-      const rx = mix(194 + r * 68, 254 + r * 68, u)
+      const rx = mix(172 + r * 92, 214 + r * 92, u)
       const ry = 132 + abs(sin(t * 14 + r)) * 4
-      oval(rx, ry, 34, 22, '#697587', INK, 2.2)
-      oval(rx + 28, ry - 4, 18, 14, '#7a879c', INK, 2)
+      // Sturdy rhino legs
+      for (const lx of [-18, -6, 10, 20]) box(rx + lx, ry + 12, 8, 16, '#556070')
+      oval(rx, ry, 32, 21, '#697587', INK, 2.2)
+      oval(rx + 26, ry - 4, 17, 13, '#7a879c', INK, 2)
+      oval(rx + 18, ry - 16, 4.5, 6, '#556070', INK, 1.4)
+      oval(rx + 30, ry - 6, 2.5, 2.5, INK)
       poly(
         [
-          [rx + 36, ry - 10],
-          [rx + 46, ry - 32],
-          [rx + 44, ry - 6],
+          [rx + 34, ry - 10],
+          [rx + 44, ry - 32],
+          [rx + 42, ry - 6],
         ],
         '#f7f2dc',
         INK,
         1.8,
       )
-      // Dizzy bowling pin perched neatly on the rhino's horn!
-      pin(rx + 46, ry - 42, 0.62, { rot: 0.35, mood: 'dizzy' })
+      pin(rx + 44, ry - 42, 0.62, { rot: 0.35, mood: 'dizzy' })
     }
   }
   c.restore()
@@ -1392,7 +1404,18 @@ function sceneSharkWeek(c: CanvasRenderingContext2D, k: Kit, t: number) {
       oval(ex + 1.5, shY - 7, 2.5, 2.5, INK)
       line(ex - 6, shY - 12, ex + 6, shY - 10, INK, 2.4)
     }
-    // Shredded red-and-white umbrella stuck comically sideways across shark's jaws!
+    // Shredded red-and-white umbrella stuck sideways across shark's toothed jaws!
+    oval(154, shY + 14, 28, 10, '#781022', INK, 1.8)
+    for (let j = -3; j <= 3; j++) {
+      poly(
+        [
+          [154 + j * 8 - 3, shY + 5],
+          [154 + j * 8, shY + 13],
+          [154 + j * 8 + 3, shY + 5],
+        ],
+        white,
+      )
+    }
     line(106, shY + 12, 204, shY + 8, '#dce6f2', 4)
     poly(
       [
@@ -1412,6 +1435,11 @@ function sceneSharkWeek(c: CanvasRenderingContext2D, k: Kit, t: number) {
       ],
       white,
     )
+    // Sweat drop flying off relieved pin clinging to palm tree!
+    if (dt > 0.3) {
+      const sw = (t * 2.4) % 1
+      oval(276 - sw * 10, 68 + sw * 14, 3.8, 5.5, '#9ef6ff', INK, 1.1)
+    }
 
     if (dt < 0.26) splashPlume(176, 118, dt / 0.26)
   }
@@ -1561,9 +1589,13 @@ function sceneSwarmed(c: CanvasRenderingContext2D, k: Kit, t: number) {
     const runX = 180 + sin(t * 14) * 78
     const runY = 128 - abs(sin(t * 28)) * 10
 
-    // Hilariously swollen red-bumped pin running frantically with cracked hive stuck on his head!
+    // Hilariously swollen red-bumped pin running frantically with cracked hive perched crooked on top so his dizzy face shows!
     pin(runX, runY, 1.06, { mood: 'dizzy', swollen: true, leg: t * 42, arm: t * 42 })
-    hive(runX, runY - 26, true)
+    c.save()
+    c.translate(runX + 6, runY - 46)
+    c.rotate(0.24)
+    hive(0, 0, true)
+    c.restore()
 
     // Swirling angry black-and-gold hornet cloud swarming cleanly across upper 175px!
     const swarmX = mix(224, runX - sin(t * 14) * 32, ease(sat(dt * 2)))
@@ -1745,13 +1777,13 @@ function scenePiranha(c: CanvasRenderingContext2D, k: Kit, t: number) {
     line(180, 134, bx, by, 'rgba(255,215,110,.45)', 5 * (1 - sky * 0.6))
     ball(bx, by, br, { colors: ['#fff9c4', '#ff7b24', '#a81818', '#2b0506'], face: 'grin', flame: true })
 
-    // 5 stunned belly-up piranhas bobbing gently with white dental bandages!
+    // 5 stunned belly-up piranhas cleanly spaced across the river with white dental bandages!
     const spots: readonly [number, number, number][] = [
-      [78, 134, 1],
-      [148, 146, -1],
-      [214, 136, 1],
-      [284, 148, -1],
-      [180, 118, 1],
+      [62, 148, 1],
+      [122, 126, -1],
+      [182, 152, 1],
+      [242, 128, -1],
+      [300, 146, 1],
     ]
     for (let i = 0; i < spots.length; i++) {
       const [px, py, dir] = spots[i]
@@ -1818,8 +1850,8 @@ function sceneEagleDrop(c: CanvasRenderingContext2D, k: Kit, t: number) {
   }
 
   const plucked = t >= zip
-  const ex = 166
-  const ey = 86 + sin(t * 9) * 5
+  const ex = 158
+  const ey = 72 + sin(t * 9) * 5
 
   // Giant majestic Bald Eagle gliding across upper sky!
   c.save()
@@ -1878,8 +1910,8 @@ function sceneEagleDrop(c: CanvasRenderingContext2D, k: Kit, t: number) {
   } else {
     // Act 2-3: Pin floats peacefully under tiny parachute while brown feathers explode & HR ball glints in far sky!
     const dt = sat((t - zip) / 0.56)
-    const py = mix(ey + 36, 148, ease(sat(dt * 1.4)))
-    const px = ex + 58 + sin(t * 7) * 10
+    const py = mix(ey + 36, 132, ease(sat(dt * 1.4)))
+    const px = ex + 64 + sin(t * 7) * 10
     // Cute tiny white parachute canopy!
     c.beginPath()
     c.arc(px, py - 38, 22, PI, 0)
@@ -2024,9 +2056,9 @@ function sceneMantisCut(c: CanvasRenderingContext2D, k: Kit, t: number) {
   line(-10, 186, 370, 182, '#62e06e', 3)
 
   const balls: readonly [number, number][] = [
-    [76, 114],
-    [180, 96],
-    [284, 114],
+    [76, 98],
+    [180, 56],
+    [284, 98],
   ]
 
   // Badass giant emerald Praying Mantis hero standing center-foreground!
