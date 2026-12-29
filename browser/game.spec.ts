@@ -207,9 +207,9 @@ test('new whiff shorts wait for the ruling, honor reduced motion and rotate acro
       expect(title).toBeTruthy()
       if(i===0)first=title!
       else expect(title).not.toEqual(first)
-      const still=await tv.locator('canvas').evaluate(c=>c.toDataURL())
+      const still=await tv.locator('canvas').evaluate((c:HTMLCanvasElement)=>c.toDataURL())
       await advance(page,480)
-      expect(await tv.locator('canvas').evaluate(c=>c.toDataURL())).toEqual(still)
+      expect(await tv.locator('canvas').evaluate((c:HTMLCanvasElement,image)=>c.toDataURL()===image,still)).toBe(true)
       await page.keyboard.press('Enter')
       await expect(tv).toHaveCount(0)
     }
