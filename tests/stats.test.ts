@@ -3,9 +3,9 @@ import assert from 'node:assert/strict'
 import {CONTACT,type Inning,type Play,type Result,type Swing} from '../src/contracts'
 import {decide} from '../src/defense'
 import {createSimulation,initEngine} from '../src/engine'
-import {fresh,resolve} from '../src/rules'
+import {apply,fresh,freshBox,recordPlay,resolve} from '../src/rules'
 import {dailySeed,freshCareer,loadCareer,recordInning,saveCareer,type CareerStats} from '../src/stats'
-import {formatCareerLedger,formatPlayChip,formatSwingTelemetry,type SwingTelemetry} from '../src/hud'
+import {formatCareerLedger,formatPlayChip,formatShiftRead,formatSwingTelemetry,type SwingTelemetry} from '../src/hud'
 
 const freeze=<T>(v:T):T=>{
   if(typeof v==='object'&&v!==null){Object.values(v).forEach(freeze);Object.freeze(v)}
@@ -82,7 +82,44 @@ test('recording an inning is pure, adds totals and keeps the last five, newest f
   assert.deepEqual(career.recent.map(r=>r.runs),[7,6,5,4,3])
   const {recent,...totals}=career
   assert.deepEqual(totals,{innings:7,bestRuns:7,totalRuns:28,totalHits:14,totalClears:7,totalHomers:7,
-    totalTurkeys:7,totalDivesSaved:7,totalDeaths:7,bestStreak:7,daily:null})
+    totalTurkeys:7,totalDivesSaved:7,totalDeaths:7,bestStreak:7,baseHits:[0,0,0],baseClears:[0,0,0],daily:null})
+})
+
+test('the spray chart fills from a real box score and survives a reload',()=>{
+  let state=fresh(), box=freshBox()
+  const bat=(result:Result,base?:1|2|3)=>{
+    const p:Play={result,down:0,tick:500,...(base&&{base})}, after=apply(state,p)
+    box=recordPlay(box,state,p,after);state=after
+  }
+  bat('safe',1);bat('clear',1);bat('clear',3);bat('homer');bat('out',2);bat('safe',2);bat('miss');bat('out',1)
+  assert.ok(state.over)
+  const prior=freeze({...freshCareer(),baseHits:[5,0,1],baseClears:[1,0,0]} as CareerStats)
+  const {next}=recordInning(prior,state,freeze(box))
+  assert.deepEqual([next.baseHits,next.baseClears],[[7,1,2],[2,0,1]])
+  const s=store()
+  saveCareer(next,s)
+  assert.deepEqual(loadCareer(s),next)
+  const html=formatCareerLedger(next,{date:'2026-01-05',seed:7})
+  for(const line of [/1B hits <b>7</,/2B hits <b>1</,/3B hits <b>2</,/1B clears <b>2</,/2B clears <b>0</,/3B clears <b>1</])
+    assert.match(html,line)
+})
+
+test('careers saved before the spray chart load intact, and bad charts read as zero',()=>{
+  const {baseHits:_,baseClears:__,...old}={...freshCareer(),innings:4,totalHits:9}
+  const loaded=loadCareer(store({'dbl.career':JSON.stringify(old)}))
+  assert.deepEqual(loaded,{...freshCareer(),innings:4,totalHits:9})
+  const {next}=recordInning(loaded,inning(1),{...none,hits:1,history:[{result:'safe',base:2}]})
+  assert.deepEqual([next.totalHits,next.baseHits],[10,[0,1,0]])
+  const bad=loadCareer(store({'dbl.career':JSON.stringify({baseHits:[2.9,'<b>',-1,8],baseClears:{0:3}})}))
+  assert.deepEqual([bad.baseHits,bad.baseClears],[[2,0,0],[0,0,0]])
+})
+
+test('shift reads name the open lanes',()=>{
+  assert.equal(formatShiftRead('right'),'Fielder shaded right · 2nd & 3rd open')
+  assert.equal(formatShiftRead('left','middle'),'Fielder shaded left · 1st & 2nd open')
+  assert.equal(formatShiftRead(),'Deep center · All lanes live')
+  assert.equal(formatShiftRead('center','inside'),'Deep center · All lanes live · Pitch inside')
+  assert.equal(formatShiftRead('right','outside'),'Fielder shaded right · 2nd & 3rd open · Pitch outside')
 })
 
 test('milestones fire once, on the inning that crosses them',()=>{
