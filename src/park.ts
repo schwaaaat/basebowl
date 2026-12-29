@@ -24,8 +24,8 @@ import {
 import { ArtRegistry, createParkTextures } from '../art/textures'
 
 const MAX_PINS = 30
-const PARTICLE_COUNT = 28
-const TRAIL_COUNT = 14
+const PARTICLE_COUNT = 64
+const TRAIL_COUNT = 22
 const LEAN_SEGMENTS = 10
 
 type Particle = {
@@ -86,30 +86,23 @@ export function createPark(low: boolean): Park {
   const scene = new T.Scene()
   const textures = createParkTextures(reg, low)
 
-  // --- Lighting Rig (Bright Broadcast Ballpark) ---
-  const hemi = new T.HemisphereLight(0xe4f6ff, 0xb3ba96, 1.65)
-  scene.add(hemi)
-
-  const sun = new T.DirectionalLight(0xfff5dc, 2.12)
-  sun.position.set(24, 38, 22)
+  const hemi = new T.HemisphereLight(0xfff1de, 0xc18b71, low ? 1.95 : 1.27)
+  const sun = new T.DirectionalLight(0xffd09a, 2.65)
+  sun.position.set(-31, 23, -21)
+  sun.target.position.set(0,0,-12)
+  scene.add(hemi,sun,sun.target)
   if (!low) {
     sun.castShadow = true
-    sun.shadow.mapSize.set(1024, 1024)
-    sun.shadow.camera.near = 10
-    sun.shadow.camera.far = 96
-    sun.shadow.camera.left = -32
-    sun.shadow.camera.right = 32
-    sun.shadow.camera.top = 34
-    sun.shadow.camera.bottom = -28
-    sun.shadow.bias = -0.0008
+    sun.shadow.mapSize.set(2048,2048)
+    Object.assign(sun.shadow.camera, {near:5, far:72, left:-19, right:19, top:17, bottom:-17})
+    sun.shadow.camera.updateProjectionMatrix()
+    sun.shadow.bias = -.00016
+    sun.shadow.normalBias = .018
+    sun.shadow.radius = 1.35
   }
-  scene.add(sun)
-
-  if (!low) {
-    const rim = new T.DirectionalLight(0x9bc8f7, 0.45)
-    rim.position.set(-22, 16, -28)
-    scene.add(rim)
-  }
+  const rim = new T.DirectionalLight(0x91cbff,low ? .62 : .89)
+  rim.position.set(13,12,6)
+  scene.add(rim)
 
   // --- Stadium Architecture ---
   const stadium = buildStadium(scene, reg, textures, low)
@@ -118,12 +111,13 @@ export function createPark(low: boolean): Park {
   const pinGeo = createPinGeometry(reg, low ? 10 : 18)
   const pinMat = reg.mat(
     low
-      ? new T.MeshLambertMaterial({ color: 0xfaf6ec })
+      ? new T.MeshLambertMaterial({ color: 0xfaf6ec, map:textures.pin ?? null })
       : new T.MeshStandardMaterial({
           color: 0xffffff,
           ...(textures.pin ? { map: textures.pin } : {}),
-          roughness: 0.24,
-          metalness: 0.04,
+          roughness: .176,
+          metalness: textures.trim ? 1 : .04,
+          metalnessMap: textures.trim ?? null,
         }),
   )
   const pinMesh = new T.InstancedMesh(pinGeo, pinMat, MAX_PINS)
@@ -436,29 +430,29 @@ export function createPark(low: boolean): Park {
   cueGroup.add(leanGaugeMesh)
 
   // --- Bowling Ball + Ground Shadow + Approach Contrast Halo + Velocity Trail ---
-  const ballGeo = reg.geo(new T.SphereGeometry(BALL_RADIUS, low ? 14 : 24, low ? 10 : 16))
-  const ballMat = reg.mat(
-    low
-      ? new T.MeshLambertMaterial({ color: 0x2a1a3d })
-      : new T.MeshStandardMaterial({
-          color: 0xffffff,
-          ...(textures.ball ? { map: textures.ball } : {}),
-          roughness: 0.18,
-          metalness: 0.16,
-        }),
-  )
-  const ballMesh = new T.Mesh(ballGeo, ballMat)
-  if (!low) ballMesh.castShadow = true
-  scene.add(ballMesh)
-
-  // High-visibility equator rim in low mode so spin still reads cleanly without texture
-  if (low) {
-    const stripe = new T.Mesh(
-      reg.geo(new T.TorusGeometry(BALL_RADIUS * 0.99, 0.032, 6, 16)),
-      reg.mat(new T.MeshBasicMaterial({ color: 0xffa630 })),
-    )
-    ballMesh.add(stripe)
+  const ballGeo = reg.geo(new T.SphereGeometry(BALL_RADIUS,low ? 32 : 96,low ? 22 : 64))
+  // Recessed finger sockets, including a sloped bevel and dark interior.
+  const sockets = [new T.Vector3(-.22,.57,.79), new T.Vector3(.22,.57,.79),new T.Vector3(0,.09,1)]
+  for (const axis of sockets) axis.normalize()
+  const vertices = ballGeo.attributes.position
+  const ballColors = new T.Float32BufferAttribute(new Float32Array(vertices.count*3),3)
+  const unit = new T.Vector3()
+  for (let i=0;i<vertices.count;i++) {
+    unit.fromBufferAttribute(vertices,i).normalize()
+    let depth = 0
+    for (const axis of sockets) depth = Math.max(depth,1-T.MathUtils.smoothstep(unit.distanceTo(axis),.086,.177))
+    const radius = BALL_RADIUS*(1-.22*depth)
+    vertices.setXYZ(i,unit.x*radius,unit.y*radius,unit.z*radius)
+    ballColors.setXYZ(i,1-depth,1-depth,1-depth)
   }
+  ballGeo.setAttribute('color',ballColors)
+  ballGeo.computeVertexNormals()
+  const ballParams = {vertexColors:true,map:textures.ball ?? null,color:textures.ball ? 0xffffff : 0x241738}
+  const ballMat = reg.mat(low ? new T.MeshLambertMaterial(ballParams)
+    : new T.MeshPhysicalMaterial({...ballParams,roughness:.163,metalness:.26,clearcoat:1,clearcoatRoughness:.095}))
+  const ballMesh = new T.Mesh(ballGeo, ballMat)
+  ballMesh.castShadow = !low
+  scene.add(ballMesh)
 
   const ballShadow = new T.Mesh(
     reg.geo(new T.PlaneGeometry(BALL_RADIUS * 3.1, BALL_RADIUS * 3.1)),
@@ -495,28 +489,45 @@ export function createPark(low: boolean): Park {
   scene.add(ballHalo)
 
   // Dynamic ball trail in high mode (1 instanced draw call; dynamically tinted by shot energy)
-  let trailMesh: T.InstancedMesh | null = null
-  let trailMat: T.MeshBasicMaterial | null = null
+  // Tapered crossed ribbons share a single dynamic buffer. Alpha fades to the tail.
+  const trailGeo = reg.geo(new T.BufferGeometry())
+  const trailVertices = new T.Float32BufferAttribute(new Float32Array(TRAIL_COUNT*12),3)
+  trailVertices.setUsage(T.DynamicDrawUsage)
+  const trailColors = new T.Float32BufferAttribute(new Float32Array(TRAIL_COUNT*16),4)
+  const trailIndices: number[] = []
   const trailPos: T.Vector3[] = []
-  let trailHead = 0
-  if (!low) {
-    trailMat = reg.mat(
-      new T.MeshBasicMaterial({
-        color: 0xffc154,
-        transparent: true,
-        opacity: 0.34,
-        depthWrite: false,
-      }),
-    )
-    trailMesh = new T.InstancedMesh(
-      reg.geo(new T.SphereGeometry(BALL_RADIUS * 0.55, 8, 6)),
-      trailMat,
-      TRAIL_COUNT,
-    )
-    trailMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-    scene.add(trailMesh)
-    for (let i = 0; i < TRAIL_COUNT; i++) trailPos.push(new T.Vector3(0, -10, 0))
+  let trailHead = 0, trailSize = 0
+  for (let i=0;i<TRAIL_COUNT;i++) {
+    trailPos.push(new T.Vector3())
+    for (let k=0;k<4;k++) {
+      const j = 4*i+k
+      trailColors.setXYZW(j,1,1,1,(1-i/TRAIL_COUNT)**1.45)
+      if (i && k%2 === 0) trailIndices.push(j-4,j-3,j,j,j-3,j+1)
+    }
   }
+  trailGeo.setIndex(trailIndices)
+  trailGeo.setAttribute('position',trailVertices)
+  trailGeo.setAttribute('color',trailColors)
+  const trailMat = reg.mat(new T.MeshBasicMaterial({
+    vertexColors:true,transparent:true,depthWrite:false,side:T.DoubleSide,blending:T.AdditiveBlending,
+  }))
+  trailMat.forceSinglePass = true
+  const trailMesh = new T.Mesh(trailGeo,trailMat)
+  trailMesh.frustumCulled = trailMesh.visible = false
+  scene.add(trailMesh)
+
+  // Curve the oil highlight toward the indicated pocket. No hint on legacy frames.
+  const curveGeo = reg.geo(new T.PlaneGeometry(.19,11,1,22))
+  curveGeo.rotateX(-Math.PI/2)
+  const curve = new T.Mesh(curveGeo,reg.mat(new T.MeshBasicMaterial({
+    transparent:true,opacity:.53,depthWrite:false,
+  })))
+  curve.position.set(0,.015,-7.1)
+  const zone = new T.Mesh(reg.geo(new T.RingGeometry(1.55,1.86,40)).rotateX(-Math.PI/2),
+    reg.mat(new T.MeshBasicMaterial({color:0xffca64,transparent:true,opacity:.43,depthWrite:false})))
+  curve.visible = zone.visible = false
+  scene.add(curve,zone)
+  let lastZone: Frame['pitchZone']
 
   // --- Actors: Batter + Bat + Swing Smear + Fallen Cap, Runner, Fielder, Pitcher ---
   const offensePalette = {
@@ -535,7 +546,31 @@ export function createPark(low: boolean): Park {
     ringColor: 0xff7847,
   }
 
-  const batter = createHumanoidRig(reg, textures, offensePalette, low)
+  const ump = createHumanoidRig(reg,textures,{
+    role:'umpire', jersey:0x152537,pants:0x454e59,cap:0x0d1828,accent:0xeff0da,skin:0xb97250,
+  },low)
+  ump.root.position.set(.91,0,1.66)
+  ump.root.rotation.y = -2.52
+  ump.leftLeg.position.x = -.24
+  ump.rightLeg.position.x = .24
+  scene.add(ump.root)
+  const officiate = (result: Frame['play'], seconds:number) => {
+    const call = result?.result
+    const grief = call === 'death' ? T.MathUtils.smoothstep(seconds,0,.58) : 0
+    const point = call === 'whiff' || call === 'taken' || call === 'foul' || call === 'out'
+      ? T.MathUtils.smoothstep(seconds,0,.154) : 0
+    ump.body.rotation.z = result ? 0 : .038*Math.sin(seconds*3.3)
+    ump.head.rotation.x = .13+grief*.65
+    ump.rightArm.rotation.set(-.19-point*1.34-grief*1.11,0,point*.51-grief*.58)
+    ump.leftArm.rotation.x = -.18-point*.59
+    // Move the same cap between head and breast pocket.
+    const parent = grief > 0 ? ump.body : ump.head
+    if (ump.hat.parent !== parent) parent.add(ump.hat)
+    ump.hat.position.set(.12*grief,grief ? 1.79-.55*grief : 0,.38*grief+.35*Math.sin(grief*Math.PI))
+    ump.hat.rotation.x = grief*1.4
+  }
+
+  const batter = createHumanoidRig(reg, textures, {...offensePalette,role:'batter'}, low)
   batter.root.position.set(-1.28, 0, 0.24)
   batter.root.rotation.y = Math.PI * 0.52
   scene.add(batter.root)
@@ -589,7 +624,8 @@ export function createPark(low: boolean): Park {
   )
   capShadow.rotation.x = -Math.PI / 2
   capShadow.position.y = 0.016
-  fallenCap.add(capShadow)
+  scene.add(capShadow)
+  capShadow.visible = false
   fallenCap.position.set(-1.32, 0, 0.62)
   fallenCap.rotation.set(0.06, 0.65, -0.08)
   fallenCap.visible = false
@@ -606,7 +642,7 @@ export function createPark(low: boolean): Park {
   scene.add(runner.root)
 
   // Fielder
-  const fielder = createHumanoidRig(reg, textures, defensePalette, low)
+  const fielder = createHumanoidRig(reg, textures, {...defensePalette,role:'fielder'}, low)
   fielder.root.position.set(5, 0, -18)
   scene.add(fielder.root)
 
@@ -614,7 +650,7 @@ export function createPark(low: boolean): Park {
   const pitcher = createHumanoidRig(
     reg,
     textures,
-    { jersey: 0x172b45, pants: 0xd8dde5, accent: 0xc92a35, cap: 0x172b45, skin: 0xdca57c },
+    { role:'pitcher', jersey: 0x172b45, pants: 0xd8dde5, accent: 0xc92a35, cap: 0x172b45, skin: 0xdca57c },
     low,
   )
   pitcher.root.position.set(0, 0, -15.2)
@@ -732,17 +768,48 @@ export function createPark(low: boolean): Park {
     })
   }
   const particleMesh = new T.InstancedMesh(
-    reg.geo(new T.BoxGeometry(0.14, 0.14, 0.14)),
+    reg.geo(new T.BoxGeometry(.058,.067,.215)),
     reg.mat(new T.MeshBasicMaterial({ color: 0xffffff })),
     PARTICLE_COUNT,
   )
   particleMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   scene.add(particleMesh)
 
+  // Soft alpha sprites for low clay clouds, plus an additive contact hot spot.
+  const puffGeo = reg.geo(new T.PlaneGeometry(1,1))
+  const puffCount = low ? 7 : 19
+  const puffs = Array.from({length:puffCount},()=>({x:0,z:0,age:1,clay:false}))
+  const dust = new T.InstancedMesh(puffGeo,reg.mat(new T.MeshBasicMaterial({
+    alphaMap:textures.falloff,transparent:true,depthWrite:false,opacity:.46,
+  })),puffCount)
+  dust.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  const flash = new T.Mesh(puffGeo,reg.mat(new T.MeshBasicMaterial({
+    alphaMap:textures.falloff,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
+  })))
+  flash.rotation.x = -.68
+  flash.visible = false
+  let puffHead = 0, flashAge = 1
+  const impact = (x:number,y:number,z:number,clay=false) => {
+    if (!clay) {
+      flashAge = 0
+      flash.position.set(x,y,z)
+      flash.visible = true
+    }
+    for(let i=0;i<(low ? 2 : 4);i++) {
+      const p = puffs[puffHead]
+      puffHead = (puffHead+1)%puffCount
+      p.age = 0
+      p.clay = clay
+      p.x = x+(nextRand()-.5)*.88
+      p.z = z+(nextRand()-.5)*.88
+    }
+  }
+  dust.frustumCulled = particleMesh.frustumCulled = runnerWakeMesh.frustumCulled = false
+  scene.add(dust,flash)
   const shockwaves: Shockwave[] = []
-  const waveGeo = reg.geo(new T.RingGeometry(0.65, 1.0, low ? 16 : 28))
+  const waveGeo = reg.geo(new T.RingGeometry(0.9, 1.0, low ? 16 : 28))
   waveGeo.rotateX(-Math.PI / 2)
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 6; i++) {
     const mat = reg.mat(
       new T.MeshBasicMaterial({
         color: 0xffe484,
@@ -770,7 +837,6 @@ export function createPark(low: boolean): Park {
   let prevTick = -1
   let coastSteps = 0
   let prevBallX = 0
-  let prevBallY = BALL_RADIUS
   let prevBallZ = -14
   let prevRunnerX = 0
   let prevRunnerZ = 0
@@ -812,6 +878,7 @@ export function createPark(low: boolean): Park {
     speed: number,
     colorA: number,
     colorB: number,
+    dirX = 0, dirZ = 0,
   ) => {
     let spawned = 0
     for (let i = 0; i < PARTICLE_COUNT && spawned < count; i++) {
@@ -823,9 +890,9 @@ export function createPark(low: boolean): Park {
       p.x = x
       p.y = y
       p.z = z
-      p.vx = Math.cos(ang) * spd
-      p.vy = speed * (0.45 + nextRand() * 0.85)
-      p.vz = Math.sin(ang) * spd
+      p.vx = Math.cos(ang) * spd + dirX
+      p.vy = speed * (0.24 + nextRand() * 0.52)
+      p.vz = Math.sin(ang) * spd + dirZ
       p.age = 0
       p.life = 0.28 + nextRand() * 0.26
       p.size = 0.65 + nextRand() * 0.85
@@ -835,7 +902,8 @@ export function createPark(low: boolean): Park {
   }
 
   const spawnShockwave = (x: number, z: number, color: number, maxScale: number, life = 0.34) => {
-    for (const sw of shockwaves) {
+    for (let w=0;w<shockwaves.length;w++) {
+      const sw = shockwaves[w]
       if (sw.age >= sw.life) {
         sw.mesh.position.set(x, 0.028, z)
         sw.mat.color.setHex(color)
@@ -849,6 +917,7 @@ export function createPark(low: boolean): Park {
   }
 
   const setInning = (inning: Inning): void => {
+    stadium.caps.count = Math.min(9,inning.deaths.length)
     for (let i = 0; i < baseSlots.length; i++) {
       const slot = baseSlots[i]
       const occupant = inning.bases[i] ?? null
@@ -890,12 +959,14 @@ export function createPark(low: boolean): Park {
     foulFlashSide = 0
     foulFlashAge = 999
     celebrateAge = 999
-    fallenCap.visible = false
-    if (trailMesh) trailMesh.visible = true
+    fallenCap.visible = capShadow.visible = false
+    trailMesh.visible = false
+    trailSize = 0
     batter.root.visible = true
     runner.root.visible = false
     runner.body.rotation.x = 0
-    runner.body.position.y = 0
+    runner.body.position.set(0,0,0)
+    runner.shadow.position.z = 0
     runner.head.rotation.x = 0
     runner.shadow.scale.set(1, 1, 1)
     runnerWakeMesh.visible = false
@@ -910,7 +981,6 @@ export function createPark(low: boolean): Park {
     ballMesh.quaternion.identity()
     stadium.updateCrowd(0, 0)
     prevBallX = frame.ball.x
-    prevBallY = frame.ball.y
     prevBallZ = frame.ball.z
     prevRunnerX = frame.runner.x
     prevRunnerZ = frame.runner.z
@@ -918,14 +988,45 @@ export function createPark(low: boolean): Park {
     prevFielderZ = frame.fielder.z
     runnerStride = 0
     fielderStride = 0
+    flashAge = 1
+    flash.visible = false
+    for (const p of puffs) p.age = 1
     for (const p of particles) p.active = false
-    for (const sw of shockwaves) {
+    for (let w=0;w<shockwaves.length;w++) {
+      const sw = shockwaves[w]
       sw.age = sw.life
       sw.mesh.visible = false
     }
-    for (const tp of trailPos) tp.set(0, -10, 0)
+    runnerYaw = -Math.PI / 4
+    fielderYaw = 0
   }
 
+  const triggerDive = (frame: Frame, quality: 'perfect' | 'early') => {
+    diveActive = true
+    diveAge = 0
+    diveQuality = quality
+    diveDustTimer = 0
+    // Terracotta dirt slide spray + brighter cyan/gold sparks on a perfect clutch dive
+    spawnBurst(
+      frame.runner.x,
+      0.25,
+      frame.runner.z,
+      low ? 6 : 12,
+      quality === 'perfect' ? 5.2 : 4.2,
+      0xc88a55,
+      0xf2dec0,
+    )
+    if (quality === 'perfect') {
+      spawnBurst(frame.runner.x, 0.35, frame.runner.z, low ? 4 : 8, 6.2, 0x35e8ff, 0xffe46b)
+      spawnShockwave(frame.runner.x, frame.runner.z, 0x35e8ff, 2.75, 0.36)
+    } else {
+      spawnShockwave(frame.runner.x, frame.runner.z, 0xd89f6a, 2.15, 0.32)
+    }
+  }
+
+  const centers = [center(1),center(2),center(3)]
+  const activeStanding = new Array<Pin>(10)
+  const lights = new Uint8Array(MAX_PINS).fill(1)
   const update = (frame: Frame): void => {
     // Only reset on a genuine new pitch (tick drops or returns to 0), never during post-play coast()
     const isReset = prevTick < 0 || frame.tick < prevTick || (frame.tick === 0 && prevTick > 0)
@@ -937,31 +1038,9 @@ export function createPark(low: boolean): Park {
     const animTick = frame.tick + coastSteps * 2
     prevTick = frame.tick
 
-    const triggerDive = (quality: 'perfect' | 'early') => {
-      diveActive = true
-      diveAge = 0
-      diveQuality = quality
-      diveDustTimer = 0
-      // Terracotta dirt slide spray + brighter cyan/gold sparks on a perfect clutch dive
-      spawnBurst(
-        frame.runner.x,
-        0.25,
-        frame.runner.z,
-        low ? 6 : 12,
-        quality === 'perfect' ? 5.2 : 4.2,
-        0xc88a55,
-        0xf2dec0,
-      )
-      if (quality === 'perfect') {
-        spawnBurst(frame.runner.x, 0.35, frame.runner.z, low ? 4 : 8, 6.2, 0x35e8ff, 0xffe46b)
-        spawnShockwave(frame.runner.x, frame.runner.z, 0x35e8ff, 2.75, 0.36)
-      } else {
-        spawnShockwave(frame.runner.x, frame.runner.z, 0xd89f6a, 2.15, 0.32)
-      }
-    }
-
     // --- Process Current-Tick Events ---
-    for (const ev of frame.events) {
+    for (let e=0;e<frame.events.length;e++) {
+      const ev = frame.events[e]
       if (ev.kind === 'swing') {
         hasSwung = true
         swingAge = 0
@@ -980,14 +1059,22 @@ export function createPark(low: boolean): Park {
           low ? 8 : squared ? 20 : 14,
           (squared ? 7.6 : 6.2) * pwr,
           squared ? 0xffdc42 : 0xffe484,
-          squared ? 0x4af59b : 0xffffff,
+          squared ? 0xfff5cc : 0xffffff,
+          (frame.ballVel?.x ?? 0)*.2,(frame.ballVel?.z ?? -18)*.2,
         )
+        impact(frame.ball.x,frame.ball.y,frame.ball.z)
+        if (squared) spawnShockwave(frame.ball.x,frame.ball.z,0xfff7cd,1.96,.27)
         spawnShockwave(frame.ball.x, frame.ball.z, squared ? 0xffdc42 : 0xffe47a, 2.4 + pwr * 1.15, 0.34)
       } else if (ev.kind === 'pin') {
-        const hitPin = frame.pins.find((p) => p.base === ev.base && p.id === ev.id)
-        if (hitPin) {
-          spawnBurst(hitPin.pos.x, hitPin.pos.y, hitPin.pos.z, low ? 3 : 6, 4.2, 0xf7f2e2, 0xd8323c)
-          spawnShockwave(hitPin.pos.x, hitPin.pos.z, 0xfaf2d6, 1.35, 0.24)
+        for (let i=0;i<frame.pins.length;i++) {
+          const hit = frame.pins[i]
+          if (hit.base !== ev.base || hit.id !== ev.id) continue
+          const pos = hit.pos
+          impact(pos.x,pos.y,pos.z)
+          spawnBurst(pos.x,pos.y,pos.z,low ? 2 : 4,4.2,0xffebaf,0xd88337,
+            (hit.vel?.x ?? 0)*.46,(hit.vel?.z ?? 0)*.46)
+          if (i%2 === 0) spawnShockwave(pos.x,pos.z,0xfaf2d6,1.35,.24)
+          break
         }
       } else if (ev.kind === 'pickup') {
         pickupAge = 0
@@ -998,7 +1085,7 @@ export function createPark(low: boolean): Park {
         if (!diveActive) {
           const q: 'perfect' | 'early' =
             frame.dive?.quality ?? ((ev.quality ?? 0) >= 0.7 ? 'perfect' : 'early')
-          triggerDive(q)
+          triggerDive(frame,q)
         }
       } else if (ev.kind === 'death') {
         isDead = true
@@ -1012,7 +1099,10 @@ export function createPark(low: boolean): Park {
           spawnBurst(frame.ball.x, Math.min(8, Math.max(1.5, frame.ball.y)), frame.ball.z, 18, 9.0, 0xffd54a, 0x3ef28f)
           spawnShockwave(frame.ball.x, frame.ball.z, 0x3ef28f, 4.2, 0.48)
         } else {
-          const rc = center(ev.base ?? frame.base ?? 2)
+          const rc = centers[(ev.base ?? frame.base ?? 2)-1]
+          // A sweep supersedes the individual pin ripples.
+          for (const wave of shockwaves) { wave.age = wave.life; wave.mesh.visible = false }
+          impact(rc.x,1,rc.z)
           spawnBurst(rc.x, 1.1, rc.z, low ? 10 : 18, 6.8, 0xffd54a, 0x3ef28f)
           spawnBurst(rc.x, 0.65, rc.z, low ? 4 : 8, 5.2, 0xfaf2dd, 0xd8323c)
           spawnShockwave(rc.x, rc.z, 0x3ef28f, 3.9, 0.44)
@@ -1022,7 +1112,7 @@ export function createPark(low: boolean): Park {
     }
 
     if (frame.dive && !diveActive) {
-      triggerDive(frame.dive.quality)
+      triggerDive(frame,frame.dive.quality)
     }
 
     if (frame.play?.result === 'death') {
@@ -1040,7 +1130,7 @@ export function createPark(low: boolean): Park {
 
     // --- 1. Update All 30 Instanced Pins + Grounded Contact Shadows ---
     const activeBase = frame.base
-    const activeStanding: Pin[] = []
+    let standing = 0
     let standingMask = activeBase ? 0 : 0x3ff
     const pinCount = Math.min(MAX_PINS, frame.pins.length)
     for (let i = 0; i < MAX_PINS; i++) {
@@ -1054,8 +1144,15 @@ export function createPark(low: boolean): Park {
       }
 
       const p = frame.pins[i]
+      const index = (p.base-1)*10+p.id-1
+      const lit = p.down ? 0 : 1
+      if (lights[index] !== lit) {
+        lights[index] = lit
+        stadium.deckLights.setColorAt(index,tmpCol.setHex(lit ? 0xffde7e : 0x432a28))
+        stadium.deckLights.instanceColor!.needsUpdate = true
+      }
       if (activeBase && p.base === activeBase && !p.down) {
-        activeStanding.push(p)
+        activeStanding[standing++] = p
         if (p.id >= 1 && p.id <= 10) standingMask |= 1 << (p.id - 1)
       }
 
@@ -1107,7 +1204,8 @@ export function createPark(low: boolean): Park {
 
     // --- 2. Active Rack Perimeter Glow & Last-Pin Broadcast Beacons ---
     const pulse = 0.5 + 0.5 * Math.sin(animTick * 0.14)
-    for (const grp of deckHighlightGroups) {
+    for (let g=0;g<deckHighlightGroups.length;g++) {
+      const grp = deckHighlightGroups[g]
       const base = grp.userData.base as Base
       const isActive = activeBase === base
       const frameMesh = grp.userData.frameMesh as T.Mesh
@@ -1120,10 +1218,10 @@ export function createPark(low: boolean): Park {
       }
     }
 
-    const showStandingHints = !frame.play && Boolean(activeBase) && activeStanding.length > 0 && activeStanding.length < 10
-    const showLastPinBeacons = showStandingHints && activeStanding.length <= 4
+    const showStandingHints = !frame.play && Boolean(activeBase) && standing > 0 && standing < 10
+    const showLastPinBeacons = showStandingHints && standing <= 4
     for (let i = 0; i < 10; i++) {
-      const p = showStandingHints ? activeStanding[i] : undefined
+      const p = showStandingHints && i < standing ? activeStanding[i] : undefined
       const ring = standingRings[i]
       const beacon = standingBeacons[i]
       if (p) {
@@ -1136,7 +1234,7 @@ export function createPark(low: boolean): Park {
           beacon.visible = true
           beacon.position.set(p.pos.x, 0.02, p.pos.z)
           beacon.rotation.y = animTick * 0.05
-          const bScale = activeStanding.length === 1 ? 1.18 + pulse * 0.2 : 0.95 + pulse * 0.12
+          const bScale = standing === 1 ? 1.18 + pulse * 0.2 : 0.95 + pulse * 0.12
           beacon.scale.set(bScale, 1, bScale)
         } else {
           beacon.visible = false
@@ -1153,7 +1251,29 @@ export function createPark(low: boolean): Park {
     const fdz = frame.fielder.z - prevFielderZ
     const fSpeed = Math.hypot(fdx, fdz)
     fielder.root.position.set(frame.fielder.x, frame.fielder.y, frame.fielder.z)
-    fielder.root.visible = frame.tick > 42
+    fielder.root.visible = frame.tick > 42 || !!frame.shift
+    const reading = !hasContact && !frame.play && frame.tick <= CONTACT
+    zone.visible = reading && !!frame.shift
+    if (zone.visible) {
+      // Centre over the fielder. Bias the ellipse toward the covered side.
+      const bias = frame.shift === 'left' ? -.64 : frame.shift === 'right' ? .64 : 0
+      zone.position.set(frame.fielder.x+bias,.017,frame.fielder.z)
+      zone.scale.set(1.42,1,.88)
+      zone.material.opacity = .35+pulse*.16
+    }
+    curve.visible = reading && !!frame.pitchZone
+    if (curve.visible && lastZone !== frame.pitchZone) {
+      lastZone = frame.pitchZone
+      const sign = lastZone === 'inside' ? -1 : lastZone === 'outside' ? 1 : 0
+      curve.material.color.setHex(sign < 0 ? 0xe93731 : sign ? 0x66cafa : 0xfff8cf)
+      const points = curveGeo.attributes.position
+      for (let i=0;i<points.count;i++) {
+        const t = (points.getZ(i)+5.5)/11
+        points.setX(i,(i%2 ? .095 : -.095)+sign*.77*t*t)
+      }
+      points.needsUpdate = true
+    }
+    if (!frame.play) officiate(undefined,animTick/120)
 
     let windupHoldBall = false
     let holdBallX = frame.ball.x
@@ -1173,11 +1293,9 @@ export function createPark(low: boolean): Park {
       fielderYaw = lerpAngle(fielderYaw, aimYaw, 0.45)
 
       // Bowling windup animation: crouch -> backswing -> forward delivery whip
-      const crouch = 0.16 + Math.sin(wProgress * Math.PI) * 0.44
-      const armAngle =
-        wProgress < 0.72
-          ? -0.25 + (wProgress / 0.72) * 1.62
-          : 1.37 - ((wProgress - 0.72) / 0.28) * 2.52
+      const crouch = .18 + T.MathUtils.smoothstep(wProgress,.36,.95)*.39
+      const armAngle = -.25+T.MathUtils.smoothstep(wProgress,0,.63)*1.62
+        -T.MathUtils.smoothstep(wProgress,.63,1)*2.38
       fielder.root.rotation.y = fielderYaw
       fielder.body.rotation.x = crouch
       fielder.body.position.y = -crouch * 0.12
@@ -1187,13 +1305,12 @@ export function createPark(low: boolean): Park {
       fielder.rightLeg.rotation.x = 0.28 * wProgress
 
       // Hold the ball cleanly in the fielder's right bowling hand during windup
-      const hx = 0.45
-      const hz = -Math.sin(armAngle) * 0.56
-      const cosF = Math.cos(fielderYaw)
-      const sinF = Math.sin(fielderYaw)
-      holdBallX = frame.fielder.x + hx * cosF + hz * sinF
-      holdBallY = Math.max(BALL_RADIUS, 1.34 - Math.cos(armAngle) * 0.62 - crouch * 0.24)
-      holdBallZ = frame.fielder.z - hx * sinF + hz * cosF
+      // Anchor the ball to the actual swinging hand even while the torso bends.
+      tmpUp.set(0,-.79,.08)
+      fielder.rightArm.localToWorld(tmpUp)
+      holdBallX = tmpUp.x
+      holdBallY = Math.max(BALL_RADIUS,tmpUp.y)
+      holdBallZ = tmpUp.z
       windupHoldBall = true
 
       // Broadcast ground bowling aim line + tightening target reticle
@@ -1280,7 +1397,6 @@ export function createPark(low: boolean): Park {
     const targetBallZ = windupHoldBall ? holdBallZ : frame.ball.z
 
     const bdx = targetBallX - prevBallX
-    const bdy = targetBallY - prevBallY
     const bdz = targetBallZ - prevBallZ
     const planarDist = Math.hypot(bdx, bdz)
     ballMesh.position.set(targetBallX, targetBallY, targetBallZ)
@@ -1298,51 +1414,35 @@ export function createPark(low: boolean): Park {
 
     // Dynamic contact-quality & phase ball trail (reuses existing single InstancedMesh, 0 extra draw calls)
     const insideTrailActive = frame.inside && frame.tick >= 42 && !frame.play && !hasContact
-    if (trailMesh && trailMat) {
-      let trailScaleBoost = 0.92
-      if (insideTrailActive) {
-        trailMat.color.setHex(0xff334b)
-        trailMat.opacity = 0.48
-      } else if (hasContact && targetBallY > 2.2) {
-        trailMat.color.setHex(0x4af59b)
-        trailMat.opacity = 0.52
-        trailScaleBoost = 1.14
-      } else if (returnAge < 3.0) {
-        trailMat.color.setHex(0xff7b24)
-        trailMat.opacity = 0.46
-        trailScaleBoost = 1.02
-      } else if (hasContact && contactQuality >= 0.7 && contactPower >= 0.85) {
-        trailMat.color.setHex(0xffdc42)
-        trailMat.opacity = 0.5
-        trailScaleBoost = 1.12
-      } else {
-        trailMat.color.setHex(0xffc154)
-        trailMat.opacity = 0.34
-      }
-
-      if (!windupHoldBall && planarDist > 0.06 && animTick % 2 === 0) {
-        trailPos[trailHead].set(targetBallX, targetBallY, targetBallZ)
-        trailHead = (trailHead + 1) % TRAIL_COUNT
-      } else if ((windupHoldBall || planarDist < 0.015) && animTick % 3 === 0) {
-        trailPos[trailHead].set(0, -10, 0)
-        trailHead = (trailHead + 1) % TRAIL_COUNT
-      }
-      for (let i = 0; i < TRAIL_COUNT; i++) {
-        const idx = (trailHead - 1 - i + TRAIL_COUNT) % TRAIL_COUNT
+    if (windupHoldBall || planarDist < .012 || planarDist > 2.5) trailSize = 0
+    else {
+      trailHead = (trailHead+1)%TRAIL_COUNT
+      trailPos[trailHead].copy(ballMesh.position)
+      trailSize = Math.min(trailSize+1,low ? 10 : TRAIL_COUNT)
+    }
+    trailMesh.visible = trailSize > 2
+    if (trailMesh.visible) {
+      trailMat.color.setHex(insideTrailActive ? 0xff3046 : returnAge < 3 ? 0xff7029 :
+        ballAlt > 1.5 ? 0x4af59b : contactQuality > .7 ? 0xffdc42 : 0xffac62)
+      trailMat.opacity = hasContact ? .57+.22*contactQuality : .49
+      const radius = .132+.075*contactQuality+.05*Math.min(1,ballAlt)
+      for (let i=0;i<trailSize;i++) {
+        const idx = (trailHead-i+TRAIL_COUNT)%TRAIL_COUNT
         const tp = trailPos[idx]
-        const ageNorm = i / TRAIL_COUNT
-        const sc = tp.y < -5 ? 0.001 : (1 - ageNorm) * trailScaleBoost
-        dummy.position.copy(tp)
-        dummy.rotation.set(0, 0, 0)
-        dummy.scale.set(sc, sc, sc)
-        dummy.updateMatrix()
-        trailMesh.setMatrixAt(i, dummy.matrix)
+        const a = trailPos[(idx+1)%TRAIL_COUNT]
+        const dx = i ? a.x-tp.x : bdx, dz = i ? a.z-tp.z : bdz
+        const r = radius*(1-i/trailSize)
+        const scale = r/Math.max(.001,Math.hypot(dx,dz))
+        trailVertices.setXYZ(i*4,tp.x+dz*scale,tp.y,tp.z-dx*scale)
+        trailVertices.setXYZ(i*4+1,tp.x-dz*scale,tp.y,tp.z+dx*scale)
+        trailVertices.setXYZ(i*4+2,tp.x,tp.y+r,tp.z)
+        trailVertices.setXYZ(i*4+3,tp.x,tp.y-r,tp.z)
       }
-      trailMesh.instanceMatrix.needsUpdate = true
+      trailGeo.setDrawRange(0,12*(trailSize-1))
+      trailVertices.needsUpdate = true
     }
 
     prevBallX = targetBallX
-    prevBallY = targetBallY
     prevBallZ = targetBallZ
 
     // --- 5. Home-Plate Release Cue, Timing Window, Inside Danger & Lean Arc ---
@@ -1409,7 +1509,8 @@ export function createPark(low: boolean): Park {
       approachRing.visible = false
       sweetRingMat.color.setHex(0xf8fafc)
       sweetRingMat.opacity = 0.28
-      for (const m of aimChevronMats) {
+      for (let i=0;i<aimChevronMats.length;i++) {
+        const m = aimChevronMats[i]
         m.opacity = 0.16
         m.color.setHex(0xf4e8c1)
       }
@@ -1434,11 +1535,11 @@ export function createPark(low: boolean): Park {
     leanGaugeMesh.visible = showLean
     if (showLean) {
       for (let i = 0; i < LEAN_SEGMENTS; i++) {
-        const [lx, lz, lyaw] = leanBasePos[i]
+        const coords = leanBasePos[i]
         const threshold = (i + 0.5) / LEAN_SEGMENTS
         const lit = lean >= threshold
-        dummy.position.set(lx, 0.006, lz)
-        dummy.rotation.set(0, lyaw, 0)
+        dummy.position.set(coords[0], 0.006, coords[1])
+        dummy.rotation.set(0, coords[2], 0)
         dummy.scale.set(lit ? 1.1 : 0.72, 1, lit ? 1.15 : 0.72)
         dummy.updateMatrix()
         leanGaugeMesh.setMatrixAt(i, dummy.matrix)
@@ -1470,11 +1571,13 @@ export function createPark(low: boolean): Park {
 
       if (swingAge < 0.38) {
         const u = clamp(swingAge / 0.14, 0, 1)
-        const ease = 1 - Math.pow(1 - u, 3)
-        batPivot.rotation.y = -1.25 - lean * 0.55 + ease * 3.15
+        const follow = T.MathUtils.smoothstep(swingAge,.14,.38)
+        const ease = (1-(1-u)**2)*(1-follow)
+        batPivot.rotation.y = -.85 - lean * .75 - ease * 2.7
+        batter.head.rotation.y = 1.08-ease*.79
         batPivot.rotation.z = 0
         batMesh.rotation.z = -Math.PI * (0.42 + 0.22 * Math.sin(Math.PI * ease))
-        batter.body.rotation.y = -0.3 + ease * 1.15
+        batter.body.rotation.y = -lean*.32 + ease*.98
         batter.rightArm.rotation.x = -0.9 - ease * 0.4
         batter.leftArm.rotation.x = -0.9 - ease * 0.25
         smearMat.opacity = swingAge < 0.18 ? (1 - swingAge / 0.18) * 0.65 : 0
@@ -1497,6 +1600,11 @@ export function createPark(low: boolean): Park {
       smearMat.opacity = 0
     }
 
+    if (batter.root.visible) {
+      // Keep the knob in the batting glove throughout the follow-through.
+      batter.rightArm.updateMatrix()
+      batPivot.position.set(0,-.575,.057).applyMatrix4(batter.rightArm.matrix)
+    }
     // --- 7. Active Runner & Cyan Basepath Progress Wake ---
     runner.root.visible = showRunner && !isDead
     const rdx = frame.runner.x - prevRunnerX
@@ -1511,10 +1619,10 @@ export function createPark(low: boolean): Park {
         drawX *= bagScale
         drawZ *= bagScale
       } else if (activeBase) {
-        const tc = center(activeBase)
+        const tc = centers[activeBase-1]
         const dToRack = Math.hypot(drawX - tc.x, drawZ - tc.z)
         if (dToRack < 8) {
-          const prevC = center((activeBase - 1) as Base)
+          const prevC = centers[activeBase-2]
           const legLen = Math.hypot(tc.x - prevC.x, tc.z - prevC.z) || 1
           const tLeg = clamp(1 - dToRack / legLen, 0, 1)
           const pull = 1.98 * tLeg
@@ -1535,21 +1643,26 @@ export function createPark(low: boolean): Park {
         diveAge += dt
         diveDustTimer += dt
         const enter = 1 - Math.pow(1 - clamp(diveAge / 0.11, 0, 1), 3)
-        runner.body.rotation.x = enter * 1.42
-        runner.body.position.y = 0.28 + (1 - enter) * 0.24
-        runner.leftArm.rotation.x = -2.85 * enter
-        runner.rightArm.rotation.x = -2.95 * enter
+        runner.body.rotation.x = enter * 1.515
+        // Keep hands at the bag, with the torso trailing the simulation's arrival point.
+        runner.body.position.z = -1.84*enter
+        runner.shadow.position.z = -.94*enter
+        runner.body.position.y = .234*enter+.29*Math.sin(enter*Math.PI)
+        runner.leftArm.rotation.x = -2.94 * enter
+        runner.rightArm.rotation.x = -2.9 * enter
         runner.head.rotation.x = -0.65 * enter
         runner.leftLeg.rotation.x = 0.12 * enter
         runner.rightLeg.rotation.x = -0.18 * enter
-        runner.shadow.scale.set(1.0, 1 + enter * 0.48, 1)
+        runner.shadow.scale.set(1.0, 1 + enter * .94, 1)
 
         if (diveAge < 0.42 && diveDustTimer >= 0.09) {
           diveDustTimer = 0
+          const x = drawX-Math.sin(runnerYaw)*1.12, z = drawZ-Math.cos(runnerYaw)*1.12
+          impact(x,.12,z,true)
           spawnBurst(
-            frame.runner.x,
+            x,
             0.18,
-            frame.runner.z,
+            z,
             low ? 2 : 5,
             diveQuality === 'perfect' ? 3.8 : 3.2,
             0xc88a55,
@@ -1569,7 +1682,8 @@ export function createPark(low: boolean): Park {
       }
 
       if (runner.marker) {
-        runner.marker.position.y = 2.85 + Math.sin(animTick * 0.12) * 0.14
+        runner.marker.position.y = (diveActive ? 1.49 : 2.85) + Math.sin(animTick * .12)*.14
+        runner.marker.scale.setScalar(diveActive ? .55 : 1)
         runner.marker.rotation.y = animTick * 0.06
       }
 
@@ -1579,8 +1693,8 @@ export function createPark(low: boolean): Park {
       let bestU = 0
       let bestDistSq = Infinity
       for (let s = 0; s <= maxSeg; s++) {
-        const [ax, az] = DIAMOND_PATH[s]
-        const [bx, bz] = DIAMOND_PATH[s + 1]
+        const ax = DIAMOND_PATH[s][0], az = DIAMOND_PATH[s][1]
+        const bx = DIAMOND_PATH[s+1][0], bz = DIAMOND_PATH[s+1][1]
         const sx = bx - ax
         const sz = bz - az
         const lenSq = sx * sx + sz * sz
@@ -1598,8 +1712,8 @@ export function createPark(low: boolean): Park {
       runnerWakeMesh.visible = true
       wakeMat.opacity = 0.52 + pulse * 0.18
       for (let s = 0; s < 4; s++) {
-        const [ax, az] = DIAMOND_PATH[s]
-        const [bx, bz] = DIAMOND_PATH[s + 1]
+        const ax = DIAMOND_PATH[s][0], az = DIAMOND_PATH[s][1]
+        const bx = DIAMOND_PATH[s+1][0], bz = DIAMOND_PATH[s+1][1]
         const sx = bx - ax
         const sz = bz - az
         const segLen = Math.hypot(sx, sz)
@@ -1669,10 +1783,11 @@ export function createPark(low: boolean): Park {
       pitcher.root.rotation.y = 0
       pitcher.body.position.y = 0
       pitcher.body.rotation.x = Math.sin(pitchT * Math.PI) * 0.45
-      pitcher.rightArm.rotation.x = 0.7 - pitchT * 2.2
+      pitcher.rightArm.rotation.x = -.14+1.37*Math.sin(pitchT*Math.PI)-1.34*pitchT
+      pitcher.head.rotation.x = -pitcher.body.rotation.x*.7
       pitcher.leftArm.rotation.x = -0.35 * Math.sin(pitchT * Math.PI)
-      pitcher.leftLeg.rotation.x = -0.35 * pitchT
-      pitcher.rightLeg.rotation.x = 0.35 * pitchT
+      pitcher.leftLeg.rotation.x = -.49*Math.sin(pitchT*Math.PI)
+      pitcher.rightLeg.rotation.x = .38*Math.sin(pitchT*Math.PI)
     } else {
       const aside = clamp((frame.tick - 42) / 36, 0, 1)
       const pIdle = aside >= 1 ? Math.sin(animTick * 0.042 + 0.8) * 0.022 : 0
@@ -1680,29 +1795,21 @@ export function createPark(low: boolean): Park {
       pitcher.root.rotation.y = aside * 0.35
       pitcher.body.position.y = pIdle
       pitcher.body.rotation.x = 0.05 * aside
-      pitcher.rightArm.rotation.x = -pIdle * 2.0
+      pitcher.rightArm.rotation.x = -1.48*(1-aside)**2-pIdle*2
+      pitcher.head.rotation.x = 0
       pitcher.leftArm.rotation.x = pIdle * 2.0
       pitcher.leftLeg.rotation.x = 0
       pitcher.rightLeg.rotation.x = 0
     }
 
     // --- 10. Particles, Shockwaves, Foul Gutter Glow, Crowd Wave & Scoreboard Life ---
+    let chips = 0
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       const p = particles[i]
-      if (!p.active) {
-        dummy.position.set(0, -50, 0)
-        dummy.scale.set(0.001, 0.001, 0.001)
-        dummy.updateMatrix()
-        particleMesh.setMatrixAt(i, dummy.matrix)
-        continue
-      }
+      if (!p.active) continue
       p.age += dt
       if (p.age >= p.life) {
         p.active = false
-        dummy.position.set(0, -50, 0)
-        dummy.scale.set(0.001, 0.001, 0.001)
-        dummy.updateMatrix()
-        particleMesh.setMatrixAt(i, dummy.matrix)
         continue
       }
       p.vy -= 14 * dt
@@ -1714,14 +1821,17 @@ export function createPark(low: boolean): Park {
       dummy.rotation.set(p.age * 8, p.age * 6, 0)
       dummy.scale.set(k, k, k)
       dummy.updateMatrix()
-      particleMesh.setMatrixAt(i, dummy.matrix)
+      particleMesh.setMatrixAt(chips, dummy.matrix)
       tmpCol.setHex(p.color)
-      particleMesh.setColorAt(i, tmpCol)
+      particleMesh.setColorAt(chips++, tmpCol)
     }
+    particleMesh.count = chips
+    particleMesh.visible = chips > 0
     particleMesh.instanceMatrix.needsUpdate = true
     if (particleMesh.instanceColor) particleMesh.instanceColor.needsUpdate = true
 
-    for (const sw of shockwaves) {
+    for (let w=0;w<shockwaves.length;w++) {
+      const sw = shockwaves[w]
       if (sw.age < sw.life) {
         sw.age += dt
         const t = clamp(sw.age / sw.life, 0, 1)
@@ -1744,9 +1854,9 @@ export function createPark(low: boolean): Park {
       f.rotation.y = baseYaw + Math.sin(animTick * 0.055 + i * 1.1) * 0.22
     }
 
-    // Outfield crowd celebration wave (zero work when idle or solemn death)
+    // Outfield crowd celebration wave. Freeze for the obituary.
     const crowdEnergy = isDead ? 0 : celebrateAge < 3.0 ? clamp(1 - celebrateAge / 3.0, 0, 1) : 0
-    stadium.updateCrowd(crowdEnergy, animTick)
+    stadium.updateCrowd(crowdEnergy, isDead ? 0 : animTick)
 
     // Scoreboard 10-bulb marquee reactivity (1 instanced draw call)
     for (let i = 0; i < 10; i++) {
@@ -1756,7 +1866,7 @@ export function createPark(low: boolean): Park {
         const chase = Math.floor(animTick / 5 + i) % 2 === 0
         tmpCol.setHex(chase ? 0xffe45e : 0x3ef28f)
       } else if (activeBase) {
-        tmpCol.setHex(i < activeStanding.length ? 0xffd24c : 0x26343c)
+        tmpCol.setHex(i < standing ? 0xffd24c : 0x26343c)
       } else {
         tmpCol.setHex(0xffe184)
       }
@@ -1764,10 +1874,37 @@ export function createPark(low: boolean): Park {
     }
     if (stadium.scoreboardLampMesh.instanceColor) stadium.scoreboardLampMesh.instanceColor.needsUpdate = true
 
-    void bdy
+    flashAge += dt
+    if (flash.visible) {
+      flash.visible = flashAge < .143
+      flash.material.opacity = clamp(1-flashAge/.143,0,1)
+      flash.scale.setScalar(1.46+flashAge*6)
+    }
+    let clouds = 0
+    for (let i=0;i<puffCount;i++) {
+      const p = puffs[i]
+      if (p.age >= 1) continue
+      p.age = Math.min(1,p.age+dt*2.4)
+      const t = p.age, size = (.65+1.75*t)*Math.sqrt(1-t)
+      dummy.position.set(p.x+.39*t,.11+.3*t,p.z+.13*t)
+      dummy.rotation.set(-.65,0,0)
+      dummy.scale.set(size,size*.69,1)
+      dummy.updateMatrix()
+      dust.setMatrixAt(clouds,dummy.matrix)
+      dust.setColorAt(clouds++,tmpCol.setHex(p.clay ? 0xf7b273 : 0xfff1c5))
+    }
+    dust.count = clouds
+    dust.visible = clouds > 0
+    dust.instanceMatrix.needsUpdate = true
+    if (dust.instanceColor) dust.instanceColor.needsUpdate = true
   }
 
   const dispose = (): void => {
+    scene.traverse(obj => {
+      if (obj instanceof T.InstancedMesh) obj.dispose()
+    })
+    sun.dispose()
+    scene.environment = scene.background = null
     reg.dispose()
     scene.clear()
   }
@@ -1775,8 +1912,9 @@ export function createPark(low: boolean): Park {
   // The score is final. Let the ball roll out and the cap land on its own
   // clock so the next pitch can begin immediately.
   function aftermath(frame: Frame, seconds: number) {
+    officiate(frame.play,seconds)
     if (frame.play?.result === 'death') {
-      if (trailMesh) trailMesh.visible = false
+      trailMesh.visible = false
       const t = Math.min(seconds, 0.62)
       const fall = Math.min(t, 0.46)
       const bounce = Math.max(0, t - 0.46)
@@ -1786,6 +1924,8 @@ export function createPark(low: boolean): Park {
         0.35 + 0.58 * fall,
       )
       fallenCap.rotation.y = 2.7 - 5.3 * fall
+      capShadow.visible = true
+      capShadow.position.set(fallenCap.position.x,.016,fallenCap.position.z)
       stadium.updateCrowd(0, 0)
       return
     }
