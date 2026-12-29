@@ -17,6 +17,7 @@ import { chooseShift,decide } from './defense'
 import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
 import { createAudio } from './audio'
+import raidTrack from './raid.mp3?inline'
 import { createBowlingScreen, sideBySide, type BowlingClip } from './bowlingScreen'
 import { BUILD_VERSION } from './version'
 import { battingCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
@@ -122,7 +123,7 @@ async function start(){
     }
     review.reset()
   }
-  const crt=createBowlingScreen(game)
+  const crt=createBowlingScreen(game,()=>audio.broadcast(raidTrack))
   let pendingClip:BowlingClip|undefined, splitLabel='', clipAge=0
   function dismissClip(){
     endReview()

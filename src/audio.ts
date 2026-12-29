@@ -1219,6 +1219,31 @@ export function createAudio() {
     applyRoll(speed, rolling)
   }
 
+  // The offline build inlines the clip. Decode on demand and seek past
+  // decode time so the TV and the consonant in "strike" stay together.
+  function broadcast(dataUrl: string) {
+    const next = ready()
+    if (!next) return
+    const {ctx, sfx} = next
+    const start = ctx.currentTime
+    let stopped = false
+    let source: AudioBufferSourceNode | undefined
+    const bytes = Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',')+1)), c => c.charCodeAt(0))
+    void ctx.decodeAudioData(bytes.buffer).then(buffer => {
+      const offset = ctx.currentTime-start
+      if (stopped || bus !== next || offset >= buffer.duration) return
+      source = ctx.createBufferSource()
+      source.buffer = buffer
+      source.connect(sfx)
+      source.start(0, offset)
+    }).catch(() => { /* Unsupported decoder. Captions still carry the line. */ })
+    return () => {
+      stopped = true
+      source?.stop()
+      source?.disconnect()
+    }
+  }
+
   function dispose() {
     stands?.reset()
     stands=undefined
@@ -1290,5 +1315,5 @@ export function createAudio() {
     else shiftCue(next, t)
   }
 
-  return {unlock, mute, pause, event, sync, fanfare, dispose}
+  return {unlock, mute, pause, event, sync, fanfare, broadcast, dispose}
 }

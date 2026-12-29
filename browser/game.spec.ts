@@ -136,6 +136,18 @@ test('full contact, a physical split and a return in the 3D park',async({page})=
 })
 
 test('a last-pin out gets the full Channel 07 raid and next pitch cuts it short',async({page})=>{
+  // Watch the actual bundled MP3 reach Web Audio. The test advances the
+  // display clock only, so "ended" here must come from dismissing the TV.
+  await page.addInitScript(()=>{
+    const start=AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start=function(...args){
+      if(!this.loop && Math.abs((this.buffer?.duration??0)-11)<.1){
+        document.body.dataset.broadcast='playing'
+        this.addEventListener('ended',()=>document.body.dataset.broadcast='stopped')
+      }
+      return start.apply(this,args)
+    }
+  })
   await open(page,true,7)
   await page.mouse.move(180,380)
   await page.mouse.down()
@@ -151,10 +163,12 @@ test('a last-pin out gets the full Channel 07 raid and next pitch cuts it short'
   })
   await expect(page.locator('#game')).toHaveAttribute('data-mode','result')
   await expect(tv).toHaveAttribute('data-clip','raid')
-  await advance(page,7350)
+  await expect(page.locator('body')).toHaveAttribute('data-broadcast','playing')
+  await advance(page,9040)
   await expect(tv).toBeVisible()
   await page.keyboard.press('Enter')
   await expect(tv).toHaveCount(0)
+  await expect(page.locator('body')).toHaveAttribute('data-broadcast','stopped')
   expect(errors).toEqual([])
 })
 

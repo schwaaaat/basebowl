@@ -1,6 +1,8 @@
 /** Channel 07, in 360 × 270 broadcast coordinates. One deterministic clock for
  * the scoreboard, the motion-reduced freeze frame and offline video exports. */
-export const RAID_MS = 9000
+export const RAID_MS = 11000
+const PRESS = 4.30
+const STRIKE = PRESS+4.11
 
 type Ink = string | CanvasGradient
 const sat = (n:number) => Math.min(1, Math.max(0,n))
@@ -15,7 +17,7 @@ const gold = '#ffce42'
 const mint = '#beff91'
 const black = '#031a19'
 
-export function renderRaid(c:CanvasRenderingContext2D, normalized:number, w:number, h:number) {
+export function renderRaid(c:CanvasRenderingContext2D, normalized:number, w:number, h:number, drawStrike:(progress:number)=>void) {
   const t = normalized*RAID_MS/1000
   const ramp = (start:number, length:number) => ease((t-start)/length)
   const sin = Math.sin
@@ -68,12 +70,7 @@ export function renderRaid(c:CanvasRenderingContext2D, normalized:number, w:numb
   }
   const mono = 'Consolas, monospace'
 
-  function pin() {
-    // The red neck stripes stay visible below the beard.
-    path('M-18 -33 C-29 -12 -7 -9 -12 9 C-16 26 -40 42 -21 77 Q0 84 21 77 C40 42 16 26 12 9 C7 -9 29 -12 18 -33Z',
-      radial(-10,32,49,'#ffffdc','#cdffac','#63ae78','#285655'),black,3)
-    path('M-17 19 Q0 25 17 19 L20 25 Q0 32 -20 25Z M-23 30 Q0 37 23 30 L26 37 Q0 44 -26 37Z','#e34c35',black,1)
-    oval(-16,52,5,10,'#ffffd9')
+  function turban() {
     // Sculpted cloth coils and a brass pin brooch.
     path('M-29 -22 C-53 -57 -24 -63 -13 -66 C20 -81 53 -49 29 -22 Q-2 -36 -29 -22Z',
       vertical(-72,-26,'#feffb8','#9edc83','#467856'),black,3)
@@ -85,6 +82,15 @@ export function renderRaid(c:CanvasRenderingContext2D, normalized:number, w:numb
     path('M-29 -46 Q-6 -34 24 -28',null,'#6c9358',1.6)
     oval(0,-29,6,7,gold,black)
     oval(0,-30,2.5,4,'#e34933')
+  }
+
+  function pin() {
+    // The red neck stripes stay visible below the beard.
+    path('M-18 -33 C-29 -12 -7 -9 -12 9 C-16 26 -40 42 -21 77 Q0 84 21 77 C40 42 16 26 12 9 C7 -9 29 -12 18 -33Z',
+      radial(-10,32,49,'#ffffdc','#cdffac','#63ae78','#285655'),black,3)
+    path('M-17 19 Q0 25 17 19 L20 25 Q0 32 -20 25Z M-23 30 Q0 37 23 30 L26 37 Q0 44 -26 37Z','#e34c35',black,1)
+    oval(-16,52,5,10,'#ffffd9')
+    turban()
     // Side-eye, then panic.
     for(const s of [-1,1]) {
       const x=9*s
@@ -108,8 +114,6 @@ export function renderRaid(c:CanvasRenderingContext2D, normalized:number, w:numb
 
   function commando(x:number,y:number,size:number,side:number) {
     const sway = sin(t*6+side)*.09
-    line(x-15*side,-50,x,y,black,3)
-    line(x-14*side,-50,x,y,'#658a67',.7)
     transform(x,y,size,sway-.14*side)
     oval(0,0,44,44,radial(-13,-22,63,'#7ca88c','#244d40','#031817','#133f35'),black,3)
     path('M-42 -8 Q-44 -49 0 -50 Q41 -49 43 -8 Q0 -20 -42 -8Z',
@@ -133,21 +137,109 @@ export function renderRaid(c:CanvasRenderingContext2D, normalized:number, w:numb
     c.restore()
   }
 
+  // Each burst is local to the prop. Keep the rest of the feed dark,
+  // including during the synchronized pair of flashbangs.
+  function burst(x:number,y:number,r:number,angle:number,cold=false) {
+    if(r<=0)return
+    transform(x,y,r,angle)
+    oval(0,0,1.9,1.9,radial(0,0,1.9,cold?'#e1fff7':'#ffcd61',cold?'#a8fff48a':'#ff6a1277','#ffe69100'))
+    for(const i of [1,.62]) {
+      c.beginPath()
+      for(let j=0;j<26;j++){
+        const a=j*Math.PI/13
+        const rad=(j%2?.39:1+.23*sin(j*71))*i
+        c.lineTo(Math.cos(a)*rad,sin(a)*rad)
+      }
+      c.closePath()
+      paint(i<1?'#ffffeb':cold?'#b2fff5':'#ffac18',i<1?undefined:cold?'#e7ffff':'#f4360b',.05)
+    }
+    c.restore()
+  }
+
+  // Roll-up doors tear loose as individual spinning slats.
+  function doorway(s:number) {
+    const dt=t-.66
+    const x=180+132*s
+    transform(x,0)
+    box(-36,29,72,148,black)
+    if(dt<0) {
+      for(let j=0;j<16;j++) {
+        box(-34,31+j*9,68,8,'#2c5141')
+        box(-34,31+j*9,68,1,'#82a377')
+      }
+      label('06',0,77,38,'#99c28b')
+      box(-13,124,26,12,black)
+      oval(0,130,3,3,'#ff5433')
+    } else {
+      box(-34,31,68,146,vertical(31,177,black,'#03332a','#cd7035'))
+      for(let j=0;j<12;j++){
+        const u=dt/(1+j%3*.17)
+        const px=sin(j*23+s)*27-u*52*s
+        const py=155-u*(90+j*9)
+        oval(px,py,18+u*28,18+u*23,radial(px,py,19+u*24,'#71856cff','#45665300'))
+      }
+      burst(0,113,87*(1-ramp(.7,.47)),s*dt)
+      for(let j=0;j<19;j++) {
+        const vx=sin(j*19+s)*128
+        const vy=200+sin(j*48)*165
+        const y=138-vy*dt+525*dt*dt
+        if(y>300)continue
+        transform(vx*dt,y,1,dt*(j-9)*2)
+        box(-14,-3,28,6,j%2?'#c37b3f':'#495947')
+        box(-14,-3,28,1,'#ffcc78')
+        c.restore()
+      }
+    }
+    c.restore()
+  }
+
+  function fire(s:number) {
+    const age=t-2.04-(s===1?.055:0)
+    const tick=Math.floor(age/.108)
+    const active=age>=0 && tick<13
+    const phase=active?1-(age/.108-tick):0
+    const x=180+s*(119+phase*4)
+    const y=149+sin(t*6+s)*2
+    oval(x,202,48,7,'#021d17c0')
+    commando(x,y,.96,-s)
+    transform(x,y+35,1,-s*(-.38+.31*ramp(1.92,1.38)-.08*phase))
+    c.scale(-s,1)
+    // Oversized arcade blasters, drums, ejected brass and recoil.
+    path('M-15 -9 H31 L38 -6 H60 V6 H23 L16 17 H4 L6 6 H-15Z','#294945',black,3)
+    box(29,-5,35,9,black)
+    box(58,-7,9,14,'#70806b')
+    box(59,-6,7,5,'#aeb49b')
+    box(-9,-14,26,5,black)
+    box(-4,-16,15,5,'#50705c')
+    for(let i=0;i<4;i++)box(32+6*i,-4,3,6,'#758671')
+    oval(10,9,12,12,'#50634e',black,3)
+    oval(10,9,6,6,black)
+    if(active) {
+      line(70,0,117,-4+sin(tick*4)*16,'#ff9d25',3)
+      line(70,0,117,-4+sin(tick*4)*16,white,1)
+      burst(72,0,10+phase*12,tick*2)
+    }
+    c.restore()
+    for(let i=0;i<13;i++){
+      const u=age-i*.108
+      if(u<=0)continue
+      const floor=202+sin(i*49)*10
+      const v=Math.min(.6,u)
+      const py=181-v*(141+sin(i*18)*50)+445*v*v
+      transform(x+s*(v*85-19+sin(i*3)*12),py>floor?floor-8*Math.abs(sin(16*u))*(1-ease((u-.48)/.38)):py,1,Math.min(u,.92)*19+i)
+      box(-4,-1.7,8,3.4,'#ce7922')
+      box(-4,-1.7,8,1.5,gold)
+      c.restore()
+    }
+  }
+
   function raid() {
-    // Slatted pinsetter, maple lane and swinging overhead pool of light.
-    const lift = ramp(2.58,.97)
-    const snare = ramp(1.96,.21)
-    const settle = sin(sat((t-2.16)/.48)*Math.PI*2)*5
-    const y = 128-lift*276+settle
-    transform(180,135,1+.14*ramp(0,1.2)-.14*ramp(1.36,.6),.012*sin(t*4))
+    const shot=ramp(2.03,.06)*(1-ramp(3.37,.1))
+    const shake=5*ramp(.65,.04)*(1-ramp(.7,.35))+shot*1.7
+    transform(180+sin(71*t)*shake,135+sin(t*88)*shake,1.045+.09*ramp(.65,.24)-.11*ramp(1.34,.56),.009*sin(t*4))
     c.translate(-180,-135)
     box(-40,-40,440,340,vertical(0,200,black,'#375c46','#132f2a'))
     for(let i=-2;i<19;i++)box(i*24,-10,21,190,'#000f1540')
-    for(const x of [40,320]) {
-      box(x-29,-10,58,188,'#041b16')
-      for(let j=0;j<20;j++)box(x-27,j*9,54,2,'#285044')
-      label('06',x,58,38,'#70976c')
-    }
     box(0,75,360,6,black)
     box(-20,176,400,130,vertical(176,290,'#79a86c','#345f47',black))
     for(let i=-9;i<=9;i++)line(180+i*14,176,180+i*36,290,'#0b372f',1)
@@ -161,37 +253,63 @@ export function renderRaid(c:CanvasRenderingContext2D, normalized:number, w:numb
     oval(180,29,125,58,radial(180,26,72,'#acfe9577','#acfe9500'))
     oval(180,199,95,13,'#c5ff8c3c')
     oval(180,201,38,7,'#06221ab6')
-    for(const side of [-1,1]) {
-      const a = ramp(.44+(side+1)*.18,.78)
-      const x=180+side*(181-75*a)
-      const drop = -85+a*(231+9*side)+sin(7*t+side)*4-lift*69
-      if(a>.65 && t<2.18) {
-        line(x,drop,180,128+sin(t*14)*6,'#f03e35',1)
-        oval(180,128+sin(t*14)*6,2,2,'#ffbc59')
+    for(const side of [-1,1]){
+      doorway(side)
+      const u=sat((t-.94)/.50)
+      const x=180+side*(130-u*78)
+      if(u>0 && u<1){
+        transform(x,123+67*u-72*sin(u*Math.PI),1,u*side*9)
+        box(-7,-11,14,24,black)
+        box(-6,-7,12,5,gold)
+        box(-6,5,12,3,gold)
+        oval(0,-14,5,4,null,white,2)
+        c.restore()
       }
-      oval(x,205,42,6,'#021d17b0')
-      commando(x,drop,.96,-side)
+      if(t>=1.44) {
+        const energy=1-ramp(1.44,.39)
+        burst(x,183,energy*48,side*1.1,true)
+        oval(x,183,82-70*energy,82-70*energy,null,'rgba(210,255,225,'+energy+')',2)
+      }
     }
-    transform(180,y,.89+.06*snare,.03*sin(t*5)+snare*.09*sin(t*16))
-    pin()
-    c.restore()
-    // A spring-loaded cargo net drops over the last pin and winches it out.
-    if(t>1.70) {
-      transform(180,y-227*(1-ramp(1.7,.46)),1-.28*snare)
-      line(0,-230,0,-96,'#000e10',5)
-      line(1,-230,1,-96,mint,1)
-      const bag='M0 -98 Q-77 -51 -44 84 Q0 108 44 84 Q77 -51 0 -98Z'
-      c.save()
-      c.clip(new Path2D(bag))
-      for(let i=-6;i<=6;i++)for(const s of [-1,1]){
-        line(i*27-96*s,-96,i*27+96*s,96,'#051c16c9',3)
-        line(i*27-95*s,-96,i*27+97*s,96,'#d0ff9cbc',1)
+    // The first volley drills out the shell. The second keeps firing
+    // into the pile while the turban is still in the air.
+    if(t<2.99){
+      transform(180+shot*7*sin(t*61),128-shot*13*Math.abs(sin(t*31)),.89,.04*sin(t*5)+shot*.22*sin(t*54))
+      pin()
+      for(let i=0;i<12;i++){
+        if(t<2.04+i*.08)break
+        const x=sin(i*73)*15,y=60-i*10
+        oval(x,y,5,5,black,'#ffe29b',1)
       }
       c.restore()
-      path(bag,null,black,5)
-      path(bag,null,'#bbdb8c',2)
-      box(-9,-103,18,9,black)
+      if(shot)burst(180+sin(t*58)*21,91+76*Math.abs(sin(t*29)),11+sin(t*70)*4,t*17)
+    }else{
+      const u=t-2.99
+      for(let j=0;j<37;j++){
+        const dt=Math.min(u,1.14)
+        const floor=207+sin(j*34)*18
+        const vy=68+Math.abs(sin(j*63))*194
+        const bounce=124-vy*dt+423*dt*dt
+        const y=bounce<floor?bounce:floor-18*Math.abs(sin((bounce-floor)*.023))*(1-ease((dt-.68)/.4))
+        transform(180+dt*sin(65*j)*123,y,.45+(j%5)*.17,dt*(j%2?10:-7)+j)
+        path('M-10 -3 L-4 -7 L12 -2 L3 1 L6 5 L-11 3Z',j%5===0?'#dc4031':j%3?'#fff6d7':'#d48a48',black,1)
+        c.restore()
+      }
+      burst(180,133,84*(1-ramp(2.99,.35)),t)
+      const dt=sat(u/1.02)
+      transform(180+26*dt,89-55*4*dt*(1-dt)+100*dt*dt,.85,dt*6.46)
+      c.translate(0,46)
+      turban()
       c.restore()
+    }
+    for(const s of [-1,1]){
+      const u=ramp(1.15,.69)
+      if(u>0){
+        transform(180+s*(122-3*u),128+28*u,.35+.65*u,s*(1-u)*2.9)
+        c.translate(-180-s*119,-156)
+        fire(s)
+        c.restore()
+      }
     }
     c.restore()
     box(0,0,360,270,radial(180,128,212,'#00140300','#00140300','#02241b55','#00120ebe'))
@@ -200,17 +318,9 @@ export function renderRaid(c:CanvasRenderingContext2D, normalized:number, w:numb
       line(x,y,x,y+(135-y)*.13,mint,2)
     }
     label('SEAL TEAM 6   ● REC',267,16,12,mint,151,mono)
-    if(t<2.25) {
+    if(t<1.96) {
       label('OPERATION',180,214,12,mint,130,mono,black)
       label('PIN LADEN',180,236,32,white,225,'Impact',black)
-    } else {
-      const scale=1+.55*(1-ramp(2.25,.16))
-      transform(180,207-80*ramp(2.64,.65),scale,-.095)
-      box(-112,-21,224,42,black)
-      box(-110,-19,220,38,mint)
-      box(-107,-16,214,32,black)
-      label('TARGET BAGGED',0,2,27,mint,203)
-      c.restore()
     }
   }
 
@@ -241,10 +351,13 @@ export function renderRaid(c:CanvasRenderingContext2D, normalized:number, w:numb
   }
 
   function podium() {
-    const dab = ramp(6.99,.20)
-    const snap = sin(Math.PI*ramp(7.08,.38))
-    const talk = (t>4 && t<5.66) || (t>5.96 && t<6.72)
-    const jaw = talk ? .3+.7*Math.abs(sin(t*16)*sin(t*11)) : 0
+    const dab = ramp(STRIKE+.29,.20)
+    const snap = sin(Math.PI*ramp(STRIKE+.37,.38))
+    // Vowel peaks measured against the dry take, relative to the cut.
+    let jaw=0
+    for(const peak of [.26,.57,1.55,1.91,2.26,2.64,2.88,3.09,3.22,3.46,3.62,4.49]){
+      jaw=Math.max(jaw,1-ease(Math.abs(t-PRESS-peak)/(peak>4?.23:.16)))
+    }
     const nod = 3*sin(t*7)*jaw+snap*4
     box(0,0,360,270,vertical(0,240,'#0c1a4c','#134ca4','#071234'))
     for(let i=0;i<13;i++){
@@ -270,7 +383,7 @@ export function renderRaid(c:CanvasRenderingContext2D, normalized:number, w:numb
       label('★',0,-65,14,gold,16,'Arial')
       c.restore()
     }
-    const zoom = 1+.1*ramp(3.65,3.1)-.15*dab+.07*snap
+    const zoom = 1+.1*ramp(PRESS,3.75)-.15*dab+.07*snap
     transform(180,135,zoom)
     c.translate(-180,-135)
     const shoulder=180-10*dab
@@ -313,7 +426,7 @@ export function renderRaid(c:CanvasRenderingContext2D, normalized:number, w:numb
     // Elbows lead the snap, then the left cuff catches the face.
     for(const s of [-1,1]){
       const left=s===-1
-      const arm = ramp(left?6.99:7.02,.18)
+      const arm = ramp(STRIKE+(left?.29:.32),.18)
       const ex=mix(180+s*64,left?89:258,arm)
       const ey=mix(180,left?146:106,arm)-5*snap
       const hx=mix(180+s*57,left?196:329,arm)
@@ -339,10 +452,10 @@ export function renderRaid(c:CanvasRenderingContext2D, normalized:number, w:numb
       c.restore()
     }
     c.restore()
-    if(t>7.04) {
+    if(t>STRIKE) {
       for(let i=0;i<19;i++){
         const a=i*2.4
-        const u=ramp(7.04+i%4*.034,.71)
+        const u=ramp(STRIKE+i%4*.034,1.12)
         const x=180+Math.cos(a)*(95+110*u)
         const y=125+sin(a)*(58+65*u)
         transform(x,y,.26+sin(u*Math.PI)*.84,a+u*4)
@@ -353,23 +466,23 @@ export function renderRaid(c:CanvasRenderingContext2D, normalized:number, w:numb
     // News graphics stay anchored during the lens punch.
     box(287,9,62,18,'#e12739')
     label('● LIVE',318,19,13,white,56,'Arial')
-    if(t<5.86) {
-      transform(0,31*(1-ramp(3.65,.21)))
+    if(t<STRIKE) {
+      transform(0,31*(1-ramp(PRESS,.16)))
       box(15,195,155,18,'#ce1937')
       label('BARRACK BOWLBAMA',92,205,15,white,144)
       box(15,213,330,35,white)
       box(15,248,330,4,gold)
-      label('LADIES AND GENTLEPINS,',180,232,25,dark,317)
+      const words=t<PRESS+1.4?'LAST NIGHT,':t<PRESS+2.52?'SEAL TEAM SIX':'CONDUCTED A COVERT…'
+      label(words,180,232,25,dark,317)
       c.restore()
     } else {
-      transform(180,222,1+.15*sin(Math.PI*ramp(5.87,.22))+.1*snap,-.055*dab)
-      label('WE GOTTEM.',0,6,55,'#d3272a',315,'Impact',dark)
-      label('WE GOTTEM.',0,0,55,gold,315,'Impact',dark)
+      transform(180,201+3*snap,1,-.035*dab)
+      drawStrike((t-STRIKE)/.32)
       c.restore()
     }
   }
   c.save()
-  if(t<3.65)raid()
+  if(t<PRESS)raid()
   else podium()
   c.restore()
   for(let i=0;i<270;i+=2)box(0,i,360,.6,'#040b2440')

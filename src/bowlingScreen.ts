@@ -1888,7 +1888,15 @@ export function renderBowlingFrame(
   let impactFlash = 0
   switch (clip) {
     case 'raid':
-      renderRaid(ctx, nt, w, h)
+      renderRaid(ctx, nt, w, h, progress => {
+        // Match the existing alley-TV finish, even on machines without Impact.
+        ctx.font = 'italic 900 86px Impact, "Arial Black", sans-serif'
+        const width = ctx.measureText('STRIKE!').width
+        ctx.scale(Math.min(1, 293/width),1)
+        drawChromeWordArt(ctx,'STRIKE!',-4,-4,progress,{
+          size:86, hueMid:'#ffe35b', hueBot:'#ff642e', extrudeCol:'#bc1431',
+        })
+      })
       break
     case 'clear':
       impactFlash = renderClear(ctx, nt, w, h, opts)
@@ -1980,13 +1988,16 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-export function createBowlingScreen(host: HTMLElement): BowlingScreen {
+export function createBowlingScreen(host: HTMLElement, playRaid?:()=>void | (()=>void)): BowlingScreen {
   let active = false
+  let stopRaid: (()=>void) | void
   let disposed = false
   let rafId: number | null = null
   let timerId: ReturnType<typeof setTimeout> | null = null
 
   const clearTimers = () => {
+    stopRaid?.()
+    stopRaid = undefined
     if (rafId !== null && typeof cancelAnimationFrame === 'function') {
       cancelAnimationFrame(rafId)
     }
@@ -2079,14 +2090,15 @@ export function createBowlingScreen(host: HTMLElement): BowlingScreen {
     root.classList.add('on')
 
     if (prefersReducedMotion()) {
-      if (ctx) renderBowlingFrame(ctx, clip, REDUCED_HERO_T, CANVAS_W, CANVAS_H, opts)
+      if (ctx) renderBowlingFrame(ctx, clip, clip === 'raid' ? .85 : REDUCED_HERO_T, CANVAS_W, CANVAS_H, opts)
       timerId = setTimeout(() => {
         dismiss()
-      }, duration)
+      }, CLIP_DURATION_MS)
       return
     }
 
     const start = typeof performance !== 'undefined' ? performance.now() : Date.now()
+    if (clip === 'raid') stopRaid = playRaid?.()
     const step = (now: number) => {
       if (!active || disposed) return
       const elapsed = now - start
