@@ -61,8 +61,12 @@ async function finish(page:Page){
     for(let n=0;n<600 && game.dataset.mode!=='result';n++)window.framesBy(40)
   })
   await mode(page,'result')
-  // Nobody presses again in the same instant. Leave room for a guard against stray taps.
-  await advance(page,800)
+  // Wait out any close-play photo-finish cutaway and the brief stray-tap guard.
+  await page.evaluate(()=>{
+    const review=document.querySelector<HTMLElement>('#finish-review')
+    window.framesBy(800)
+    for(let n=0;n<80 && review && !review.hidden;n++)window.framesBy(40)
+  })
 }
 async function play(page:Page,tick:number){
   await swing(page,tick)
