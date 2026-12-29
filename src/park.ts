@@ -28,6 +28,7 @@ import {
 } from '../art/geometry'
 import { ArtRegistry, createParkTextures, tabWidth, timingColors, timingStops, type ParkTextures } from '../art/textures'
 import { createFieldIdentity } from './parkIdentity'
+import { createRunnerActor } from './runnerActor'
 import { createBatterActor } from './batterActor'
 import { createParkEffects } from './parkEffects'
 import { ARROW_PLATEAU_TICKS, ARROW_TARGET_Z, computeReleaseVisual, type ReleaseVisual } from './laneTiming'
@@ -1120,7 +1121,7 @@ export function createPark(low: boolean): Park {
   // Soft alpha sprites for low clay clouds, plus an additive contact hot spot.
   const puffGeo = reg.geo(new T.PlaneGeometry(1,1))
   const puffCount = low ? 7 : 19
-  const puffs = Array.from({length:puffCount},()=>({x:0,z:0,age:1,clay:false}))
+  const puffs = Array.from({length:puffCount},()=>({x:0,z:0,age:1,clay:0,dx:0,dz:0}))
   const dust = new T.InstancedMesh(puffGeo,reg.mat(new T.MeshBasicMaterial({
     alphaMap:textures.falloff,transparent:true,depthWrite:false,opacity:.46,
   })),puffCount)
@@ -1131,7 +1132,7 @@ export function createPark(low: boolean): Park {
   flash.rotation.x = -.68
   flash.visible = false
   let puffHead = 0, flashAge = 1
-  const impact = (x:number,y:number,z:number,clay=false) => {
+  const impact = (x:number,y:number,z:number,clay=0,yaw=0) => {
     if (!clay) {
       flashAge = 0
       flash.position.set(x,y,z)
@@ -1142,8 +1143,12 @@ export function createPark(low: boolean): Park {
       puffHead = (puffHead+1)%puffCount
       p.age = 0
       p.clay = clay
-      p.x = x+(nextRand()-.5)*.88
-      p.z = z+(nextRand()-.5)*.88
+      const spread = clay ? .28 : .88
+      p.x = x+(nextRand()-.5)*spread
+      p.z = z+(nextRand()-.5)*spread
+      const direction = yaw+(nextRand()-.5)*1.2
+      p.dx = clay ? -Math.sin(direction)*clay : .39
+      p.dz = clay ? -Math.cos(direction)*clay : .13
     }
   }
   dust.frustumCulled = particleMesh.frustumCulled = runnerWakeMesh.frustumCulled = false
@@ -1184,9 +1189,8 @@ export function createPark(low: boolean): Park {
   let prevRunnerZ = 0
   let prevFielderX = 5
   let prevFielderZ = -18
-  let runnerYaw = -Math.PI / 4
+  let runnerYaw = Math.PI * .75
   let fielderYaw = 0
-  let runnerStride = 0
   let fielderStride = 0
   let hasSwung = false
   let swingAge = 999
@@ -1196,11 +1200,9 @@ export function createPark(low: boolean): Park {
   let contactQuality = 0
   let contactPower = 0
   let pachinkoCombo = 0
-  let runnerStepDustTimer = 0
   let diveActive = false
-  let diveAge = 999
+  let diveTick = 0
   let diveQuality: 'perfect' | 'early' = 'early'
-  let diveDustTimer = 0
   let isDead = false
   let pickupAge = 999
   let returnAge = 999
@@ -1246,6 +1248,13 @@ export function createPark(low: boolean): Park {
       spawned++
     }
   }
+
+  const scuff = (x:number,z:number,yaw:number,strength:number) => {
+    impact(x,.07,z,strength,yaw)
+    spawnBurst(x,.06,z,low ? 2 : 4,1.6*strength,0x9f4b25,0xf9c488,
+      -Math.sin(yaw)*strength*1.75,-Math.cos(yaw)*strength*1.75)
+  }
+  const runnerMotion = createRunnerActor(runner,scuff)
 
   const spawnShockwave = (x: number, z: number, color: number, maxScale: number, life = 0.34) => {
     for (let w=0;w<shockwaves.length;w++) {
@@ -1394,11 +1403,10 @@ export function createPark(low: boolean): Park {
     contactQuality = 0
     contactPower = 0
     pachinkoCombo = 0
-    runnerStepDustTimer = 0
+    runnerMotion.reset()
     diveActive = false
-    diveAge = 999
+    diveTick = 0
     diveQuality = 'early'
-    diveDustTimer = 0
     isDead = false
     pickupAge = 999
     returnAge = 999
@@ -1431,7 +1439,6 @@ export function createPark(low: boolean): Park {
     prevRunnerZ = frame.runner.z
     prevFielderX = frame.fielder.x
     prevFielderZ = frame.fielder.z
-    runnerStride = 0
     fielderStride = 0
     flashAge = 1
     flash.visible = false
@@ -1442,31 +1449,14 @@ export function createPark(low: boolean): Park {
       sw.age = sw.life
       sw.mesh.visible = false
     }
-    runnerYaw = -Math.PI / 4
+    runnerYaw = Math.PI * .75
     fielderYaw = 0
   }
 
   const triggerDive = (frame: Frame, quality: 'perfect' | 'early') => {
     diveActive = true
-    diveAge = 0
+    diveTick = frame.dive?.tick ?? frame.tick
     diveQuality = quality
-    diveDustTimer = 0
-    // Terracotta dirt slide spray + brighter cyan/gold sparks on a perfect clutch dive
-    spawnBurst(
-      frame.runner.x,
-      0.25,
-      frame.runner.z,
-      low ? 6 : 12,
-      quality === 'perfect' ? 5.2 : 4.2,
-      0xc88a55,
-      0xf2dec0,
-    )
-    if (quality === 'perfect') {
-      spawnBurst(frame.runner.x, 0.35, frame.runner.z, low ? 4 : 8, 6.2, 0x35e8ff, 0xffe46b)
-      spawnShockwave(frame.runner.x, frame.runner.z, 0x35e8ff, 2.75, 0.36)
-    } else {
-      spawnShockwave(frame.runner.x, frame.runner.z, 0xd89f6a, 2.15, 0.32)
-    }
   }
 
   const centers = [center(1),center(2),center(3)]
@@ -2062,6 +2052,10 @@ export function createPark(low: boolean): Park {
       const wind = locked ? clamp(lockAge/.13,0,1) : 0
       const coil = (wind+.32*Math.sin(wind*Math.PI))*(.65+.35*(lockedPower ?? 0))
       const barrel = slugger.animate(frame.ball,animTick,lean,coil,swingAge,hasContact)
+      if (hasContact && contactAge===0) {
+        const foot = batter.leftLeg.localToWorld(tmpAxis.set(0,-.81,0))
+        scuff(foot.x,foot.z,batter.root.rotation.y,frameWeight===16 ? 1.3 : .96)
+      }
       if (lockedPower !== null && !hasSwung && lockAge >= .06 && lockAge-dt < .06) {
         const full = lockedPower >= .95
         spawnBurst(barrel.x,barrel.y,barrel.z,(full ? 28 : 12)>>(low ? 1 : 0),full ? 4.6 : 2.8,0xffc425,full ? 0xfffbe0 : 0xffe27a)
@@ -2096,70 +2090,23 @@ export function createPark(low: boolean): Park {
           drawZ -= (tc.z / toHomeLen) * pull
         }
       }
+      const breakAway = T.MathUtils.smoothstep(swingAge,handoff-.025,handoff+.175)
+      drawX = T.MathUtils.lerp(batter.root.position.x,drawX,breakAway)
+      drawZ = T.MathUtils.lerp(batter.root.position.z,drawZ,breakAway)
       runner.root.position.set(drawX, frame.runner.y, drawZ)
-      if (rSpeed > 0.004) {
-        const targetYaw = Math.atan2(rdx, rdz)
-        runnerYaw = lerpAngle(runnerYaw, targetYaw, 0.32)
-        runnerStride += rSpeed * 2.5
-      }
+      if (rSpeed > .004) runnerYaw = lerpAngle(runnerYaw, Math.atan2(rdx,rdz),.32)
       runner.root.rotation.y = runnerYaw
-      if (diveActive) {
-        // Head-first baseball dive animation reaching outstretched for the base bag
-        diveAge += dt
-        diveDustTimer += dt
-        const enter = 1 - Math.pow(1 - clamp(diveAge / 0.11, 0, 1), 3)
-        runner.body.rotation.x = enter * 1.515
-        // Keep hands at the bag, with the torso trailing the simulation's arrival point.
-        runner.body.position.z = -1.84*enter
-        runner.shadow.position.z = -.94*enter
-        runner.body.position.y = .234*enter+.29*Math.sin(enter*Math.PI)
-        runner.leftArm.rotation.x = -2.94 * enter
-        runner.rightArm.rotation.x = -2.9 * enter
-        runner.head.rotation.x = -0.65 * enter
-        runner.leftLeg.rotation.x = 0.12 * enter
-        runner.rightLeg.rotation.x = -0.18 * enter
-        runner.shadow.scale.set(1.0, 1 + enter * .94, 1)
-
-        if (diveAge < 0.42 && diveDustTimer >= 0.09) {
-          diveDustTimer = 0
-          const x = drawX-Math.sin(runnerYaw)*1.12, z = drawZ-Math.cos(runnerYaw)*1.12
-          impact(x,.12,z,true)
-          spawnBurst(
-            x,
-            0.18,
-            z,
-            low ? 2 : 5,
-            diveQuality === 'perfect' ? 3.8 : 3.2,
-            0xc88a55,
-            diveQuality === 'perfect' ? 0x35e8ff : 0xf0dac0,
-          )
-        }
-      } else {
-        const remTicks = frame.arrivalTick != null ? frame.arrivalTick - frame.tick : Infinity
-        const urgentKick = !frame.play && remTicks <= 80 && rSpeed > 0.004
-        const swing = rSpeed > 0.004 ? Math.sin(runnerStride * (urgentKick ? 1.15 : 1)) * (urgentKick ? 0.96 : 0.85) : 0
-        runner.body.rotation.x = rSpeed > 0.004 ? (urgentKick ? 0.28 : 0.16) : 0
-        runner.head.rotation.x = rSpeed > 0.004 ? -0.14 : 0
-        runner.shadow.scale.set(1, 1, 1)
-        runner.leftLeg.rotation.x = swing
-        runner.rightLeg.rotation.x = -swing
-        runner.leftArm.rotation.x = -swing * 0.95
-        runner.rightArm.rotation.x = swing * 0.95
-        runner.body.position.y = Math.abs(Math.cos(runnerStride)) * (rSpeed > 0.004 ? 0.095 : 0)
-
-        // Subtle terracotta cleat dust puffs as runner sprints down the basepaths
-        if (rSpeed > 0.02 && !frame.play) {
-          runnerStepDustTimer += dt
-          if (runnerStepDustTimer >= (urgentKick ? 0.12 : 0.18)) {
-            runnerStepDustTimer = 0
-            impact(drawX - Math.sin(runnerYaw) * 0.45, 0.08, drawZ - Math.cos(runnerYaw) * 0.45, true)
-          }
-        }
+      const perfect = diveQuality === 'perfect'
+      const diveAge = diveActive ? (animTick-diveTick+1)/120 : -1
+      if (diveActive && frame.tick === diveTick && !frame.coastTick) {
+        scuff(drawX,drawZ,runnerYaw,1.32)
+        if (perfect) spawnBurst(drawX,.31,drawZ,low ? 4 : 8,5.6,0x35e8ff,0xffe46b)
+        spawnShockwave(drawX,drawZ,perfect ? 0x35e8ff : 0xd89f6a,perfect ? 2.75 : 2.15,.36)
       }
-
+      const reach = runnerMotion.move(frame,rSpeed,diveAge,perfect)
       if (runner.marker) {
-        runner.marker.position.y = (diveActive ? 1.32 : 2.68) + Math.sin(animTick * .12)*.12
-        runner.marker.scale.setScalar(diveActive ? .42 : .74)
+        runner.marker.position.y = (2.68-1.36*reach) + Math.sin(animTick * .12)*.12
+        runner.marker.scale.setScalar(.74-.32*reach)
         runner.marker.rotation.y = animTick * 0.06
       }
 
@@ -2371,14 +2318,15 @@ export function createPark(low: boolean): Park {
     for (let i=0;i<puffCount;i++) {
       const p = puffs[i]
       if (p.age >= 1) continue
-      p.age = Math.min(1,p.age+dt*2.4)
-      const t = p.age, size = (.65+1.75*t)*Math.sqrt(1-t)
-      dummy.position.set(p.x+.39*t,.11+.3*t,p.z+.13*t)
-      dummy.rotation.set(-.65,0,0)
-      dummy.scale.set(size,size*.69,1)
+      p.age = Math.min(1,p.age+dt*(p.clay ? 2.95 : 2.4))
+      const t = p.age, drift = 1-(1-t)**2
+      const size = ((p.clay ? .34*p.clay : .65)+1.75*t)*Math.sqrt(1-t)
+      dummy.position.set(p.x+p.dx*drift,.09+(.28+.13*p.clay)*t,p.z+p.dz*drift)
+      dummy.rotation.set(-.9,0,p.clay ? p.dx*.25 : 0)
+      dummy.scale.set(size,size*(p.clay ? .51 : .69),1)
       dummy.updateMatrix()
       dust.setMatrixAt(clouds,dummy.matrix)
-      dust.setColorAt(clouds++,tmpCol.setHex(p.clay ? 0xf7b273 : 0xfff1c5))
+      dust.setColorAt(clouds++,tmpCol.setHex(p.clay ? (i%2 ? 0xf7bd86 : 0xd78144) : 0xfff1c5))
     }
     dust.count = clouds
     dust.visible = clouds > 0
