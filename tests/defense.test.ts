@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {BASES,center,rack,type Base,type Pickup,type Pin,type Vec} from '../src/contracts'
-import {THROW_SPEED,WINDUPS,bridges,decide,estimate,plan} from '../src/defense'
+import {chooseShift,THROW_SPEED,WINDUPS,bridges,decide,estimate,plan} from '../src/defense'
 import {benchThrow} from '../src/balance'
 import {initEngine,replay} from '../src/engine'
-import {resolve} from '../src/rules'
+import {fresh,resolve} from '../src/rules'
 
 await initEngine()
 
@@ -173,6 +173,43 @@ test('planning stays fast, repeatable and pure with moving and fallen pins',()=>
     assert.deepEqual(s,copy)
     assert.ok(Math.abs(Math.hypot(first.velocity.x,first.velocity.z)-THROW_SPEED)<1e-9)
     worst=Math.max(worst,Math.min(...[0,1,2].map(()=>{const t=performance.now();plan(s);return performance.now()-t})))
+  }
+  assert.ok(worst<5,`${worst.toFixed(2)} ms`)
+})
+const hits=(...bases:(Base|undefined)[])=>bases.map(base=>({result:base?'safe' as const:'foul' as const,base}))
+test('the fielder shades toward the last base hit to, safe or out',()=>{
+  const inning=fresh()
+  assert.deepEqual([[],hits(1),hits(2),hits(3)].map(h=>chooseShift(h,inning)),['center','right','center','left'])
+  assert.deepEqual([hits(1,1),hits(3,3),hits(2,1),hits(2,3),hits(1,2)].map(h=>chooseShift(h,inning)),['right','left','right','left','center'])
+  for(const result of ['safe','out','clear'] as const) assert.equal(chooseShift([{result,base:3}],inning),'left')
+})
+test('pitches that never reach a rack do not move the fielder',()=>{
+  assert.equal(chooseShift([...hits(1),...hits(undefined,undefined)],fresh()),'right')
+  assert.equal(chooseShift([{result:'homer'},{result:'whiff'},{result:'miss'}],fresh()),'center')
+})
+test('going back and forth between first and third stops the chase until a base repeats',()=>{
+  assert.equal(chooseShift(hits(1,3),fresh()),'center')
+  assert.equal(chooseShift([...hits(1),...hits(undefined),...hits(3,1)],fresh()),'center')
+  assert.equal(chooseShift(hits(3,1,1),fresh()),'right')
+})
+test('two outs with a runner on third guards first, unless a side is being chased',()=>{
+  const danger={...fresh(),outs:2,bases:[null,null,4]}
+  assert.deepEqual([[],hits(2),hits(1),hits(3)].map(h=>chooseShift(h,danger)),['right','right','right','left'])
+  assert.equal(chooseShift([],{...danger,outs:1}),'center')
+  assert.equal(chooseShift([],{...danger,bases:[4,5,null]}),'center')
+})
+test('choosing a shift changes nothing it is given',()=>{
+  const history=Object.freeze(hits(1,3,2)), inning=Object.freeze(fresh())
+  assert.equal(chooseShift(history,inning),chooseShift(history,inning))
+})
+test('pickups from the shaded and deep positions still get a full-speed throw in time',()=>{
+  // Where the ball lies when the fielder comes across from a side, or up from behind.
+  let worst=0
+  for(const base of [1,2,3] as const) for(const degrees of [90,120,-90,-120,180]) for(const distance of [1.6,4,9]){
+    const s=at(base,around(base,degrees,distance),[4,6,7,8,9,10]), t=plan(s)
+    assert.ok(Math.abs(Math.hypot(t.velocity.x,t.velocity.z)-THROW_SPEED)<1e-9)
+    assert.ok(t.releaseTick>=s.tick+WINDUPS.at(-1)!&&t.releaseTick<=s.tick+WINDUPS[0])
+    worst=Math.max(worst,Math.min(...[0,1,2].map(()=>{const a=performance.now();plan(s);return performance.now()-a})))
   }
   assert.ok(worst<5,`${worst.toFixed(2)} ms`)
 })

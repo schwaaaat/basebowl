@@ -1,10 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {CHARGES,OFFSETS,PITCH_CAP,attempt,benchThrow,defenseFixtures,diving,pickupAt,playInning,ruleFixtures,shownWait,sweep,toSwing,type Replay} from '../src/balance'
-import {rack,type Pickup,type Pin,type Throw} from '../src/contracts'
+import {CHARGES,OFFSETS,PITCH_CAP,attempt,benchThrow,defenseFixtures,diving,pickupAt,playInning,readShift,ruleFixtures,shownWait,sweep,toSwing,type Replay} from '../src/balance'
+import {rack,type Pickup,type Pin,type Shift,type Throw} from '../src/contracts'
 import {createSimulation,initEngine} from '../src/engine'
-import {decide} from '../src/defense'
-import {resolve} from '../src/rules'
+import {chooseShift,decide} from '../src/defense'
+import {fresh,resolve} from '../src/rules'
 
 await initEngine()
 
@@ -96,4 +96,29 @@ test('a diving run aims its dive from the arrival, never in the past, and leaves
   diving(run,30,seed=>seed*4)(input,{decide,resolve})
   assert.deepEqual(seen,[470,491,482,491])
   assert.deepEqual(input,{seed:3,holdTick:30,releaseTick:180})
+})
+test('a shifting fielder reacts to the last hit, and the engine and the log both see it',()=>{
+  // Every swing is an out at the base it was aimed at.
+  const sent:(Shift|undefined)[]=[]
+  const run:Replay=input=>{
+    sent.push(input.shift)
+    const base=(2-Math.round((input.releaseTick!-180)/18)) as 1|2|3
+    return {play:{result:'out',base,down:4,tick:400},events:[{kind:'contact',tick:180}]}
+  }
+  const at=(...offsets:number[])=>({swings:offsets.map(offset=>({charge:150,offset}))})
+  const first=playInning(1,at(17),run,{shift:chooseShift})
+  assert.deepEqual(first.rows.map(r=>r.shift),['center','right','right'])
+  assert.deepEqual(sent,['center','right','right'])
+  assert.deepEqual(playInning(1,at(-18),run,{shift:chooseShift}).rows.map(r=>r.shift),['center','left','left'])
+  sent.length=0
+  assert.ok(!('shift' in playInning(1,at(17),run).rows[0]))
+  assert.deepEqual(sent,[undefined,undefined,undefined])
+})
+test('the shift reader never swings at the guarded base',()=>{
+  const guarded={right:1,left:3,center:2}
+  for(const shift of ['left','center','right'] as const) for(let on=0;on<8;on++){
+    const inning={...fresh(),bases:[0,1,2].map(i=>on>>i&1?i+1:null)}
+    const base=2-Math.round(readShift(shift,inning).offset!/18)
+    assert.notEqual(base,guarded[shift],`${shift} ${on}`)
+  }
 })

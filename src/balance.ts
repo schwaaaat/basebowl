@@ -5,8 +5,8 @@
 import {writeFileSync} from 'node:fs'
 import {pathToFileURL} from 'node:url'
 import R from '@dimforge/rapier3d-compat'
-import {BALL_RADIUS,CONTACT,HZ,PIN_HEIGHT,center,rack,type Base,type Pin,type Decisions,type GameEvent,type Pickup,type Play,type Swing,type Throw,type Vec} from './contracts'
-import {decide,plan} from './defense'
+import {BALL_RADIUS,CONTACT,HZ,PIN_HEIGHT,center,rack,type Base,type Pin,type Decisions,type GameEvent,type Inning,type Pickup,type Play,type Shift,type Swing,type Throw,type Vec} from './contracts'
+import {chooseShift,decide,plan} from './defense'
 import {SIDE,WINDOW,createSimulation,initEngine,replay} from './engine'
 import {apply,fresh,resolve} from './rules'
 
@@ -58,7 +58,7 @@ export function defenseFixtures(){
 }
 
 // ---------- 3. Physical simulations: the real engine, whatever it returns ----------
-export type Row={seed:number,charge:number,offset:number|null,window:string,result:Play['result']|'timeout',base?:Base,down:number,
+export type Row={shift?:Shift,seed:number,charge:number,offset:number|null,window:string,result:Play['result']|'timeout',base?:Base,down:number,
   /** Pins the batter's own shot put down before pickup. `down` also counts the fielder's. */
   felled:number,contact:boolean,leave?:string,angle?:number,contactToPickup?:number,pickupToRelease?:number,releaseToResult?:number,contactToResult?:number,totalTime?:number,shown?:number,
   /** Seconds between the last thing that happened (a pin or the throw) and the result. */
@@ -112,9 +112,17 @@ export function sweep(seeds:number,run:Replay=replay):Row[]{
 }
 
 /** Swings a player cycles through, and what they do instead when the game warns of an inside pitch. */
-export type Policy={swings:Shape[],inside?:Shape}
+export type Policy={swings:Shape[],inside?:Shape,
+  /** Picks the swing from what the batter can see: where the fielder stands and the state of the inning. Replaces `swings`. */
+  read?:(shift:Shift,inning:Inning)=>Shape}
 const cut=(charge:keyof typeof CHARGES,offset:number|null):Shape=>({charge:CHARGES[charge],offset})
 const BAIL:Shape={...cut('weak',null),bail:true}, DIE=cut('hard',null)
+/** Hits where the fielder is not. Between the two open bases it picks the one that suits the runners. */
+export const readShift=(shift:Shift,{bases}:Inning):Shape=>{
+  const [first,,third]=bases.map(id=>id!==null)
+  const aim=shift==='left'?(third?1:2):shift==='right'?(first?3:2):(third?1:3)
+  return cut('hard',aim===1?SIDE-1:aim===2?0:-SIDE)
+}
 export const POLICIES:Record<string,Policy>={
   'weak singles':{swings:[cut('weak',SIDE-1)]},
   'weak doubles':{swings:[cut('weak',0)]},
@@ -135,6 +143,7 @@ export const POLICIES:Record<string,Policy>={
   'hard singles, early if inside':{swings:[cut('hard',SIDE-1)],inside:cut('hard',-SIDE)},
   'weak singles, die inside':{swings:[cut('weak',SIDE-1)],inside:DIE},
   'hard doubles, die inside':{swings:[cut('hard',0)],inside:DIE},
+  'shift reader, bail inside':{swings:[],inside:BAIL,read:readShift},
   'only deaths, bail otherwise':{swings:[BAIL],inside:DIE},
 }
 export const PITCH_CAP=60
@@ -143,6 +152,8 @@ export type Options={
   miss?:number
   /** What-if: a hit that fells fewer pins than this is an out. Not a game rule. */
   minFelled?:number
+  /** Where the fielder stands before each pitch, such as chooseShift. Passed to the engine as `Swing.shift`; left out, the engine decides. */
+  shift?:typeof chooseShift
 }
 /** Repeatable release error, denser near zero. */
 function slip(seed:number,miss:number){
@@ -153,16 +164,18 @@ const isInside=(seed:number)=>{
   const sim=createSimulation(seed,{decide,resolve})
   try{return sim.frame.inside}finally{sim.dispose()}
 }
-export function playInning(firstSeed:number,{swings,inside}:Policy,run:Replay=replay,{miss=0,minFelled=0}:Options={}){
+export function playInning(firstSeed:number,{swings,inside,read}:Policy,run:Replay=replay,{miss=0,minFelled=0,shift}:Options={}){
   let state=fresh(),pitches=0,timeouts=0
-  const rows:Row[]=[]
+  const rows:Row[]=[], history:{result:Play['result'],base?:Base}[]=[]
   while(!state.over&&pitches<PITCH_CAP){
-    const seed=firstSeed+pitches, shape={...(inside&&isInside(seed)?inside:swings[pitches%swings.length])}
+    const seed=firstSeed+pitches, stance=shift?.(history,state)
+    const shape={...(inside&&isInside(seed)?inside:read?read(stance??'center',state):swings[pitches%swings.length])}
     if(shape.offset!==null) shape.offset+=slip(seed,miss)
-    const {row,play}=attempt(seed,shape,run)
+    const {row,play}=attempt(seed,shape,stance?(input,d)=>run({...input,shift:stance},d):run)
+    if(stance) row.shift=stance
     if(play?.result==='safe'&&row.felled<minFelled) play.result=row.result='out'
     pitches++; rows.push(row)
-    if(play) state=apply(state,play)
+    if(play){state=apply(state,play);history.push(play)}
     else timeouts++
   }
   return {firstSeed,runs:state.runs,outs:state.outs,deaths:state.deaths.length,pitches,timeouts,capped:!state.over,rows}
