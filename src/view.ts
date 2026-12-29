@@ -23,7 +23,7 @@ export function createView(host:HTMLElement){
     maple?.dispose()
     park.dispose()
     renderer.dispose()
-  },{once:false})
+  })
   let pitching=false,previewing=false
   // Older parks have a bare maple lane. Defer to the park once it owns these graphics.
   const guide=park.setPitchPreview?null:laneGuide(park.scene)
@@ -97,6 +97,14 @@ export function createView(host:HTMLElement){
       const bias=narrow?Math.max(0,Math.min(.85,(.55-camera.aspect)*4)):0
       target.set(bias,.4,narrow?-6.3:-3.9)
       position.set(bias,narrow?10.6:9,narrow?11.4:9.6)
+      // Ground-level establishing shot. Reach the normal batting camera
+      // before the first warning or timing input and hold it steady.
+      if(!reduced && !behind && !travel && f.tick<44){
+        const rise=T.MathUtils.smootherstep(f.tick,0,44)
+        const lowX=narrow?-1.8:-2.36
+        position.lerpVectors(offset.set(lowX,2.52,narrow?8.1:6.1),position,rise)
+        target.lerpVectors(offset.set(.35,.91,-7.5),target,rise)
+      }
       if(behind){
         position.set(0,3.8,-21.2)
         target.set(0,.9,-1.5)

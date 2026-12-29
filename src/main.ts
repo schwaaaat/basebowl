@@ -114,6 +114,7 @@ async function start(){
   game.append(reviewTag)
   function endReview(){
     if(!reviewTag.hidden){
+      view.setInning?.(state)
       view.update(sim.frame)
       needsRedraw=true
       reviewTag.hidden=true
@@ -191,7 +192,7 @@ async function start(){
     pin.style.top=(3-row)*13+'px'
     leave.append(pin)
   }
-  let pointer:number|null=null,origin=0
+  let pointer:number|null=null,origin=0,originX=0
   /** The release on the 12 lb clock the coaching is written for. Other weights cross the plate sooner or later. */
   const releaseRead=()=>input.releaseTick===null?null:input.releaseTick+CONTACT-(sim.frame.contactTick??CONTACT)
   const shift=()=>challenge?challenge.shift:replay||dailyMode||arcade()?undefined:nextShift
@@ -500,6 +501,7 @@ async function start(){
       $('#ruling').textContent=shot.label+' · '+(shot.done?'Final ball +'+shot.points:ball)
     }
     lastTelemetry=input.pitch?deliveryRead(input.pitch)+' · '+formatWeightBadge(input.pitch.weight):tel.detail
+    if(input.hook && contactTick && play.result!=='homer')lastTelemetry+=(input.hook<0?' · Hook left':' · Hook right')
     telemetryEl.textContent=lastTelemetry
     renderBox()
     lastReplayable=contactTick>0 || play.result==='death'
@@ -760,6 +762,11 @@ async function start(){
     syncJumbotron()
     return true
   }
+  function shape(side:Swing['hook']){
+    if(mode!=='pitch' || pitching || replaying || input.holdTick===Infinity || input.releaseTick!==null || input.bailTick!==undefined)return
+    input.hook=side
+    $('#swing span').textContent=side?(side<0?'↶ Hook left':'Hook right ↷'):'Release to swing!'
+  }
   function release(){
     if(replaying || pitching)return
     if(mode==='pitch' && input.bailTick===undefined && input.releaseTick===null){
@@ -854,12 +861,14 @@ async function start(){
       return
     }
     if((duel||el.closest('#swing')) && (mode==='ready'||mode==='result') && !replaying){nudgePitch();return}
-    if(begin()){pointer=e.pointerId;origin=e.clientY;game.setPointerCapture(pointer)}
+    if(begin()){pointer=e.pointerId;origin=e.clientY;originX=e.clientX;game.setPointerCapture(pointer)}
   }
   game.onpointermove=e=>{
     if(e.pointerId!==pointer)return
     if(pitching)preview(sample(e))
     else if(origin-e.clientY>72)bail()
+    else if(Math.abs(e.clientX-originX)>32)shape(e.clientX<originX?-1:1)
+    else if(Math.abs(e.clientX-originX)<15 && input.hook)shape(undefined)
   }
   game.onpointerup=e=>{
     if(e.pointerId!==pointer)return
@@ -884,6 +893,11 @@ async function start(){
   function keyAction(code:string,prevent=()=>{}){
     if(dialog.open)return
     if(review.active && (code==='Space'||code==='Escape')){prevent();endReview();return}
+    if(!pitching && mode==='pitch' && (code==='ArrowLeft'||code==='ArrowRight'||code==='ArrowDown')){
+      prevent()
+      shape(code==='ArrowLeft'?-1:code==='ArrowRight'?1:undefined)
+      return
+    }
     if(code==='KeyM'){toggleMute();return}
     if(code==='KeyR' && mode==='result'){startReplay();return}
     if(code==='Escape'){cancelInput();return}
@@ -953,6 +967,9 @@ async function start(){
     if(pressed(0)||pressed(2))motor.arm()
     if(pointer!==null)return
     if(document.activeElement instanceof HTMLButtonElement)document.activeElement.blur()
+    if(!pitching && mode==='pitch' && (pressed(14)||pressed(15)||pressed(13))){
+      shape(pressed(14)?-1:pressed(15)?1:undefined)
+    }
     if(pressed(0)){
       padSwing=mode==='pitch'&&!pitching&&!replaying
       keyAction('Space')
@@ -1189,6 +1206,7 @@ async function start(){
         const shot=review.sample(dt)
         if(shot){
           if(reviewTag.hidden){
+            view.setInning?.(beforeState)
             reviewTag.textContent='Photo finish   /   '+review.caption
             reviewTag.hidden=false
           }

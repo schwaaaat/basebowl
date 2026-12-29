@@ -25,7 +25,7 @@ export type FanHit = {seat:number,section:number,tier:number,pos:Vec,tick:number
 export type Swing = {
   seed:number,holdTick:number,releaseTick:number|null,bailTick?:number,diveTick?:number,dashTick?:number,
   shift?:Shift,pitchZone?:PitchZone,power?:number,powerTick?:number,
-  weight?:BallWeight,pitch?:PitchDelivery,deadFans?:readonly number[]
+  weight?:BallWeight,pitch?:PitchDelivery,deadFans?:readonly number[],hook?:-1|1
 }
 export type Result = 'whiff'|'taken'|'foul'|'miss'|'death'|'homer'|'clear'|'safe'|'out'
 export type Play = {result:Result,base?:Base,down:number,tick:number}

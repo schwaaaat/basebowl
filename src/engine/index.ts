@@ -271,6 +271,18 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         const velocity = live() ? liveLaunch(frame,variation,carryZone,batting) : launch(frame,variation,carryZone)
         ball.setTranslation(frame.ball,true)
         ball.applyImpulse({x:velocity.x*ball.mass(),y:velocity.y*ball.mass(),z:velocity.z*ball.mass()},true)
+        // An optional wrist roll puts the drive on its running surface
+        // with lateral slip. Rapier friction steers it into the pocket.
+        // Lofted balls keep the same carry and the unshaped launch is exact.
+        if(input.hook && !input.pitch && velocity.y===0){
+          const speed=Math.hypot(velocity.x,velocity.z)
+          const slip=input.hook*(frame.weight===16?3.4:frame.weight===8?4.8:4.2)
+          ball.setAngvel({
+            x:(velocity.z-velocity.x/speed*slip)/radius,
+            y:-input.hook*9,
+            z:(-velocity.x+velocity.z/speed*slip)/radius,
+          },true)
+        }
         frame.ballVel = {...ball.linvel()}
         const offset = t-contactTick
         const error = offset-Math.round(offset/SIDE)*SIDE

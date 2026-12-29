@@ -36,3 +36,24 @@ test('the finish camera can be sampled and skipped without replaying events or c
     assert.equal(tape.active,false)
   }finally{sim.dispose()}
 })
+
+test('optional batter hook curves ground drives into either side without altering straight or lofted hits',async()=>{
+  await initEngine()
+  const measure=(hook?:-1|1,releaseTick=180)=>{
+    const sim=createSimulation(1002,{decide,resolve},{weight:12})
+    try{
+      let hitX=0
+      while(!sim.frame.play && sim.frame.tick<400){
+        const f=sim.step({seed:1002,holdTick:0,powerTick:115,releaseTick,hook})
+        if(f.events.some(e=>e.kind==='rack')){hitX=f.ball.x;break}
+      }
+      return {hitX,play:sim.frame.play}
+    }finally{sim.dispose()}
+  }
+  const left=measure(-1), straight=measure(undefined), right=measure(1)
+  assert.ok(left.hitX<straight.hitX-.15,`left ${left.hitX} vs straight ${straight.hitX}`)
+  assert.ok(right.hitX>straight.hitX+.15,`right ${right.hitX} vs straight ${straight.hitX}`)
+  // Lofted home run ignores ground-surface hook spin.
+  const hrStraight=measure(undefined,171), hrHook=measure(1,171)
+  assert.deepEqual(hrHook.play,hrStraight.play)
+})
