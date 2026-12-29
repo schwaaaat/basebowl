@@ -1484,7 +1484,9 @@ export function createPark(low: boolean): Park {
         hasSwung = true
         contactPower = clamp(ev.power ?? 1, 0, 2)
         contactQuality = clamp(ev.quality ?? 0.5, 0, 1)
-        if (swingAge > 0.25) swingAge = 0.04
+        // The hit-stop lands on this frame, so a loaded swing starts with the barrel on the ball.
+        if (lockedPower !== null) swingAge = .021
+        else if (swingAge > 0.25) swingAge = 0.04
         const pwr = clamp(ev.power ?? 1, 0.5, 2.0)
         const squared = contactQuality >= 0.7 && contactPower >= 0.85
         spawnBurst(
@@ -1964,7 +1966,7 @@ export function createPark(low: boolean): Park {
     }
 
     // --- 6. Batter, Bat Swing & Deadpan Fallen Cap ---
-    const showRunner = runnerDistFromHome > 0.35 && swingAge >= 0.105
+    const showRunner = runnerDistFromHome > 0.35 && swingAge >= (lockedPower !== null ? .19 : .105)
 
     if (!isDead) batter.root.visible = !showRunner && !frame.play?.base && frame.play?.result!=='homer'
     else {
@@ -1996,7 +1998,7 @@ export function createPark(low: boolean): Park {
           : follow ? T.MathUtils.lerp(.3,cocked,follow) : T.MathUtils.lerp(cocked-Math.PI*2,.3,ease)
         batter.head.rotation.y = 1.08-ease*.79
         batPivot.rotation.z = 0
-        batMesh.rotation.z = -Math.PI * (0.42 - .23 * coil * (1-ease) + (locked ? .08 : .22) * Math.sin(Math.PI * ease))
+        batMesh.rotation.z = -Math.PI * (0.42 - .23 * coil * (1-ease) + (locked ? .28 : .22) * Math.sin(Math.PI * ease))
         batter.body.rotation.y = -lean*.32 - coil*.42*(1-ease) + ease*(.98+coil*.3)
         batter.body.position.y -= coil*.09*(1-ease)
         batter.leftLeg.rotation.x = coil*.5*(1-ease)
@@ -2033,7 +2035,7 @@ export function createPark(low: boolean): Park {
         const full = lockedPower >= .95
         batMesh.updateWorldMatrix(true,false)
         barrel.set(0,1.18,0).applyMatrix4(batMesh.matrixWorld)
-        spawnBurst(barrel.x,barrel.y,barrel.z,(full ? 18 : 7)>>(low ? 1 : 0),full ? 4.6 : 2.7,0xffc425,full ? 0xfffbe0 : 0xffe27a)
+        spawnBurst(barrel.x,barrel.y,barrel.z,(full ? 26 : 10)>>(low ? 1 : 0),full ? 4.2 : 2.6,0xffc425,full ? 0xfffbe0 : 0xffe27a)
       }
     }
     // --- 7. Active Runner & Cyan Basepath Progress Wake ---

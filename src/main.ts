@@ -39,14 +39,14 @@ cue.hidden=true
 cue.setAttribute('aria-hidden','true')
 cue.append(document.createElement('b'),document.createElement('span'))
 game.append(cue)
-let cueKey=''
-function setCue(tone='',lead='',text=''){
-  const key=tone+'|'+lead+'|'+text
-  if(key===cueKey)return
-  cueKey=key
+let cueTone='',cuePct=-1,cueText=''
+/** Runs every frame, so it compares before it builds anything. */
+function setCue(tone='',text='',pct=-1){
+  if(tone===cueTone && text===cueText && pct===cuePct)return
+  cueTone=tone;cueText=text;cuePct=pct
   cue.hidden=!tone
   cue.dataset.tone=tone
-  cue.firstElementChild!.textContent=lead
+  cue.firstElementChild!.textContent=pct>=0?pct+'%':tone==='danger'?'Inside!':''
   cue.lastElementChild!.textContent=text
 }
 function cancelEffects(){
@@ -133,6 +133,8 @@ async function start(){
     leave.append(pin)
   }
   let pointer:number|null=null,origin=0
+  /** The release on the 12 lb clock the coaching is written for. Other weights cross the plate sooner or later. */
+  const releaseRead=()=>input.releaseTick===null?null:input.releaseTick+CONTACT-(sim.frame.contactTick??CONTACT)
   const shift=()=>challenge?challenge.shift:replay||dailyMode?undefined:nextShift
   const currentWeight=():BallWeight|undefined=>pitching?delivery.weight:seed>1000?sim.frame.weight??weightForSeed(seed):undefined
   function syncJumbotron(headline?:string,detail?:string){
@@ -274,7 +276,7 @@ async function start(){
     }
     if(play.result==='clear'||play.result==='homer'){
       punch(play.result==='clear'?'All ten!':'Home run!')
-      light((input.releaseTick??CONTACT)-CONTACT)
+      light((releaseRead()??CONTACT)-CONTACT)
     }
     if(replaying){
       replaying=false
@@ -340,7 +342,7 @@ async function start(){
     const prevShift=nextShift
     nextShift=chooseShift(box.history,state)
     if(!pitching && !challenge && !replay && !dailyMode && nextShift!==prevShift)audio.fanfare?.('shift')
-    if(!pitching && input.releaseTick!==null)markRelease(input.releaseTick)
+    if(!pitching && input.releaseTick!==null)markRelease(releaseRead())
     if(box.turkeys>prevTurkeys)crt.play('turkey',{seed})
     else if(play.result==='clear')crt.play('clear',{seed})
     else if(play.result==='homer')crt.play('homer',{seed,subtitle:'NO SAFETY NETS · DIEHARD FANS'})
@@ -370,7 +372,7 @@ async function start(){
     }
     $('#ruling').textContent=state.over?title+' — '+inningSummary(state.runs,state.outs,state.deaths.length,seed):line
     const tel=formatSwingTelemetry({
-      releaseTick:input.releaseTick,contactTick,lean:sim.frame.lean,quality:contactQuality,
+      releaseTick:releaseRead(),contactTick,lean:sim.frame.lean,quality:contactQuality,
       exitSpeed,play,arrivalTick:sim.frame.arrivalTick,dive:sim.frame.dive,
       returnTick:returnTick||undefined,leaveAtThrow:returnTick?leaveAtThrow.length:undefined,
       bailed:Boolean(input.bailTick),
@@ -729,13 +731,13 @@ async function start(){
     if(replaying || pitching || mode!=='pitch' || input.releaseTick!==null || input.bailTick!==undefined){setCue();return}
     const locked=input.powerTick!==undefined
     const pct=Math.round((input.power??0)*100)
-    if(f.inside && f.tick>=44)setCue('danger','Inside!','Bail!')
-    else if(locked)setCue(pct>=95?'crush':'aim',pct+'%','Release on band!')
-    else if(input.holdTick!==Infinity)setCue('aim','','Release on band!')
+    if(f.inside && f.tick>=44)setCue('danger','Bail!')
+    else if(locked)setCue(pct>=95?'crush':'aim','Release on band!',pct)
+    else if(input.holdTick!==Infinity)setCue('aim','Release on band!')
     else{
       const late=f.tick-arrowTick(f)
-      if(late>=14)setCue('aim','','Tap on a band!')
-      else setCue(Math.abs(late)<=6?'now':'arrows','','Hold at arrows')
+      if(late>=14)setCue('aim','Tap on a band!')
+      else setCue(Math.abs(late)<=6?'now':'arrows','Hold at arrows')
     }
   }
   function meter(f:Frame){
@@ -763,7 +765,7 @@ async function start(){
         freeze=.055+.018*Math.max(0,(force-.75)/.25)
         if(force>=.85){
           punch('Squared up!')
-          light((input.releaseTick??CONTACT)-CONTACT)
+          light((releaseRead()??CONTACT)-CONTACT)
         }
         if(f.ballVel)exitSpeed=Math.hypot(f.ballVel.x,f.ballVel.y,f.ballVel.z)
       }
@@ -860,7 +862,7 @@ async function start(){
       if(!state.over)$('#ruling').textContent=pachinkoCall(combo,e.section??104,deadFans.size,seed+combo)
       if(f.play){
         const tel=formatSwingTelemetry({
-          releaseTick:input.releaseTick,contactTick,lean:f.lean,quality:contactQuality,
+          releaseTick:releaseRead(),contactTick,lean:f.lean,quality:contactQuality,
           exitSpeed,play:f.play,powerLocked:input.powerTick!==undefined?input.power:undefined,
           weight:currentWeight(),fanHits:combo,
         })
