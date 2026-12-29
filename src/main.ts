@@ -5,7 +5,7 @@ import { decideAiSwing } from './aiBatter'
 import { decodeSwipe,type SwipeSample } from './swipe'
 import { formatReelSummary,freshReel,recordHighlight } from './highlights'
 import { CHALLENGES,challengeSeed,checkChallenge,createChallengeInning,loadCompletedChallenges,markChallengeComplete,type Challenge,type ChallengeProgress } from './challenges'
-import { ARROW_TICK,createSimulation,DIVE_MAX,DIVE_MIN,SIDE,WINDOW,initEngine,powerAtTick,weightForSeed } from './engine'
+import { arrowTickFor,createSimulation,DIVE_MAX,DIVE_MIN,SIDE,WINDOW,initEngine,powerAtTick,weightForSeed } from './engine'
 import { chooseShift,decide } from './defense'
 import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
@@ -28,8 +28,8 @@ const highlight=$('#highlight'),mission=$('#mission'),bonus=$('#bonus'),clearSta
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const reads={left:'Shifted left · 1st & 2nd open',right:'Shifted right · 2nd & 3rd open',center:'Deep center'}
 // The arrows are a place on the lane, so a faster ball reaches them sooner.
-const arrowTick=(f:Frame)=>Math.round((f.contactTick??CONTACT)*ARROW_TICK/CONTACT)
-const lockPower=(f:Frame)=>powerAtTick(ARROW_TICK+f.tick-arrowTick(f))
+const arrowTick=(f:Frame)=>arrowTickFor(f.contactTick)
+const lockPower=(f:Frame)=>powerAtTick(f.tick,f.contactTick)
 const isSplit=(up:Pin[])=>up.length===2 && Math.hypot(up[0].pos.x-up[1].pos.x,up[0].pos.z-up[1].pos.z)>1.5
 
 // Sits beside the far end of the lane, so the next instruction is already in view.
@@ -372,7 +372,8 @@ async function start(){
     }
     $('#ruling').textContent=state.over?title+' — '+inningSummary(state.runs,state.outs,state.deaths.length,seed):line
     const tel=formatSwingTelemetry({
-      releaseTick:releaseRead(),contactTick,lean:sim.frame.lean,quality:contactQuality,
+      releaseTick:input.releaseTick,expectedContactTick:sim.frame.contactTick,
+      powerTick:input.powerTick,contactTick,lean:sim.frame.lean,quality:contactQuality,
       exitSpeed,play,arrivalTick:sim.frame.arrivalTick,dive:sim.frame.dive,
       returnTick:returnTick||undefined,leaveAtThrow:returnTick?leaveAtThrow.length:undefined,
       bailed:Boolean(input.bailTick),
@@ -862,7 +863,8 @@ async function start(){
       if(!state.over)$('#ruling').textContent=pachinkoCall(combo,e.section??104,deadFans.size,seed+combo)
       if(f.play){
         const tel=formatSwingTelemetry({
-          releaseTick:releaseRead(),contactTick,lean:f.lean,quality:contactQuality,
+          releaseTick:input.releaseTick,expectedContactTick:f.contactTick,
+          powerTick:input.powerTick,contactTick,lean:f.lean,quality:contactQuality,
           exitSpeed,play:f.play,powerLocked:input.powerTick!==undefined?input.power:undefined,
           weight:currentWeight(),fanHits:combo,
         })

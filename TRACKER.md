@@ -152,3 +152,19 @@ Integrated the WebGPU opening sequence/main menu (`aec9656`), all Pass 5 special
 - Live Chrome real-clock sample (`1280×800`, GTX 980 Ti): **60.3 fps**, **0 console/page errors**.
 - Integrated screenshots inspected in `.local/pass6-ready.png`, `.local/pass6-arrows.png`, `.local/pass6-plate.png`, `.local/pass6-homer.png`, `.local/pass6-pitchmode.png`.
 - Remaining unverified: physical phones, Safari, Firefox, screen readers, and live human listening of the Web Audio mix.
+
+## Pass 7 ("Batting Mastery" — Claude Opus 5.6 × 2 & Grok 4.7 Heavy) • 2026-12-28
+
+Merged all three batting-focused branches (`dbl/grok` `61c2038`, `dbl/claude-ux` `29adb40`, `dbl/claude` `e2eefe2`) with zero conflicts:
+
+- **Physics & Honest Bands** (`src/engine/index.ts`, `tests/engine.test.ts`): Added weight-accurate `arrowTickFor(contactTick)` and `powerAtTick(tick, contactTick)` so `8 lb`, `12 lb`, and `16 lb` pitches all peak at 100% right on the physical 7 bowling arrows (`±4` tick 100% plateau), eliminated dead spots across all 5 bands (`3B / ◆ HR / 2B / ◆ HR / 1B`) and 3 ball weights on live swings while keeping legacy unshifted `seed <= 1000` replays bit-identical.
+- **Phase-Separated 3D Lane Visuals & Kinetic Feel** (`src/park.ts`, `art/textures.ts`, `src/main.ts`, `src/style.css`, `src/view.ts`): Dimmed plate bands during Step 1 with a closing white-gold arrow ring; ignited plate bands on Step 2 with a crisp horizontal tracking bar + arrow pointing from the ball straight to unobstructed outer-edge `3B / ◆ HR / 2B / ◆ HR / 1B` tabs and live glowing target racks/HR fence; added coiled batter power-load sparks, contact barrel alignment, anticipation camera push-in, and floating upper-lane `Hold at arrows` → `100% Release on band!` cue.
+- **Rhythmic Audio & Actionable Coaching** (`src/audio.ts`, `src/copy.ts`, `src/hud.ts`, `tests/stats.test.ts`): Added subtle 1–2–LOCK maple-board approach cadence ticks, 3-tier `powerLock` chimes, 5 tactile contact tiers + weight timbre, `fanfare('bail')`, deadpan `battingCall()` rulings, and exact weight-aware `expectedContactTick` + `powerTick` coaching separating Arrow Lock from Plate Band timing.
+
+### Verification evidence
+
+- `npm test`: **194/194 passed**
+- `npm run build`: passed (`dist/index.html` 145.6 kB + `dist/game.js` 5.27 MB)
+- `npm run e2e`: **29/29 passed** in Chrome
+- Live Chrome frame rate (Claude #2 verification at `1280×800`): **58–59 fps**, 0 console/page errors.
+- Remaining unverified: physical phones, Safari, Firefox, screen readers, and live human listening of the new batting audio mix.
