@@ -134,10 +134,10 @@ async function start(){
     if(!pendingClip)return
     clipAge+=dt
     const frame=sim.frame
-    const homer=frame.play?.result==='homer'
-    // Yield the entire race to the field. On a homer wait through the final
+    const homer=frame.play?.result==='homer' && !frame.cleanExit
+    // Yield the entire race to the field. On a bleacher homer wait through the final
     // bounce and the landing of the last spectator, even on a slow phone.
-    if(clipAge<(homer?2.15:pendingClip==='death'?1.45:1.05))return
+    if(clipAge<(homer?2.15:pendingClip==='cleanExit'?1.55:pendingClip==='death'?1.45:1.05))return
     if(homer && clipAge<5){
       const elapsed=(frame.coastTick??frame.tick)-(frame.fanHits?.at(-1)?.tick??frame.tick)
       const v=frame.ballVel
@@ -145,6 +145,8 @@ async function start(){
     }
     const count=frame.fanHits?.length??0
     crt.play(pendingClip,{seed,count,subtitle:pendingClip==='split'?splitLabel+' · DAD KEPT THE HOUSE'
+      :pendingClip==='cleanExit'?'PARKING LOT TOTALED · ZERO FAN BONUS'
+      :pendingClip==='fielderDown'?'NO SPARE ATTEMPT FORTHCOMING'
       :pendingClip==='homer'?count ? count+' DOWN · '+(count===1?'SINGLE SEAT AVAILABLE':'GROUP RATE STILL APPLIES'):'THE NET WAS AN ADD-ON'
       :undefined})
     pendingClip=undefined
@@ -455,7 +457,9 @@ async function start(){
     if(!pitching)markRelease(releaseRead())
     clipAge=0
     const leave=sim.frame.pins.filter(p=>p.base===sim.frame.base && !p.down).map(p=>p.id)
-    pendingClip=sideBySide(leaveAtThrow) || sideBySide(leave)?'twin'
+    pendingClip=play.result==='homer' && sim.frame.cleanExit?'cleanExit'
+      :fielderKnocked && ['safe','clear','miss'].includes(play.result)?'fielderDown'
+      :sideBySide(leaveAtThrow) || sideBySide(leave)?'twin'
       :box.turkeys>prevTurkeys?'turkey'
       :play.result==='safe' && sim.frame.dive?.quality==='perfect'?'dive'
       :splitLabel?'split'
