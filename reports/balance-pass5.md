@@ -89,7 +89,7 @@ With the fielder always in the centre, only first scored 2.1 / 3.2 / 2.2, only s
 
 ### The three proofs
 
-1. **Does the shift punish spamming any one base?** First and third, yes: 60 to 95% fewer runs than with a fixed fielder. **Second, no.** Its spammer always faces the centre fielder, with or without the shift, and scores the same 2.5. It is simply the weaker plan.
+1. **Does the shift punish spamming any one base?** First and third, yes: 58 to 95% fewer runs than with a fixed fielder. **Second, no.** Its spammer always faces the centre fielder, with or without the shift, and scores the same 2.5. It is simply the weaker plan.
 2. **Does reading the shift beat spamming?** Yes. In the 90-inning runs the reader scored 1.6 to 2.1 times what the best spam did, and also beat the fixed mix at every error.
 3. **Is second strong now?** When it is open, yes. In those runs the reader reached on 57%, 69% and 67% of swings at second, against 55%, 50% and 57% at third. It is still not an essential base: alternating first and third while ignoring second scored 4.6 to 5.1, level with or a little above the reader.
 
