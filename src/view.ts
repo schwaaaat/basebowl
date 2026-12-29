@@ -92,7 +92,13 @@ export function createView(host:HTMLElement){
         const b=f.ball
         // On wide screens look across the diamond from the foul line.
         // Phones need the distance between runner and rack along the long axis.
-        const yaw=lane===3?(narrow?.45:-.16):lane===1?(narrow?-.26:.34):-.18
+        // On the long run to third, move to the foul side before the runner
+        // arrives so their overhead marker doesn't mask the last pin.
+        const thirdSide=narrow && !reduced && lane===3
+        const approach=thirdSide?1-T.MathUtils.smoothstep((f.arrivalTick??Infinity)-f.tick,180,520):0
+        let yaw=-.18
+        if(lane===1)yaw=narrow?-.26:.34
+        if(lane===3)yaw=thirdSide?T.MathUtils.lerp(.45,-.27,approach):-.16
         if(!f.base && (loft || f.play?.result==='homer')){
           // Lead by roughly one smoothing interval. Follow the arc before the fence ruling.
           const v=f.ballVel,lead=f.play?.055:.15
@@ -103,7 +109,7 @@ export function createView(host:HTMLElement){
           position.copy(target).add(offset)
         } else if(f.base){
           const box=follow.race(f,yaw)
-          const tilt=narrow?.88:.76
+          const tilt=narrow?.88+.06*approach:.76
           const sin=Math.sin(tilt),cos=Math.cos(tilt)
           // Fit the near edge too. Reserve the top of a phone for the live
           // leave/race card and enough depth for a head-first finish.
@@ -135,8 +141,9 @@ export function createView(host:HTMLElement){
       // On short phones the two fixed score rows and live card can occupy
       // nearly half the viewport. A homer stays between the TV and verdict.
       const topCard=lastW<900 && lastH>550
+      const resultLift=narrow && f.base ? (f.base===1 ? .085 : .048) : 0
       const lift=behind ? (lastH<550?.155:.09)
-        :f.play && travel ? (narrow && f.base ? .085 : 0)
+        :f.play && travel ? resultLift
         :f.base && topCard ? -T.MathUtils.clamp(148/lastH-.075,.09,.19)
         :camera.aspect>1.9 && !travel && !f.play && !pitching ? .067 : 0
       // View offsets store the full viewport dimensions, including on resize.
