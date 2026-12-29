@@ -4,6 +4,7 @@ import {
   FENCE,
   BASES,
   CONTACT,
+  HZ,
   PIN_HEIGHT,
   center,
   type Base,
@@ -1123,8 +1124,9 @@ export function createPark(low: boolean): Park {
   const puffCount = low ? 7 : 19
   const puffs = Array.from({length:puffCount},()=>({x:0,z:0,age:1,clay:0,dx:0,dz:0}))
   const dust = new T.InstancedMesh(puffGeo,reg.mat(new T.MeshBasicMaterial({
-    alphaMap:textures.falloff,transparent:true,depthWrite:false,opacity:.46,
+    alphaMap:textures.falloff,transparent:true,depthWrite:false,opacity:.57,side:T.DoubleSide,
   })),puffCount)
+  dust.material.forceSinglePass = true
   dust.instanceMatrix.setUsage(T.DynamicDrawUsage)
   const flash = new T.Mesh(puffGeo,reg.mat(new T.MeshBasicMaterial({
     alphaMap:textures.falloff,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
@@ -1608,7 +1610,7 @@ export function createPark(low: boolean): Park {
     }
 
     if (hasContact) {
-      contactAge = (animTick-contactTick)/120
+      contactAge = (animTick-contactTick)/HZ
       swingAge = contactAge
     } else swingAge += dt
     lockAge += dt
@@ -2041,7 +2043,7 @@ export function createPark(low: boolean): Park {
 
     // --- 6. Keep the existing handoff ticks for loaded and quick swings. ---
     const handoff = lockedPower !== null ? .19-.048 : .105
-    const showRunner = runnerDistFromHome > .35 && swingAge+dt >= handoff
+    const showRunner = runnerDistFromHome > .35 && swingAge+1/HZ >= handoff
     if (!isDead) batter.root.visible = !showRunner && !frame.play?.base && frame.play?.result!=='homer'
     else if (slugger.bat.visible) {
       slugger.release()
@@ -2097,7 +2099,7 @@ export function createPark(low: boolean): Park {
       if (rSpeed > .004) runnerYaw = lerpAngle(runnerYaw, Math.atan2(rdx,rdz),.32)
       runner.root.rotation.y = runnerYaw
       const perfect = diveQuality === 'perfect'
-      const diveAge = diveActive ? (animTick-diveTick+1)/120 : -1
+      const diveAge = diveActive ? (animTick-diveTick+1)/HZ : -1
       if (diveActive && frame.tick === diveTick && !frame.coastTick) {
         scuff(drawX,drawZ,runnerYaw,1.32)
         if (perfect) spawnBurst(drawX,.31,drawZ,low ? 4 : 8,5.6,0x35e8ff,0xffe46b)
@@ -2320,10 +2322,11 @@ export function createPark(low: boolean): Park {
       if (p.age >= 1) continue
       p.age = Math.min(1,p.age+dt*(p.clay ? 2.95 : 2.4))
       const t = p.age, drift = 1-(1-t)**2
-      const size = ((p.clay ? .34*p.clay : .65)+1.75*t)*Math.sqrt(1-t)
-      dummy.position.set(p.x+p.dx*drift,.09+(.28+.13*p.clay)*t,p.z+p.dz*drift)
-      dummy.rotation.set(-.9,0,p.clay ? p.dx*.25 : 0)
-      dummy.scale.set(size,size*(p.clay ? .51 : .69),1)
+      const size = (p.clay ? .58*p.clay+2.18*t : .65+1.75*t)*Math.sqrt(1-t)
+      dummy.position.set(p.x+p.dx*drift,.12+(.28+.17*p.clay)*drift,p.z+p.dz*drift)
+      // Fan overlapping clouds in different planes for both foul-line and overhead views.
+      dummy.rotation.set(-.85,p.clay ? (i%3-1)*1.04 : 0,p.clay ? p.dx*.25 : 0,'YXZ')
+      dummy.scale.set(size,size*.69,1)
       dummy.updateMatrix()
       dust.setMatrixAt(clouds,dummy.matrix)
       dust.setColorAt(clouds++,tmpCol.setHex(p.clay ? (i%2 ? 0xf7bd86 : 0xd78144) : 0xfff1c5))
