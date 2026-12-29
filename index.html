@@ -18,6 +18,9 @@
 <div id="title"></div>
 <main id="game" data-mode="loading">
   <div id="field"></div>
+  <div id="flash" aria-hidden="true"></div>
+  <div id="impact" aria-hidden="true"></div>
+  <div id="scout" hidden><span></span><b></b></div>
   <header>
     <div class="brand">
       <svg viewBox="0 0 78 66" aria-hidden="true">
@@ -49,8 +52,13 @@
     <div id="console">
       <div id="meter">
         <div id="labels"><span>3rd <em>early</em></span><span>2nd <em>on time</em></span><span>1st <em>late</em></span></div>
-        <div id="rail"><i></i><i></i><i></i><s id="last" hidden></s><b id="needle"></b></div>
+        <div id="rail">
+          <i></i><i></i><i></i>
+          <span class="lift"></span><span class="lift"></span>
+          <s id="last" hidden></s><b id="needle"></b>
+        </div>
         <div id="power" aria-hidden="true"><i></i></div>
+        <div id="key"><span>Full lean ◆ Home run</span><span id="previous"></span></div>
       </div>
       <button id="swing" disabled><span>Loading park…</span><kbd>Space</kbd></button>
       <div id="hint">Hold to pitch · Release to swing</div>
@@ -61,7 +69,8 @@
 <dialog id="how-to-play" closedby="any" aria-labelledby="how-title">
   <h2 id="how-title">Rules &amp; controls</h2>
   <p><b>Hold Space or press the field</b> to start the pitch. Release when the white marker crosses a colored zone. Early aims for third, center for second, late for first.</p>
-  <p>Aim for the middle of each zone. For a softer shot, tap quickly to start the pitch, then hold and release closer to contact.</p>
+  <p>Aim for the middle of each zone. For a home run, hold from the start and release on a <b>gold diamond</b> between zones. Miss the gap and you risk a fair out. The small white triangle marks your last swing.</p>
+  <p>For a softer shot, tap quickly to start the pitch, then hold and release closer to contact.</p>
   <p><b>Watch for inside pitches.</b> Bail with Esc or slide your finger up to take a strike. Lean too long and your batter gets first posthumously.</p>
   <p><b>Drop all ten</b> to secure the base. Leave pins up and the defense bowls them back. Beat the last pin to stay safe. A tie is yours. Optional: tap once in the gold zone near arrival for a clutch head-first dive.</p>
   <p>Score runs by crossing home. A fair miss is an out. Three strikes make an out. Three outs or nine deaths end the inning. Press <kbd>R</kbd> for instant replay or <kbd>M</kbd> to toggle sound.</p>
