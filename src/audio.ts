@@ -1,5 +1,6 @@
 import type {BallWeight, Frame, GameEvent, Vec} from './contracts'
 import {createStandSound} from './standSound'
+import {playFoley, type Foley} from './foley'
 
 const MAX_VOICES = 48
 const PIN_GAP = 0.012
@@ -1299,7 +1300,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     raceSwell = false
   }
 
-  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail' | 'smashPing' | 'raid' | 'flight') {
+  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail' | 'smashPing' | 'raid' | 'flight' | Foley) {
     const next = ready()
     if (!next || silenced) return
     const t = next.ctx.currentTime
@@ -1311,7 +1312,8 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     else if (kind === 'swipe') swipeSwoosh(next, t)
     else if (kind === 'bail') bailCue(next, t)
     else if (kind === 'smashPing') smashPing(next, t)
-    else shiftCue(next, t)
+    else if (kind === 'shift') shiftCue(next, t)
+    else return playFoley(next.ctx,next.sfx,kind)
   }
 
   return {unlock, mute, pause, event, sync, fanfare, dispose}

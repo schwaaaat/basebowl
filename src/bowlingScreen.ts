@@ -1,7 +1,10 @@
 import { RAID_MS, renderRaid } from './raid'
 import { FLIGHT_MS, renderFlight } from './flight'
+import { EPISODE_MS, episodes, type Episode } from './channel'
+import type { Foley } from './foley'
 
 export type BowlingClip =
+  | 'short'
   | 'clear' // ALL TEN!
   | 'turkey' // TURKEY!
   | 'death' // POSTHUMOUS FIRST!
@@ -17,6 +20,7 @@ export type BowlingClip =
   | 'flight' // ten-pin aerial strike
 
 export type BowlingScreenOpts = {
+  episode?: Episode
   seed?: number
   headline?: string
   subtitle?: string
@@ -31,7 +35,7 @@ export type BowlingScreen = {
 }
 
 export const CLIP_DURATION_MS = 2600
-const durationFor = (clip:BowlingClip) => clip === 'raid' ? RAID_MS : clip === 'flight' ? FLIGHT_MS : CLIP_DURATION_MS
+const durationFor = (clip:BowlingClip) => clip === 'short' ? EPISODE_MS : clip === 'raid' ? RAID_MS : clip === 'flight' ? FLIGHT_MS : CLIP_DURATION_MS
 export const BOWLING_CLIPS: readonly BowlingClip[] = [
   'clear',
   'turkey',
@@ -2130,6 +2134,27 @@ export function renderBowlingFrame(
 
   let impactFlash = 0
   switch (clip) {
+    case 'short': {
+      const ep=opts?.episode??episodes[0]
+      ctx.save()
+      ctx.scale(w/360,h/270)
+      ctx.lineJoin=ctx.lineCap='round'
+      ctx.save()
+      ep.draw(ctx,nt)
+      ctx.restore()
+      const appear=clamp((nt-.63)/.073,0,1)
+      if(appear>0){
+        ctx.font='italic 900 64px Impact, "Arial Black", sans-serif'
+        const ratio=Math.min(1,282/ctx.measureText(ep.title).width)
+        ctx.translate(176,209)
+        ctx.scale(ratio,1)
+        drawChromeWordArt(ctx,ep.title,0,0,appear,{
+          size:64, hueMid:'#ffe363', hueBot:'#ff722d', extrudeCol:'#c51b37',tilt:-.045,
+        })
+      }
+      ctx.restore()
+      break
+    }
     case 'raid':
     case 'flight': {
       const render = clip === 'raid' ? renderRaid : renderFlight
@@ -2234,7 +2259,7 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-export function createBowlingScreen(host: HTMLElement, playTrack?:(clip:'raid'|'flight')=>void | (()=>void)): BowlingScreen {
+export function createBowlingScreen(host: HTMLElement, playTrack?:(clip:'raid'|'flight'|Foley)=>void | (()=>void)): BowlingScreen {
   let active = false
   let stopTrack: (()=>void) | void
   let disposed = false
@@ -2332,6 +2357,8 @@ export function createBowlingScreen(host: HTMLElement, playTrack?:(clip:'raid'|'
     clearTimers()
     active = true
     root.dataset.clip = clip
+    if(opts?.episode)root.dataset.episode=opts.episode.title
+    else delete root.dataset.episode
     const duration = durationFor(clip)
     root.classList.add('on')
 
@@ -2345,6 +2372,7 @@ export function createBowlingScreen(host: HTMLElement, playTrack?:(clip:'raid'|'
 
     const start = typeof performance !== 'undefined' ? performance.now() : Date.now()
     if (clip === 'raid' || clip === 'flight') stopTrack = playTrack?.(clip)
+    if (clip === 'short' && opts?.episode) stopTrack = playTrack?.(opts.episode.sound)
     const step = (now: number) => {
       if (!active || disposed) return
       const elapsed = now - start

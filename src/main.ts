@@ -20,6 +20,7 @@ import { createAudio } from './audio'
 import raidTrack from './raid.mp3?inline'
 import flightTrack from './flight.mp3?inline'
 import { createBowlingScreen, sideBySide, type BowlingClip } from './bowlingScreen'
+import { schedule, type Cue } from './channel'
 import { BUILD_VERSION } from './version'
 import { battingCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
 import { dailySeed,loadCareer,recordInning,saveCareer } from './stats'
@@ -125,7 +126,7 @@ async function start(){
     review.reset()
   }
   const crt=createBowlingScreen(game,clip=>audio.fanfare(clip))
-  let pendingClip:BowlingClip|undefined, splitLabel='', clipAge=0
+  let pendingClip:BowlingClip|Cue|undefined, splitLabel='', clipAge=0
   function dismissClip(){
     endReview()
     pendingClip=undefined
@@ -146,12 +147,22 @@ async function start(){
       if(elapsed<HZ || (v && Math.hypot(v.x,v.y,v.z)>.85))return
     }
     const count=frame.fanHits?.length??0
-    crt.play(pendingClip,{seed,count,subtitle:pendingClip==='split'?splitLabel+' · DAD KEPT THE HOUSE'
-      :pendingClip==='cleanExit'?'PARKING LOT TOTALED · ZERO FAN BONUS'
-      :pendingClip==='fielderDown'?'NO SPARE ATTEMPT FORTHCOMING'
-      :pendingClip==='homer'?count ? count+' DOWN · '+(count===1?'SINGLE SEAT AVAILABLE':'GROUP RATE STILL APPLIES'):'THE NET WAS AN ADD-ON'
-      :undefined})
+    // Only count a visit once the play and any replay have finished.
+    const cue=pendingClip
     pendingClip=undefined
+    if(cue!=='twin' && cue!=='raid' && cue!=='flight' && cue!=='short'){
+      const key='tv.'+cue
+      const visit=load(key)
+      const episode=schedule(cue,visit)
+      save(key,visit+1)
+      if(episode)return crt.play('short',{episode,seed,count})
+      if(cue==='miss'||cue==='whiff'||cue==='safe')return
+    }
+    crt.play(cue,{seed,count,subtitle:cue==='split'?splitLabel+' · DAD KEPT THE HOUSE'
+      :cue==='cleanExit'?'PARKING LOT TOTALED · ZERO FAN BONUS'
+      :cue==='fielderDown'?'NO SPARE ATTEMPT FORTHCOMING'
+      :cue==='homer'?count ? count+' DOWN · '+(count===1?'SINGLE SEAT AVAILABLE':'GROUP RATE STILL APPLIES'):'THE NET WAS AN ADD-ON'
+      :undefined})
   }
   const params=new URLSearchParams(location.search)
   const requested=params.get('seed')
@@ -467,7 +478,7 @@ async function start(){
       :play.result==='safe' && sim.frame.dive?.quality==='perfect'?'dive'
       :splitLabel?'split'
       :play.result==='clear' && seed%2===1?'flight'
-      :['clear','homer','death','foul','out'].includes(play.result)?play.result as BowlingClip:undefined
+      :play.result==='taken'?undefined:play.result
     const runs=state.runs-beforeState.runs
     const title=state.outs>beforeState.outs && beforeState.strikes===2 && ['whiff','taken','foul'].includes(play.result)
       ? 'Strikeout' : play.result==='homer' && sim.frame.cleanExit ? 'Out of the park!' : headlines[play.result]

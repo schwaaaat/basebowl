@@ -1,0 +1,33 @@
+import {factory,renderFactory} from './factory'
+import type {Foley} from './foley'
+
+export type Cue = 'clear'|'foul'|'death'|'homer'|'out'|'safe'|'split'|'dive'|'turkey'|'cleanExit'|'fielderDown'|'miss'|'whiff'
+type Story = {title:string,cue:Cue,sound:Foley}
+export type Episode = Story & {series:string,draw:(c:CanvasRenderingContext2D,t:number)=>void}
+export const EPISODE_MS=4000
+
+function pack(series:string,stories:readonly Story[],draw:(c:CanvasRenderingContext2D,index:number,t:number)=>void):Episode[]{
+  return stories.map((story,i)=>({...story,series,draw:(c,t)=>draw(c,i,t)}))
+}
+
+const shows=[
+  pack('Risk Management',factory,renderFactory),
+]
+// Interleave the production units. Seeing the same ruling several times in a
+// row should still change the art direction and type of joke.
+export const episodes:Episode[]=[]
+for(let i=0;i<Math.max(...shows.map(p=>p.length));i++){
+  for(const group of shows)if(group[i])episodes.push(group[i])
+}
+
+// Existing clips open each cycle. Routine outcomes get quiet turns in
+// between shorts. Separate counters never consume the game's random stream.
+export function schedule(cue:Cue,visit:number){
+  const choices=episodes.filter(e=>e.cue===cue)
+  if(!choices.length)return
+  if(cue==='safe'||cue==='miss'||cue==='whiff'){
+    if(visit%3!==0)return
+    return choices[Math.floor(visit/3)%choices.length]
+  }
+  return choices[visit%(choices.length+1)-1]
+}
