@@ -104,26 +104,35 @@ const flight = {
   12:{homer:.88,rise:1,drive:1},
   16:{homer:.9,rise:.985,drive:1},
 }
-function liveLaunch(frame:Frame, variation:number, carryZone?:PitchZone){
+function liveLaunch(frame:Frame, variation:number, carryZone:PitchZone|undefined, batting:boolean){
   const offset = frame.tick-(frame.contactTick??CONTACT)
   const lane = Math.round(offset/SIDE)
   const error = offset-lane*SIDE
-  const gap = Math.abs(error)>BAND
+  // One tick beyond a rack band, the bat can still clip the outside row.
+  // Keep the old flight for showcase locks and the AI facing a player pitch.
+  const edge = batting && Math.abs(error)===BAND+1
+  const gap = Math.abs(error)>BAND && !edge
   const weight = frame.weight??12, profile = weights[weight], power = frame.lean
   const target = center((2-lane) as Base)
-  // Second is 24 m away and the others 17, so its aim is held tighter. Every step off
-  // centre leaves an easier spare: a wide graze is hard to pick up and would pay best.
+  // Second is 24 m away and the others 17, so its aim is held tighter.
   // Later than first starts behind the plate, close to the foul line, so it gets less rope.
-  const aim = gap ? (batAngle(CONTACT+offset)-lane*Math.PI/4)*(.55+.05*Math.abs(error)) : error*(lane===0?.0045:offset>SIDE?.0035:.0065)
-  // A weak lock costs a little speed and control, never the whole swing.
-  const scatter = variation*(gap?.037:.016+.015*Math.sqrt(1-power))
+  // The outside pins are 1.41 m off center at the back of the rack.
+  // With 0.625 m combined radii, a 2 m glancing line can break either way.
+  const aim = gap ? (batAngle(CONTACT+offset)-lane*Math.PI/4)*(.55+.05*Math.abs(error))
+    : edge ? Math.sign(error)*Math.atan2(2,distance(frame.ball,target)+.82)
+    : error*(lane===0?.0045:offset>SIDE?.0035:.0065)
+  // A loaded swing through the barrel adds up to 2.4 m/s and holds the
+  // same lateral spread at the distant rack. Quick swings keep their drive.
+  const square = batting ? Math.max(0,1-Math.abs(error)/4)*Math.max(0,(power-.65)/.35) : 0
+  const scatter = variation*(gap?.037:.016+.015*Math.sqrt(1-power)-(lane===0?.005*square:0))
   const angle = Math.atan2(target.x-frame.ball.x,frame.ball.z-target.z)+aim+scatter+(frame.spin??0)*.018
   const carry = carryZone==='outside' && lane===1 ? 1.05 : carryZone==='middle' && lane===0 ? 1.03 : 1
   const diamond = Math.abs(Math.abs(offset)-9)<=1
   const homer = diamond && power>=flight[weight].homer
+  const drive = 12+(1-.35*(1-power))*(18+(gap||lane?0:12*Math.max(0,1-Math.abs(offset)/14)))
   const speed = homer ? 30*profile.exit
-    : (12+(1-.35*(1-power))*(18+(gap||lane?0:12*Math.max(0,1-Math.abs(offset)/14))))*(1-.025*Math.abs(error))*carry*flight[weight].drive
-  const lift = Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*power*profile.loft*19
+    : (drive+2.4*square)*(1-.025*Math.abs(error))*carry*flight[weight].drive
+  const lift = edge ? 0 : Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*power*profile.loft*19
   return {x:Math.sin(angle)*speed,y:homer?flight[weight].rise*(21.5+variation):lift,z:-Math.cos(angle)*speed}
 }
 
@@ -132,6 +141,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
   const random = Math.imul(seed ^ 0x51ac,0x9e3779b1) >>> 0
   const variation = random/2**31-1
   let carryZone:PitchZone|undefined
+  let batting = false
   let pitchX:number, aimX:number, contactTick:number
   let dead = new Set(opts.deadFans)
   let pachinko:PachinkoState|undefined
@@ -141,6 +151,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     fielder:{x:0,y:0,z:-18},runner:{...home},lean:0,inside:false,events:[],
   }
   function configure({shift,pitchZone:override,weight,pitch}:Options){
+    batting = seed>1000 && !pitch
     if(shift){
       frame.shift = shift
       frame.fielder = {...SHIFT_POS[shift]}
@@ -242,13 +253,17 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       emit('swing',{power:frame.lean})
       if(Math.abs(t-contactTick)<=WINDOW){
         hit = t
-        const velocity = (live()?liveLaunch:launch)(frame,variation,carryZone)
+        const velocity = live() ? liveLaunch(frame,variation,carryZone,batting) : launch(frame,variation,carryZone)
         ball.setTranslation(frame.ball,true)
         ball.applyImpulse({x:velocity.x*ball.mass(),y:velocity.y*ball.mass(),z:velocity.z*ball.mass()},true)
         frame.ballVel = {...ball.linvel()}
         const offset = t-contactTick
         const error = offset-Math.round(offset/SIDE)*SIDE
-        emit('contact',{power:frame.lean,weight:frame.weight,quality:Math.max(0,1-Math.abs(error)/(SIDE/2))})
+        // A diamond is a deliberate target, too. Give a centered drive the
+        // same crack and camera response as a centered shot at a rack.
+        const diamondError = Math.abs(Math.abs(offset)-SIDE/2)
+        const timing = batting && diamondError<=1 ? diamondError : Math.abs(error)
+        emit('contact',{power:frame.lean,weight:frame.weight,quality:Math.max(0,1-timing/(SIDE/2))})
         return frame
       }
     }
