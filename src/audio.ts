@@ -45,9 +45,16 @@ export function createAudio() {
   let deathTimer = 0
   let ballWeight: BallWeight = 12
   let lastFanHitAt = -1
+  let lastBoundsAt = -1
+  let lastCrowdAt = -1
   let arrowTick = 0
   let powerLatched = false
+  let rollDuck = 0
   const timers = new Set<number>()
+
+  function readLevel() {
+    try { level = Math.min(1, Math.max(0, Number(localStorage.getItem('dbl.volume') ?? 100) / 100)) } catch {}
+  }
 
   function asWeight(value: BallWeight | undefined): BallWeight | null {
     return value === 8 || value === 12 || value === 16 ? value : null
@@ -101,7 +108,7 @@ export function createAudio() {
     const n = Math.min(1, Math.max(0, speed / 18))
     const light = ballWeight === 8
     const heavy = ballWeight === 16
-    const peak = (light ? 0.014 : heavy ? 0.028 : 0.018) + n * (light ? 0.05 : heavy ? 0.078 : 0.062)
+    const peak = ((light ? 0.014 : heavy ? 0.028 : 0.018) + n * (light ? 0.05 : heavy ? 0.078 : 0.062)) * (rollDuck > 0 ? 0.38 : 1)
     const filter = (light ? 172 : heavy ? 96 : 140) + n * (light ? 124 : heavy ? 82 : 110)
     const wood = (light ? 146 : heavy ? 76 : 118) + n * (light ? 50 : heavy ? 26 : 42)
     const body = (light ? 232 : heavy ? 138 : 196) + n * (light ? 54 : heavy ? 32 : 48)
@@ -236,12 +243,14 @@ export function createAudio() {
       startRoll(bus)
     }
     if (bus.ctx.state === 'suspended') void bus.ctx.resume()
+    readLevel()
     applyMaster()
     applyCrowd()
   }
 
   function mute(value: boolean) {
     muted = value
+    readLevel()
     applyMaster()
     applyCrowd()
     if (muted) applyRoll(0, false)
@@ -531,6 +540,7 @@ export function createAudio() {
   }
 
   function mapleTick(next: Bus, t: number, freq: number, peak: number) {
+    rollDuck = 8
     tone(next, t, freq, 'triangle', peak, 0.0012, 0.028)
     tone(next, t, freq * 2.02, 'sine', peak * 0.28, 0.001, 0.018)
     burst(next, t, peak * 0.7, 0.016, freq * 1.6, 3.2)
@@ -629,6 +639,8 @@ export function createAudio() {
     burst(next, t + 0.03, peak * 0.7, decay * 0.85, 1180, 0.6)
     if (!bus || muted || silenced) return
     const now = next.ctx.currentTime
+    if (now - lastCrowdAt < 0.22 && peak < 0.15) return
+    lastCrowdAt = now
     next.crowd.gain.cancelScheduledValues(now)
     next.crowd.gain.setTargetAtTime(Math.min(0.2, STADIUM + peak * 1.6), now, 0.05)
     next.crowd.gain.setTargetAtTime(STADIUM, now + decay * 0.55, 0.22)
@@ -647,10 +659,13 @@ export function createAudio() {
     if (safe) {
       tone(next, t, 392, 'triangle', 0.09, 0.006, 0.07)
       tone(next, t + 0.09, 523, 'sine', 0.08, 0.005, 0.09)
+      burst(next, t, 0.08, 0.04, 360, 1.05, 'lowpass')
+      tone(next, t, 148, 'sine', 0.07, 0.003, 0.045)
       cheer(next, t, 0.07, 0.22)
     } else {
       tone(next, t, 196, 'triangle', 0.1, 0.005, 0.08)
       tone(next, t + 0.1, 147, 'sine', 0.11, 0.006, 0.1)
+      burst(next, t, 0.08, 0.05, 1680, 2.1)
       burst(next, t, 0.06, 0.12, 260, 0.7, 'lowpass')
     }
   }
@@ -664,8 +679,11 @@ export function createAudio() {
     fallen = 0
     fallenIds.clear()
     lastFanHitAt = -1
+    lastBoundsAt = -1
+    lastCrowdAt = -1
     arrowTick = 0
     powerLatched = false
+    rollDuck = 0
   }
 
   function markResult() {
@@ -724,7 +742,12 @@ export function createAudio() {
     if (e.kind === 'pitch') {
       applyCrowd()
       applyRoll(9, true)
-      burst(next, t, 0.12, 0.16, 220, 0.6, 'lowpass')
+      const light = ballWeight === 8
+      const heavy = ballWeight === 16
+      burst(next, t, heavy ? 0.16 : 0.11, heavy ? 0.2 : 0.14, heavy ? 150 : light ? 280 : 220, 0.6, 'lowpass')
+      tone(next, t, heavy ? 58 : light ? 124 : 84, 'sine', heavy ? 0.17 : 0.1, 0.003, heavy ? 0.13 : 0.07)
+      if (light) burst(next, t, 0.055, 0.035, 1900, 1.7)
+      if (heavy) tone(next, t, 42, 'sine', 0.12, 0.004, 0.16)
       return
     }
     if (silenced && e.kind !== 'death') return
@@ -769,35 +792,44 @@ export function createAudio() {
         returning = false
         applyRoll(0, false)
         tension(next)
-        burst(next, t, 0.14, 0.05, 320, 1.1, 'lowpass')
-        tone(next, t, 140, 'sine', 0.12, 0.003, 0.05)
+        burst(next, t, 0.16, 0.045, 420, 1.2, 'lowpass')
+        tone(next, t, 156, 'triangle', 0.11, 0.002, 0.04)
+        burst(next, t + 0.018, 0.07, 0.045, 980, 1.5)
         break
       case 'return':
         returning = true
         pitching = false
         applyRoll(14, true)
         tension(next)
-        whoosh(next, t, 0.16, 640)
-        burst(next, t, 0.12, 0.1, 280, 0.7, 'lowpass')
+        whoosh(next, t, 0.18, 520)
+        burst(next, t, 0.14, 0.12, 180, 0.65, 'lowpass')
+        tone(next, t, 74, 'sine', 0.12, 0.004, 0.09)
         break
       case 'arrival':
-        tone(next, t, 180, 'sine', 0.14, 0.004, 0.06)
-        burst(next, t, 0.1, 0.05, 260, 0.9, 'lowpass')
+        tone(next, t, 148, 'triangle', 0.13, 0.002, 0.05)
+        burst(next, t, 0.12, 0.045, 340, 1.0, 'lowpass')
+        tone(next, t + 0.018, 92, 'sine', 0.08, 0.003, 0.05)
         break
       case 'bounds':
-        burst(next, t, 0.16, 0.07, 480, 1.3)
-        tone(next, t, 210, 'triangle', 0.08, 0.003, 0.05)
+        if (lastBoundsAt >= 0 && t - lastBoundsAt < 0.08) break
+        lastBoundsAt = t
+        burst(next, t, 0.15, 0.065, 520, 1.35)
+        tone(next, t, 196, 'triangle', 0.075, 0.003, 0.045)
+        burst(next, t + 0.012, 0.05, 0.05, 180, 0.6, 'lowpass')
         break
       case 'whiff':
         pitching = false
         applyRoll(0, false)
-        whoosh(next, t, 0.18, 1100)
+        whoosh(next, t, 0.16, 1320)
+        burst(next, t, 0.07, 0.05, 2500, 0.65)
+        tone(next, t + 0.018, 760, 'triangle', 0.032, 0.002, 0.028)
         break
       case 'taken':
         pitching = false
         applyRoll(0, false)
-        burst(next, t, 0.12, 0.04, 380, 1.2, 'lowpass')
-        tone(next, t, 160, 'sine', 0.1, 0.003, 0.04)
+        burst(next, t, 0.14, 0.042, 270, 1.15, 'lowpass')
+        tone(next, t, 112, 'sine', 0.13, 0.003, 0.05)
+        burst(next, t + 0.012, 0.08, 0.028, 640, 1.45)
         break
       case 'foul':
         contacted = true
@@ -805,10 +837,13 @@ export function createAudio() {
         applyRoll(0, false)
         contact(next, t, Math.min(power, 0.55), Math.min(quality, 0.45), asWeight(e.weight) ?? ballWeight)
         burst(next, t + 0.04, 0.1, 0.06, 700, 1.1)
+        burst(next, t + 0.05, 0.1, 0.13, 920, 0.52, 'bandpass', 260)
         break
       case 'miss':
         markResult()
-        burst(next, t, 0.1, 0.1, 300, 0.7, 'lowpass')
+        burst(next, t, 0.1, 0.08, 300, 0.7, 'lowpass')
+        tone(next, t, 96, 'sine', 0.08, 0.004, 0.06)
+        burst(next, t + 0.07, 0.055, 0.055, 230, 0.58, 'lowpass')
         break
       case 'death':
         hushRoll()
@@ -840,9 +875,11 @@ export function createAudio() {
         break
       case 'homer':
         markResult()
-        organ(next, t, 220, 1.08)
-        organ(next, t + 0.18, 277.2, 0.86)
-        roar(next, t)
+        whoosh(next, t, 0.13, 860)
+        burst(next, t, 0.09, 0.07, 1500, 0.58)
+        organ(next, t + 0.04, 220, 1.08)
+        organ(next, t + 0.22, 277.2, 0.86)
+        roar(next, t + 0.02)
         break
       case 'clear':
         markResult()
@@ -931,6 +968,7 @@ export function createAudio() {
     lastTick = frame.tick
     if (frame.powerLocked != null) powerLatched = true
     approachCadence(frame, prevZ)
+    if (rollDuck > 0) rollDuck--
 
     if (muted || silenced || frame.play) {
       applyRoll(0, false)
@@ -993,8 +1031,11 @@ export function createAudio() {
     fallenIds.clear()
     ballWeight = 12
     lastFanHitAt = -1
+    lastBoundsAt = -1
+    lastCrowdAt = -1
     arrowTick = 0
     powerLatched = false
+    rollDuck = 0
   }
 
   function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail') {
