@@ -1,5 +1,6 @@
 import {BASES,FENCE,center,type BoardState,type Frame,type Inning,type PitchPreview} from './contracts'
 import {timingColors,timingStops} from '../art/textures'
+import {computeReleaseVisual,ARROW_PLATEAU_TICKS} from './laneTiming'
 import {allBleacherSeats} from './bleachers'
 import {sampleLaneCurve} from './swipe'
 
@@ -56,10 +57,11 @@ export function followPlay(){
 // Draw the same two physical targets as the park, using the actual ball
 // position. The arrows and bands stay put when the ball weight changes.
 function paintLane(g:CanvasRenderingContext2D,f:Frame,scale:number){
-  const z=f.ball.z,aim=f.powerLocked!==undefined || z>-4.1
+  const timing=computeReleaseVisual(f.tick,f.contactTick)
+  const z=timing.plateZ,aim=f.powerLocked!==undefined || timing.arrowDelta>12
   g.save()
   g.globalAlpha=aim?.46:1
-  g.fillStyle=Math.abs(z+5.05)<.34?'#fff':'#ffdb41'
+  g.fillStyle=Math.abs(timing.arrowDelta)<=ARROW_PLATEAU_TICKS?'#fff':'#ffdb41'
   for(let i=-3;i<=3;i++){
     const x=i*.32,y=-5.05-.12*Math.abs(i)
     g.beginPath();g.moveTo(x,y+.24);g.lineTo(x-.15,y-.23);g.lineTo(x+.15,y-.23);g.closePath()

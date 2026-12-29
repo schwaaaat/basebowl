@@ -6,6 +6,7 @@ import { COURSE, freshDuel, freshRush, multiplier, rounds, scoreShot, scoreTurn,
 import { CAMPAIGN } from './campaign'
 import { nextChallenge } from './challenges'
 import { controller } from './pad'
+import { ARROW_PLATEAU_TICKS, computeReleaseVisual } from './laneTiming'
 import { dashWindow } from './engine'
 import { decodeSwipe,type SwipeSample } from './swipe'
 import { formatReelSummary,freshReel,recordHighlight } from './highlights'
@@ -928,27 +929,24 @@ async function start(){
       else setCue('danger','Bail!')
     }
     else if(locked){
-      const offset=f.tick+1-(f.contactTick??CONTACT)
-      const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE)))
-      const onPlate=Math.abs(offset)<=WINDOW
-      const label=Math.abs(Math.abs(offset)-SIDE/2)<=1?'◆ HR':['3B','2B','1B'][lane+1]
-      setCue(pct>=95?'crush':'aim',onPlate?label+' · Release!':offset<0?'Release on band!':'Late',pct)
+      const aim=computeReleaseVisual(f.tick,f.contactTick)
+      const label=aim.isHomerGap?'◆ HR':aim.targetBase+'B'
+      setCue(pct>=95?'crush':'aim',aim.inWindow?label+' · Release!':aim.releaseOffset<0?'Release on band!':'Late',pct)
     }
     else if(input.holdTick!==Infinity)setCue('aim','Release on band!')
     else{
       const late=f.tick-arrowTick(f)
       if(late>=14)setCue('aim','Tap on a band!')
-      else setCue(Math.abs(late)<=6?'now':'arrows','Hold at arrows')
+      else setCue(Math.abs(late)<=ARROW_PLATEAU_TICKS?'now':'arrows','Hold at arrows')
     }
   }
   function meter(f:Frame){
     const ct=f.contactTick??CONTACT
-    const t=f.tick+1-ct
     scouting(f)
     $('#needle').style.left=needleX(f.tick,ct)+'%'
     powerBar.style.width=Math.round(Math.max(0,Math.min(1,input.power??f.lean))*100)+'%'
-    const zone=t>=-24&&t<=-12?'3':t>=-6&&t<=6?'2':t>=12&&t<=24?'1':''
-    if(zone)meterEl.dataset.zone=zone
+    const zone=computeReleaseVisual(f.tick,ct).targetBase
+    if(zone)meterEl.dataset.zone=String(zone)
     else meterEl.removeAttribute('data-zone')
     if(!replaying && f.inside && f.tick>=44 && !input.bailTick && input.releaseTick===null){
       game.classList.add('danger')

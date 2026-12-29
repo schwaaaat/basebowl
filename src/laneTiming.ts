@@ -2,7 +2,8 @@ import { CONTACT, type Base } from './contracts'
 
 export const RELEASE_WINDOW = 24
 export const RACK_SPACING = 18
-export const RACK_HALF_BAND = 6
+// Six ticks either way, plus the one-tick glancing edge on the inside.
+export const RACK_HALF_BAND = 7
 export const ARROW_BASE_TICK = 115
 export const ARROW_PLATEAU_TICKS = 4
 export const ARROW_TARGET_Z = -5.05
@@ -18,7 +19,7 @@ export type ReleaseVisual = {
   strip: TimingStrip
   /** Target base rack (3, 2, 1) when on a rack band inside the window, else null. */
   targetBase: Base | null
-  /** True when inside the window on either HR gap (-11..-7 or +7..+11). */
+  /** True when inside the window on either HR gap (-10..-8 or +8..+10). */
   isHomerGap: boolean
   /** Visual lane Z mapped onto timingStops [-1.9, -0.9, -0.45, 0.45, 0.9, 1.9]. */
   plateZ: number
@@ -42,13 +43,13 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t
 }
 
-/** Exact engine band for a release offset (racks centered at -18, 0, +18 ±6; HR gaps centered at -9, +9). */
+/** Show the gold diamond only when the swing can lift the ball for a homer. */
 export function stripForReleaseOffset(releaseOffset: number): TimingStrip {
-  if (releaseOffset <= -RACK_SPACING + RACK_HALF_BAND) return 0 // [-24, -12] -> 3B
-  if (releaseOffset < -RACK_HALF_BAND) return 1                 // (-12, -6)  -> ◆ HR left
-  if (releaseOffset <= RACK_HALF_BAND) return 2                 // [-6, +6]   -> 2B
-  if (releaseOffset < RACK_SPACING - RACK_HALF_BAND) return 3   // (+6, +12)  -> ◆ HR right
-  return 4                                                      // [+12, +24] -> 1B
+  if (releaseOffset <= -RACK_SPACING + RACK_HALF_BAND) return 0
+  if (releaseOffset < -RACK_HALF_BAND) return 1
+  if (releaseOffset <= RACK_HALF_BAND) return 2
+  if (releaseOffset < RACK_SPACING - RACK_HALF_BAND) return 3
+  return 4
 }
 
 /**
@@ -65,19 +66,10 @@ export function plateZForReleaseOffset(releaseOffset: number): number {
   if (releaseOffset > RELEASE_WINDOW) {
     return 1.92 + (releaseOffset - RELEASE_WINDOW) * stepZ
   }
-  if (releaseOffset <= -12) {
-    return lerp(-1.86, -0.94, (releaseOffset + 24) / 12)
-  }
-  if (releaseOffset < -6) {
-    return lerp(-0.85, -0.5, (releaseOffset + 11) / 4)
-  }
-  if (releaseOffset <= 6) {
-    return lerp(-0.41, 0.41, (releaseOffset + 6) / 12)
-  }
-  if (releaseOffset < 12) {
-    return lerp(0.5, 0.85, (releaseOffset - 7) / 4)
-  }
-  return lerp(0.94, 1.86, (releaseOffset - 12) / 12)
+  const d=Math.abs(releaseOffset)
+  const z=d<=7 ? .41*d/7 : d<=10 ? lerp(.5,.85,(d-8)/2)
+    : d<=18 ? lerp(.94,1.4,(d-11)/7) : lerp(1.4,1.86,(d-18)/6)
+  return Math.sign(releaseOffset)*z
 }
 
 /**
