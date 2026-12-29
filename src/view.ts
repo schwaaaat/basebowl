@@ -1,4 +1,5 @@
 import * as T from 'three'
+import {maplePass} from './maple'
 import {strike, closeRace} from './impact'
 import { center,CONTACT,type Base,type BoardState,type Frame,type Inning,type Park,type PitchPreview } from './contracts'
 import { sampleLaneCurve } from './swipe'
@@ -15,6 +16,14 @@ export function createView(host:HTMLElement){
   renderer.shadowMap.enabled=!low
   renderer.shadowMap.type=T.PCFShadowMap
   const park:Park=createPark(low)
+  const maple=low?undefined:maplePass(renderer,park.scene)
+  window.addEventListener('pagehide',e=>{
+    if(e.persisted)return
+    window.removeEventListener('resize',resize)
+    maple?.dispose()
+    park.dispose()
+    renderer.dispose()
+  },{once:false})
   let pitching=false,previewing=false
   // Older parks have a bare maple lane. Defer to the park once it owns these graphics.
   const guide=park.setPitchPreview?null:laneGuide(park.scene)
@@ -193,6 +202,7 @@ export function createView(host:HTMLElement){
       if(dt>.032 && dt<.25)slow++;else slow=Math.max(0,slow-1)
       if(slow>22 && scale>.71){scale=Math.max(.7,scale*.78);resize();slow=0}
       if(f.play)park.aftermath(f,aftermath+=dt)
+      maple?.draw(f,camera)
       renderer.render(park.scene,camera)
     }
   }

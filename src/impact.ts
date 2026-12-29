@@ -21,8 +21,9 @@ export function closeRace(f:Frame){
     standing++
     if(p.rot.x**2+p.rot.z**2>.025)tipping=true
   }
-  const inbound=v && dx*v.x+dz*v.z>0 && dx*dx+dz*dz<36
-  return standing<=3 && (tipping || !!inbound || dx*dx+dz*dz<6.25)
+  const moving=v && Math.hypot(v.x,v.z)>1.5
+  const inbound=moving && dx*v.x+dz*v.z>0 && dx*dx+dz*dz<36
+  return standing<=3 && (tipping || !!inbound || (!!moving && dx*dx+dz*dz<6.25))
 }
 
 // A short, silent broadcast angle from actual simulation samples. No second
