@@ -385,9 +385,15 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
 
   function checkFielder(){
     const {ball:p,fielder,ballVel:v,tick} = frame
-    if(!v || p.y>1.85 || distance(p,fielder)>radius+.44) return
+    if(!v || p.y>1.85) return
     const speed = Math.hypot(v.x,v.z)
-    if(speed<13) return
+    const d = distance(p,fielder)
+    const airborne = p.y>radius+.08 && speed>=18 && d<=radius+.38
+    const sideShift = (frame.shift==='left' || frame.shift==='right') && speed>=22 && d<=radius+.38
+    // A center fielder only gets obliterated on a blistering near-max rocket straight through the box;
+    // normal off-center or moderate-power grounders let second-base spare races play out.
+    const rocket = speed>=33 && frame.lean>=.96 && d<=radius+.36 && Math.abs(hit-(frame.contactTick??CONTACT))<=1
+    if(!airborne && !sideShift && !rocket) return
     const dir = {x:v.x/speed,y:0,z:v.z/speed}
     frame.fielderDown = {tick,pos:{...fielder},dir}
     emit('fielderHit',{pos:{...fielder},power:clamp(speed/35,.4,1),weight:frame.weight})

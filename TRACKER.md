@@ -217,3 +217,19 @@ Handoff from `a3d93462` completed on `main` across all four specialist branches 
 - Live real-clock Chrome WebGL2 sample (`1280×800`, GTX 980 Ti): **59.6 fps** over 191 frames (`median 16.7 ms`, `p95 16.8 ms`), **0 console/page errors**.
 - Visual inspection of integrated screenshots: `.local/night-final-ready.png`, `.local/night-final-approach.png`, `.local/night-final-flight.png`, `.local/night-final-mobile.png`.
 - Remaining unverified: physical phones, physical controllers, Safari, Firefox, and live human listening of the audio mix.
+
+## Dead-Ball Chaos, Two-Tier Home Runs, Smash Ping & 9000x Feel Sprint · 2026-12-29
+
+Completed across three parallel `high`-effort specialists (`09762ac5` Codex 2 Astra, `3fa561b0` Grok 4.7, `ba1cf6fb` Gemini Neon) plus lead integration on `main`:
+
+- **Two-Tier Home Runs — Clean Out of the Park vs Bleacher Pachinko** (`ee20744`, `src/engine/index.ts`, `src/bleachers.ts`, `src/main.ts`, `src/view.ts`, `tests/chaos.test.ts`): Max-power squared diamonds (`>= 94%`) launch clean out of the stadium (`cleanExit = true`, clearing `> 55 m` with `0` fan kills, upward hero sky-rocket camera, Smash starburst + comet trail + night-sky fireworks, and `"Out of the park!"` callout). Dialing power back slightly (`8 lb: 72–93%`, `12 lb: 76–93%`, `16 lb: 78–93%`) drops the ball directly into the bleachers for **Bleacher Pachinko** (`144/144` sampled hits struck fans, averaging **5.20** Diehard bonus runs per homer, range `2–9`), rewarding controlled power over blind 100% swings.
+- **Smash Bros Home-Run Bat PING & Chaos SFX/Copy** (`15b66d8`, `src/audio.ts`, `src/copy.ts`): Synthesized procedural high-Q metallic bell harmonic ping (`1760 / 2637 / 3520 / 5274 Hz` with `±6 Hz` shimmer, `2 ms` titanium transient, `115→42 Hz` sub boom, `110 ms` crowd vacuum → roar + distant fireworks on clean-exit homers; peak `0.618`), `'fielderHit'` leather thwack + hollow bonk + stunned crowd gasp (`0.499`), `'corpseHit'` `145→58 Hz` rubbery bounce (`0.363`), mute/pause `0.0`, plus deadpan `cleanExitCall`, `fielderDownCall`, and `corpseBounceCall`.
+- **Line-Drive Fielder Knockouts & Dead-Body Collisions** (`ee20744`, `c1243fb`, `src/contracts.ts`, `src/engine/index.ts`, `src/park.ts`, `src/parkEffects.ts`, `src/bowlingScreen.ts`): Blistering dead-center rockets (`>= 96%` power, `>= 33 m/s`, `±1` tick), airborne line drives (`y > 0.47 m`), or hard shots straight into a shifted side fielder knock the fielder out (`frame.fielderDown`, flying spinning cap, `0.35 s` knockback sprawl, orbiting dizzy stars, no spare throw, `'fielderDown'` CRT clip) while preserving normal 2nd-base spare races. Deceased batters on base (`input.deadBases`) spawn static Rapier colliders at shared `deadBodyPose(base)` matching the 3D corpse 1:1, physically bouncing both offensive drives and spare returns (`'corpseHit'` recoil twitch + clay/star burst).
+- **Sprint Bug Fix, 9000x Smooth Camera & Build Version Stamp** (`b626d1c`, `src/main.ts`, `src/view.ts`, `src/version.ts`, `vite.config.ts`, `vite.game.ts`, `src/title/index.ts`, `index.html`): Fixed `playbackRate()` snapping `1.0× → 1.65×` on `dashTick` (now holds steady `1.0×` across the sprint burst with smooth flight rate damping + kinetic runner FOV surge so tapping Sprint never speeds up the fielder); added auto-injected `build <sha> · <UTC timestamp>` visible on the Title Screen (`#build-ver`) and inside the `?` Help/Almanac dialog (`#build-meta`).
+
+### Verification evidence
+
+- `npm test`: **259/259 passed** (253 existing + 6 new `tests/chaos.test.ts`)
+- `npm run build`: passed (`dist/index.html` 149.21 kB + `dist/game.js` 5.39 MB / 2.02 MB gzipped)
+- `npm run e2e`: **38/38 passed** in Chrome (including version stamp, fielder KO, 2B sprint reversal, and clean-exit vs Bleacher Pachinko browser verification)
+- Remaining unverified: physical phones, physical controllers, Safari, Firefox, and live human listening of the audio mix.

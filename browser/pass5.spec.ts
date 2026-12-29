@@ -407,12 +407,12 @@ test('a Long Ninth win offers the next situation without immediately throwing it
 
 test('sprint reverses an out and instant replay keeps the earned base',async({page})=>{
   for(const sprint of [false,true]){
-    if(!sprint)await open(page,'?seed=1002')
+    if(!sprint)await open(page,'?seed=1003')
     else{await page.reload();await expect(page.locator('#swing')).toBeEnabled()}
     await page.keyboard.press('Enter')
     await advance(page,1000*(70/114+37.5/66))
     await page.keyboard.down('Space')
-    await advance(page,1000*(27.5/66+32.5/55.2))
+    await advance(page,1000*(27.5/66+35.5/55.2))
     await page.keyboard.up('Space')
     if(sprint){
       await page.evaluate(()=>{
@@ -433,6 +433,44 @@ test('sprint reverses an out and instant replay keeps the earned base',async({pa
   await page.keyboard.press('KeyR')
   await untilRuled(page)
   await expect(page.locator('#bases i').nth(1)).toHaveClass('occupied')
+})
+
+test('version stamp shows up, rockets knock out the fielder, and power splits clean exits from bleacher pachinko',async({page})=>{
+  await open(page,'?seed=1002')
+  // Version stamp in Help dialog
+  await page.locator('#help').click()
+  await expect(page.locator('#build-meta')).toContainText(/build /i)
+  await page.locator('#resume').click()
+  // 1) Dead-center 100% rocket kills the fielder (no spare throw)
+  await page.keyboard.press('Enter')
+  await advance(page,1000*(70/114+37.5/66))
+  await page.keyboard.down('Space')
+  await advance(page,1000*(27.5/66+32.5/55.2))
+  await page.keyboard.up('Space')
+  await untilRuled(page)
+  await expect(page.locator('#coaching')).toContainText('Fielder KO')
+  // 2) Max-power diamond leaves clean out of the park (0 fan bonus)
+  await page.reload();await expect(page.locator('#swing')).toBeEnabled()
+  await page.keyboard.press('Enter')
+  await advance(page,1000*(70/114+37.5/66))
+  await page.keyboard.down('Space')
+  await advance(page,1000*(27.5/66+23.5/55.2))
+  await page.keyboard.up('Space')
+  await untilRuled(page)
+  await expect(page.locator('#headline')).toContainText(/Out of the park/i)
+  await advance(page,2000)
+  await expect(page.locator('#bonus')).toBeHidden()
+  // 3) Controlled-power diamond (late lock ~84%) drops into the bleachers for Diehard fan bonus
+  await page.reload();await expect(page.locator('#swing')).toBeEnabled()
+  await page.keyboard.press('Enter')
+  await advance(page,1000*(70/114+56.5/66))
+  await page.keyboard.down('Space')
+  await advance(page,1000*(8.5/66+23.5/55.2))
+  await page.keyboard.up('Space')
+  await untilRuled(page)
+  await expect(page.locator('#headline')).toContainText(/Home run/i)
+  await advance(page,2400)
+  await expect(page.locator('#bonus')).toContainText(/Diehard \+[1-9]/)
 })
 
 test('standard controller separates pitch, lock and release, then opens modes',async({page})=>{
