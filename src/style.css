@@ -195,7 +195,7 @@ dialog b,h2{color:var(--sun)}
  #box{margin-top:5px;padding-top:4px}
  #box .chips,#box .milestone{display:none}
  #verdict-actions{margin-top:5px}
- #verdict-actions:has(#replay[hidden]){display:none}
+ #verdict-actions:not(:has(button:not([hidden]))){display:none}
  #game[data-mode=result] #key{display:none}
  #game[data-mode=result] #power{display:none}
  #game[data-mode=result] #verdict:has(#box[hidden]){position:absolute;bottom:96px;left:0;width:33%;font-size:13px}
@@ -218,9 +218,84 @@ dialog b,h2{color:var(--sun)}
 @media (min-width:1100px) and (min-height:650px){
  #game[data-mode=result] #verdict{position:absolute;bottom:98px;left:calc(50% - 50vw + var(--edge));width:min(32vw,410px);text-align:left;border-left:4px solid var(--sun)}
  #verdict-actions,#box .stats,#box .chips{justify-content:flex-start}
- #verdict-actions:has(#replay[hidden]){display:none}
+ #verdict-actions:not(:has(button:not([hidden]))){display:none}
 }
 @media (prefers-reduced-motion:no-preference){
  #verdict:not([hidden]){animation:announce .18s ease-out}
  @keyframes announce{from{transform:translateY(9px) scale(.94);opacity:.4}}
+}
+
+/* The two controls keep their slots as the ball approaches. */
+#controls,#weights,#mode-picker{display:flex;gap:8px;align-items:stretch}
+#controls{min-height:49px}
+#pitch-btn,#weights button,#mode-picker button,#highlight,#clear-stands,#challenges button{
+  border:1px solid #45617d;border-radius:6px;background:#1d354d;color:#e2f3ff;
+  font:700 16px/1.1 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.04em
+}
+#pitch-btn{width:38%;flex-shrink:0;padding:4px;background:#a7e9ff;box-shadow:inset 0 -4px #4b9ec9;color:var(--ink);font-size:19px}
+#pitch-btn:disabled,#weights button:disabled{opacity:.46;cursor:default;box-shadow:none}
+#swing{font-size:23px;padding:7px 3px;line-height:1}
+#modes{width:auto;border-radius:22px;font-size:15px;text-transform:uppercase;letter-spacing:.08em;padding:0 13px}
+#modes:after{content:'▾';color:var(--sun);margin-left:6px}
+nav #modes{display:flex;align-items:center}
+#bonus{color:var(--green)}
+#game[data-mode=pitch] #rail{height:7px}
+#game[data-mode=pitch] #needle{height:13px;top:-3px;width:4px}
+#game[data-mode=pitch] .lift{width:6px;height:6px}
+#game[data-mode=pitch] #meter{opacity:.72}
+#game[data-mode=pitch] #impact{top:36%}
+@media(orientation:portrait){
+ #game[data-mode=pitch] #impact{top:40%}
+}
+#game[data-mode=pitch] #labels{font-size:13px;margin-bottom:5px}
+#game[data-mode=pitch] #power{height:2px;margin-top:5px}
+#game[data-mode=pitch] #key,#game[data-role=pitch] #meter{display:none}
+#game[data-role=pitch] #controls{min-width:0}
+#game[data-role=pitch] #hint{display:block}
+#weights button,#mode-picker button{flex:1;min-height:46px}
+#weights button span{display:block;font-size:13px;color:inherit}
+#weights button[aria-pressed=true],#mode-picker button[aria-pressed=true]{background:var(--green);color:var(--ink)}
+#weights button:not(:disabled):hover,#mode-picker button:hover,#challenges button:hover,#highlight:hover,#clear-stands:hover{border-color:var(--sun)}
+#mode-picker{margin-top:14px}
+#mode-note{font-size:14px;color:#bdd0dd;margin:8px 0 18px}
+#clear-stands{padding:8px 12px;margin-bottom:15px;font-size:14px}
+#challenges{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:20px}
+#challenges button{text-align:left;padding:10px;font:600 14px/1.2 Barlow,sans-serif;letter-spacing:0;text-transform:none}
+#challenges b{display:block;margin-bottom:4px;font:700 17px/1.05 'Barlow Condensed',sans-serif;text-transform:uppercase}
+#mission{position:absolute;z-index:2;left:var(--edge);top:178px;max-width:260px;padding:8px 12px;background:var(--ink);border-left:3px solid var(--sun);border-radius:4px;font-size:14px}
+#game[data-mode=flight] #mission{display:none}
+#highlight{font-size:14px;color:var(--sun);padding:6px 10px}
+#verdict-actions{gap:6px;flex-wrap:wrap}
+@media(min-aspect-ratio:1/1) and (min-width:560px){
+ #console{grid-template-columns:minmax(0,1fr) minmax(300px,48%);gap:0 16px}
+ #game[data-role=pitch] #console{grid-template-columns:3fr 1fr}
+}
+@media(max-width:850px){
+ #game[data-role=pitch][data-mode=result] #scout{top:199px}
+ #mission{top:191px;max-width:calc(100% - 2 * var(--edge));font-size:13px}
+ #status{gap:9px;letter-spacing:.03em}
+ #scout{letter-spacing:.035em}
+}
+@media(max-aspect-ratio:1/1){
+ #weights{margin-bottom:10px}
+ #swing{font-size:22px}
+ #hint{font-size:14px}
+ #game[data-role=pitch] #verdict{max-height:38dvh;overflow-y:auto}
+}
+@media(max-width:410px){
+ .brand svg{width:36px}
+ h1{font-size:26px}
+ nav{gap:6px}
+ #modes{padding:0 9px;font-size:14px}
+ #status{gap:6px}
+}
+@media(max-height:550px) and (min-width:560px){
+ #controls,#weights button{min-height:40px}
+ #swing,#pitch-btn{font-size:18px}
+ #game[data-role=pitch] #hint{font-size:12px;margin-top:3px}
+ #game[data-mode=result] #verdict{max-height:calc(100dvh - 154px)}
+ #game[data-role=pitch][data-mode=result] #verdict:has(#box[hidden]){bottom:89px}
+ #mission{top:90px;max-width:29vw;font-size:12px}
+ #game[data-mode=result] #mission{display:none}
+ #game[data-role=pitch] #scout,#game[data-role=pitch][data-mode=result] #scout{font-size:11px;top:58px}
 }

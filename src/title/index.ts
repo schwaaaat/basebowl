@@ -21,10 +21,11 @@ export function mount(root:HTMLElement){
  root.innerHTML=`<img hidden id="still" alt=""><canvas aria-hidden="true"></canvas><div id="burst"></div><div id="shade"></div>
  <div id="title-board" hidden>
    <h1 id="brand"><span id="league"><b>★</b> Dead Ball League <b>★</b></span><img src="./brand/basebowl.svg" alt="Basebowl"></h1>
-   <div id="choices" hidden><button id="play">Play</button><button id="how">How to Play</button><button id="options">Settings</button></div>
+   <div id="choices" hidden><button id="play">Play</button><button id="play-pitch">Pitch Mode</button><button id="how">How to Play</button><button id="options">Settings</button></div>
    <section id="title-panel" hidden>
     <div id="rules"><h2>How to play</h2>
-     <p>Hold Space or press and hold the field to lean in. Release in the colored zone to swing.</p>
+     <p>Tap Pitch. Hold Swing at the arrows for power. Release on a plate band to aim.</p>
+     <p>In Pitch Mode, swipe up the lane. Bend your swipe to add spin.</p>
      <p>Bat the ball into a rack. Knock down all ten or beat the defense to the last pin.</p>
      <p>A pitch that hits you is fatal.</p></div>
     <div id="settings"><h2>Settings</h2>
@@ -102,8 +103,9 @@ export function mount(root:HTMLElement){
    state='dead';events.abort();cancelAnimationFrame(raf)
    audio.destroy();scene?.destroy();root.remove()
  }
- function start(){
+ function start(mode:'bat'|'pitch'='bat'){
    if(state!=='menu')return
+   document.body.dataset.playMode=mode
    state='play';t=0
    board.hidden=get('small').hidden=true
    shade.style.opacity='0'
@@ -141,6 +143,7 @@ export function mount(root:HTMLElement){
    if(interact()||state!=='menu')return
    const el=e.target as HTMLElement
    if(el.id==='play')start()
+   if(el.id==='play-pitch')start('pitch')
    if(el.id==='watch')intro()
    if(el.id==='back')close()
    if(el.id==='options'||el.id==='how')open(el)

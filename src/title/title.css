@@ -18,6 +18,7 @@ body{margin:0;background:#020906}
 #choices button,#title #back{padding:.18em .84em;transform:skewX(-9deg)}
 #choices #play{display:flex;align-items:center;justify-content:space-between;background:var(--red);font-size:min(4.1vw,8vh);width:52%;padding:.06em .48em .13em;box-shadow:0 .09em #821e11;margin-bottom:1vh}
 #play:after{content:'';border:solid transparent .235em;border-left:.37em solid currentColor;border-right:0}
+#choices #play-pitch{border:2px solid #fff2cf88;background:#041512b8;width:52%;padding:.25em .84em}
 #title :focus{outline:3px solid var(--cream);outline-offset:5px}
 #title button:hover,#title button:focus-visible{color:white;text-shadow:0 0 .65em #ffdbad66}
 #choices button:not(#play):is(:hover,:focus-visible),#title #back{background:#ac291a}
@@ -43,6 +44,7 @@ body{margin:0;background:#020906}
  #choices{margin:0;justify-items:center;gap:1vh}
  #choices button,#title #back{font-size:clamp(20px,3.2vh,36px)}
  #choices #play{font-size:5vh;width:75%}
+ #choices #play-pitch{width:75%;text-align:center}
  #title small{display:none}
  #brand{margin-bottom:4%}
  #still{object-position:69% center;height:64%}
