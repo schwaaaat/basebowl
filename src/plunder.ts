@@ -151,12 +151,13 @@ function sceneWalkPlank(c: CanvasRenderingContext2D, t: number) {
     ball(c, a, mix(250, 268, fall), mix(128, 196, ease(fall)), 30, fall * 2.2, 1, 'shock', IVORY)
     pirateHat(a, mix(250, 268, fall), mix(100, 168, ease(fall)))
   } else {
-    const by = mix(188, 150, stand)
+    const by = mix(176, 138, stand)
+    oval(268, 176, 54, 12, '#c8b070', black, 1.4)
     ball(c, a, 268, by, 30, 0, 0, stand > .6 ? 'angry' : 'dizzy', IVORY)
     pirateHat(a, 268, by - 28)
-    box(0, 168, 360, 102, '#1a588088')
-    box(248, 176, 48, 16, '#c8a050')
-    label('2 IN', 272, 184, 10, dark, 40, mono)
+    box(0, 184, 360, 86, '#1a588066')
+    box(236, 188, 64, 20, '#c8a050')
+    label('2 IN', 268, 198, 12, dark, 56, mono)
   }
   if (t > .42 && t < .62) {
     for (let i = 0; i < 10; i++) oval(250 + (i - 5) * 10, 168 - sin(span(t, .46, .62) * PI) * (16 + i), 5, 4, '#8ad0f0')
@@ -169,26 +170,29 @@ function sceneKeelhaul(c: CanvasRenderingContext2D, t: number) {
   const a = broadcastArt(c)
   const {box, oval, line, path, vertical} = a
   box(0, 0, 360, 270, vertical(0, 270, '#163050', '#2a6088', '#0c2038'))
-  box(0, 150, 360, 120, '#1a5078')
-  path('M40 70 L320 70 L300 150 L60 150Z', '#6a3a1c', black, 2)
-  box(70, 78, 220, 18, '#8a5230')
-  const drag = span(t, .2, .46)
-  const under = span(t, .44, .58)
-  const rise = ramp(t, .58, .68)
-  if (t < .58) {
-    const x = mix(70, 250, ease(drag))
-    const y = t < .44 ? 118 : mix(118, 188, ease(under))
-    line(40, 86, x, y - 10, '#c8b070', 3)
+  box(0, 128, 360, 142, '#1a5078')
+  path('M36 48 L324 48 L304 128 L56 128Z', '#6a3a1c', black, 2)
+  box(66, 56, 228, 16, '#8a5230')
+  const drag = span(t, .2, .42)
+  const under = span(t, .42, .56)
+  const rise = ramp(t, .56, .66)
+  if (t < .56) {
+    const x = mix(64, 200, ease(drag))
+    const y = t < .42 ? 108 : mix(108, 168, ease(under))
+    line(36, 70, x, y - 8, '#c8b070', 3.4)
     ball(c, a, x, y, 28, drag * 3, 1, t < .4 ? 'pain' : 'shock', RESIN)
   } else {
-    ball(c, a, 286, mix(188, 118, rise), 28, 0, 0, 'dizzy', RESIN)
-    for (let i = 0; i < 6; i++) oval(270 + (i % 3) * 12, mix(188, 118, rise) - 8 + Math.floor(i / 3) * 14, 6, 4, '#3a8a40', black, 1)
+    const by = mix(168, 112, rise)
+    ball(c, a, 300, by, 28, 0, 0, 'dizzy', RESIN)
+    oval(292, by + 16, 8, 5, '#3a8a40', black, 1)
+    oval(308, by + 18, 7, 5, '#3a8a40', black, 1)
+    oval(300, by + 22, 6, 4, '#2a6a30', black, 1)
   }
-  if (t > .46 && t < .64) {
-    for (let i = 0; i < 8; i++) oval(240 + i * 8, 150 - sin(span(t, .5, .64) * PI) * 18, 4, 5, '#8ad0f0')
+  if (t > .44 && t < .64) {
+    for (let i = 0; i < 8; i++) oval(180 + i * 10, 128 - sin(span(t, .48, .64) * PI) * 16, 4, 5, '#8ad0f0')
   }
-  pin(c, a, 180, 52, 1.15, 0, t < .46 ? 'ok' : 'smug')
-  pirateHat(a, 180, 16, .85)
+  pin(c, a, 180, 36, 1.05, 0, t < .44 ? 'ok' : 'smug')
+  pirateHat(a, 180, 8, .8)
 }
 
 function sceneCursedGold(c: CanvasRenderingContext2D, t: number) {
@@ -204,14 +208,14 @@ function sceneCursedGold(c: CanvasRenderingContext2D, t: number) {
     oval(180, 140, 36, 12, gold)
     for (let i = 0; i < 7; i++) oval(150 + i * 10, 132 - open * 8, 6, 4, '#ffe066', black, 1)
   }
-  const curse = t >= .46
-  const peel = ramp(t, .62, .74)
+  const curse = t >= .44
+  const peel = ramp(t, .6, .74)
   const bx = 86
   const by = 132
-  ball(c, a, bx, by, 32, 0, 1, !curse ? 'ok' : peel > .5 ? 'shock' : 'dead', curse && peel < .5 ? GOLDEN : IVORY)
-  if (curse && peel < 1) {
-    box(bx - 28 + peel * 50, by - 8, 56, 18, '#3a8a40')
-    label('CURSE', bx + peel * 50, by + 1, 11, white, 50, mono)
+  ball(c, a, bx, by, 32, 0, 1, !curse ? 'ok' : peel > .55 ? 'shock' : 'dead', curse && peel < .55 ? GOLDEN : IVORY)
+  if (curse) {
+    box(bx - 30 + peel * 62, by - 10, 60, 20, '#3a8a40')
+    label('CURSE', bx + peel * 62, by, 12, white, 54, mono)
   }
   if (t > .44 && t < .58) {
     for (let i = 0; i < 10; i++) oval(180 + cos(i) * 40, 120 - span(t, .44, .58) * 40, 5, 4, gold)
@@ -236,10 +240,12 @@ function sceneDavyJones(c: CanvasRenderingContext2D, t: number) {
       const u = span(t, .42, .58)
       if (u < 1) pin(c, a, x + (x - 180) * u, y - u * 50, .9 * (1 - u * .2), u * (i - 5) * .3, 'shock', '#d8f0e8', '#2a6a88')
       else {
-        const gy = 52 + sin(t * 5 + i) * 4
-        path(`M${x - 16} ${gy + 18} Q${x} ${gy - 16} ${x + 16} ${gy + 18} L${x + 12} ${gy + 28} Q${x} ${gy + 20} ${x - 12} ${gy + 28}Z`, '#d8f4ffaa', '#8ad0f0', 1.4)
-        oval(x - 5, gy + 4, 2.4, 3, black)
-        oval(x + 5, gy + 4, 2.4, 3, black)
+        const gx = 48 + (i % 5) * 66
+        const gy = 52 + Math.floor(i / 5) * 52 + sin(t * 5 + i) * 4
+        path(`M${gx - 24} ${gy + 28} Q${gx} ${gy - 24} ${gx + 24} ${gy + 28} L${gx + 18} ${gy + 40} Q${gx} ${gy + 30} ${gx - 18} ${gy + 40}Z`, '#e8f8ff', '#8ad0f0', 1.8)
+        oval(gx - 8, gy + 6, 3.6, 4.4, black)
+        oval(gx + 8, gy + 6, 3.6, 4.4, black)
+        oval(gx, gy + 16, 4, 3, black)
       }
     }
   }
@@ -291,12 +297,14 @@ function sceneKrakenSplit(c: CanvasRenderingContext2D, t: number) {
   const right = mix(204, 282, ease(yank))
   pin(c, a, left, 132, 1.28, yank * -.4, t < .44 ? 'ok' : 'shock')
   pin(c, a, right, 132, 1.28, yank * .4, t < .44 ? 'ok' : 'shock')
-  if (rise > 0 && yank < 1) {
-    const ty = mix(220, 140, ease(rise))
-    path(`M${left} ${ty + 40} Q${left - 20} ${ty} ${left} ${ty - 10}`, null, '#3a8a50', 14)
-    path(`M${right} ${ty + 40} Q${right + 20} ${ty} ${right} ${ty - 10}`, null, '#3a8a50', 14)
-    oval(left, ty - 8, 12, 10, '#2a6a38', black, 1.4)
-    oval(right, ty - 8, 12, 10, '#2a6a38', black, 1.4)
+  if (rise > 0) {
+    const ty = mix(230, 118, ease(rise))
+    path(`M${left - 8} 210 Q${left - 36} ${ty + 20} ${left} ${ty}`, null, '#2f8a48', 18)
+    path(`M${right + 8} 210 Q${right + 36} ${ty + 20} ${right} ${ty}`, null, '#2f8a48', 18)
+    oval(left, ty, 16, 12, '#246e38', black, 1.6)
+    oval(right, ty, 16, 12, '#246e38', black, 1.6)
+    oval(left - 4, ty - 2, 3, 3, '#d8f0c0')
+    oval(right + 4, ty - 2, 3, 3, '#d8f0c0')
   }
   ball(c, a, 180, 168, 28, 0, 0, t < .44 ? 'ok' : 'shock', RESIN)
   if (t > .5) {
@@ -335,24 +343,28 @@ function sceneTilt(c: CanvasRenderingContext2D, t: number) {
   const charge = span(t, .16, .42)
   const miss = t >= .44
   const fall = span(t, .44, .58)
+  const horse = (x: number, face: number) => {
+    oval(x, 158, 34, 14, '#8a6238', black, 1.6)
+    oval(x + face * 28, 142, 14, 12, '#8a6238', black, 1.6)
+    line(x - 16, 168, x - 16, 186, '#6a4a28', 4)
+    line(x + 16, 168, x + 16, 186, '#6a4a28', 4)
+  }
   if (!miss) {
-    const lx = mix(48, 140, ease(charge))
-    const rx = mix(312, 220, ease(charge))
-    line(lx, 150, lx, 176, '#8a6238', 5)
-    line(rx, 150, rx, 176, '#8a6238', 5)
-    ball(c, a, lx, 118, 28, 0, 1, 'ok', IVORY)
-    ball(c, a, rx, 118, 28, 0, -1, 'ok', RESIN)
-    helm(a, lx, 92)
-    helm(a, rx, 92)
-    line(lx + 20, 124, lx + 70, 118, '#c8b070', 4)
-    line(rx - 20, 124, rx - 70, 118, '#c8b070', 4)
+    const lx = mix(56, 132, ease(charge))
+    const rx = mix(304, 228, ease(charge))
+    horse(lx, 1)
+    horse(rx, -1)
+    ball(c, a, lx, 112, 28, 0, 1, 'ok', IVORY)
+    ball(c, a, rx, 112, 28, 0, -1, 'ok', RESIN)
+    helm(a, lx, 86)
+    helm(a, rx, 86)
+    line(lx + 18, 118, lx + 72, 112, '#c8b070', 5)
+    line(rx - 18, 118, rx - 72, 112, '#c8b070', 5)
   } else {
-    ball(c, a, mix(140, 88, ease(fall)), mix(118, 156, ease(fall)), 28, fall * 1.4, 1, fall < 1 ? 'shock' : 'dizzy', IVORY)
-    ball(c, a, mix(220, 272, ease(fall)), mix(118, 156, ease(fall)), 28, -fall * 1.4, -1, fall < 1 ? 'shock' : 'dizzy', RESIN)
-    line(70, 168, 70, 188, '#8a6238', 5)
-    line(290, 168, 290, 188, '#8a6238', 5)
-    path('M58 168 L82 168 L70 156Z', '#c8a060', black, 1.2)
-    path('M278 168 L302 168 L290 156Z', '#c8a060', black, 1.2)
+    horse(70, 1)
+    horse(290, -1)
+    ball(c, a, mix(132, 118, ease(fall)), mix(112, 156, ease(fall)), 28, fall * 1.4, 1, fall < 1 ? 'shock' : 'dizzy', IVORY)
+    ball(c, a, mix(228, 242, ease(fall)), mix(112, 156, ease(fall)), 28, -fall * 1.4, -1, fall < 1 ? 'shock' : 'dizzy', RESIN)
   }
   if (t > .43 && t < .54) spark(c, a, 180, 110, t, 4)
 }
@@ -367,21 +379,26 @@ function sceneUnhorsed(c: CanvasRenderingContext2D, t: number) {
   const fly = span(t, .44, .58)
   pin(c, a, 292, 136, 1.3, hit ? -.15 : 0, hit ? 'smug' : 'ok')
   line(292, 120, hit ? 200 : 250, 112, '#c8b070', 5)
+  const horse = (x: number) => {
+    oval(x, 158, 38, 16, '#8a6238', black, 1.6)
+    oval(x + 32, 140, 16, 13, '#8a6238', black, 1.6)
+    line(x - 18, 170, x - 18, 188, '#6a4a28', 4)
+    line(x + 16, 170, x + 16, 188, '#6a4a28', 4)
+  }
   if (!hit) {
     const x = mix(48, 168, ease(ride))
-    oval(x, 156, 36, 16, '#8a6238', black, 1.4)
-    oval(x + 28, 142, 14, 12, '#8a6238', black, 1.4)
-    ball(c, a, x, 118, 28, 0, 1, 'ok', IVORY)
-    helm(a, x, 92)
+    horse(x)
+    ball(c, a, x, 112, 28, 0, 1, 'ok', IVORY)
+    helm(a, x, 86)
   } else {
-    oval(168, 156, 36, 16, '#8a6238', black, 1.4)
-    oval(196, 142, 14, 12, '#8a6238', black, 1.4)
-    const bx = mix(168, 78, ease(fly))
-    const by = fly < 1 ? mix(118, 150, fly) - sin(fly * PI) * 46 : 150
+    horse(176)
+    const bx = mix(168, 72, ease(fly))
+    const by = fly < 1 ? mix(112, 146, fly) - sin(fly * PI) * 50 : 146
     ball(c, a, bx, by, 28, fly * 3, -1, fly < 1 ? 'shock' : 'dizzy', IVORY)
     if (fly >= 1) {
-      oval(78, 164, 40, 16, '#c8b050', black, 1.4)
-      oval(70, 156, 18, 10, '#e0c868')
+      oval(72, 168, 46, 18, '#c8b050', black, 1.4)
+      oval(60, 158, 20, 12, '#e0c868')
+      oval(86, 160, 16, 10, '#e0c868')
     }
   }
 }
@@ -407,10 +424,14 @@ function sceneHighNoon(c: CanvasRenderingContext2D, t: number) {
     ball(c, a, 252, mix(136, 156, ease(span(t, .48, .56))), 30, .9, -1, 'dead', NIGHT)
     cowboyHat(a, 268, 150, .9)
   } else {
-    ball(c, a, 252, mix(156, 136, up), 30, 0, -1, 'angry', NIGHT)
+    ball(c, a, 252, mix(156, 136, up), 30, .25, -1, 'angry', NIGHT)
     cowboyHat(a, 252, 106)
+    oval(268, 118, 8, 6, '#c45a7a', black, 1.2)
   }
-  if (t >= .5) oval(196, 168, 8, 5, '#c8a060', black, 1.2)
+  if (t >= .5) {
+    oval(180, 164, 16, 9, '#c8a060', black, 1.4)
+    oval(180, 164, 6, 4, '#8a6238')
+  }
   if (t > .44 && t < .54) puff(a, 176, 128, 14, .5)
 }
 
@@ -448,25 +469,25 @@ function sceneBankJob(c: CanvasRenderingContext2D, t: number) {
   if (!boom) {
     box(168, 92, 100, 72, '#8a9098')
     oval(218, 128, 14, 14, '#c8d0d8', black, 1.6)
-    ball(c, a, 78, 136, 30, 0, 1, 'ok', IVORY)
-    box(108, 148, 22, 16, '#c45a22')
-    label('TNT', 119, 156, 9, white, 20, mono)
+    ball(c, a, 92, 136, 30, 0, 1, 'ok', IVORY)
+    box(124, 150, 28, 18, '#c45a22')
+    label('TNT', 138, 159, 10, white, 26, mono)
   } else {
     box(168, 92, 100 * (1 - slam), 72, '#1a1010')
     if (slam < .7) {
       for (let i = 0; i < 6; i++) oval(190 + i * 12, 128, 7, 5, gold, black, 1)
     }
-    const bx = mix(78, 168, ease(reach))
+    const bx = mix(92, 176, ease(reach))
     if (slam < .85) ball(c, a, bx, 136, 30, 0, 1, reach < 1 ? 'happy' : 'shock', IVORY)
     else {
-      ball(c, a, 176, 136, 30, 0, 1, 'pain', IVORY)
-      box(168, 92, 18, 72, '#8a9098')
+      ball(c, a, 188, 136, 30, 0, 1, 'pain', IVORY)
+      box(168, 92, 22, 72, '#8a9098')
     }
   }
   if (t > .41 && t < .54) {
     oval(218, 128, 20 + span(t, .41, .54) * 50, 16 + span(t, .41, .54) * 30, '#ffe08088')
   }
-  pin(c, a, 48, 136, 1.15, 0, t < .42 ? 'ok' : 'shock')
+  pin(c, a, 42, 148, 1.05, 0, t < .42 ? 'ok' : 'shock')
 }
 
 function sceneStagecoach(c: CanvasRenderingContext2D, t: number) {
@@ -484,19 +505,20 @@ function sceneStagecoach(c: CanvasRenderingContext2D, t: number) {
   oval(cx + 88, 170, 16, 16, '#3a2818', black, 1.6)
   pin(c, a, cx + 96, 108, .9, 0, 'ok')
   if (t < .48) {
-    const bx = mix(300, cx + 70, ease(jump))
-    const by = mix(150, 96, ease(jump)) - sin(jump * PI) * 20
+    const bx = mix(312, cx + 86, ease(jump))
+    const by = mix(148, 78, ease(jump)) - sin(jump * PI) * 16
     ball(c, a, bx, by, 26, jump, -1, jump > .2 ? 'shock' : 'ok', NIGHT)
     cowboyHat(a, bx, by - 24, .85)
   } else {
-    const bx = mix(cx + 70, 300, ease(fly))
-    const by = fly < 1 ? mix(96, 140, fly) - sin(fly * PI) * 40 : 140
-    ball(c, a, bx, by, 26, fly * 3, 1, fly < 1 ? 'shock' : 'pain', NIGHT)
+    const bx = mix(cx + 86, 292, ease(fly))
+    const by = fly < 1 ? mix(78, 132, fly) - sin(fly * PI) * 36 : 132
     if (fly >= 1) {
-      path('M286 176 L300 108 L314 176Z', '#2a8a30', black, 1.4)
-      path('M300 140 L278 128', null, '#2a8a30', 6)
-      path('M300 132 L322 120', null, '#2a8a30', 6)
+      path('M300 188 L314 96 L328 188Z', '#2a8a30', black, 1.6)
+      path('M314 140 L286 124', null, '#2a8a30', 8)
+      path('M314 128 L340 112', null, '#2a8a30', 8)
     }
+    ball(c, a, fly >= 1 ? 268 : bx, by, 26, fly * 3, 1, fly < 1 ? 'shock' : 'pain', NIGHT)
+    if (fly >= 1) cowboyHat(a, 268, 108, .85)
   }
 }
 
