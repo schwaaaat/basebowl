@@ -2,7 +2,7 @@ import * as T from 'three'
 import { center,CONTACT,type Base,type BoardState,type Frame,type Inning,type Park,type PitchPreview } from './contracts'
 import { sampleLaneCurve } from './swipe'
 import { createPark } from './park'
-import { overhead } from './overhead'
+import { followPlay, overhead } from './overhead'
 
 export function createView(host:HTMLElement){
   const canvas=document.createElement('canvas')
@@ -33,10 +33,9 @@ export function createView(host:HTMLElement){
   }
   resize()
   window.addEventListener('resize',resize)
-  let impact=-100, travel=false, lastTick=-1, aftermath=0, fovKick=0
-  // Lens push-in from the power lock until the bat meets the ball.
-  let loaded=false, push=0
-  let returnTick=Infinity, lane:Base=2, loft=false, closeUp=0, framing=0, orbit=0
+  const follow=followPlay()
+  let lastTick=-1,aftermath=0,fovKick=0,push=0,framing=0
+  let lane:Base=2,loft=false
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   const offset=new T.Vector3()
   return {
@@ -59,39 +58,29 @@ export function createView(host:HTMLElement){
       park.setBoard?.(board)
     },
     update(f:Frame){
-      if(f.tick===0){travel=false;impact=-100;lastTick=-1;aftermath=0;returnTick=Infinity;fovKick=0;closeUp=0;loft=false;loaded=false}
-      if(f.powerLocked!==undefined && !reduced)loaded=true
+      follow.update(f)
+      if(f.tick===0){lastTick=-1;aftermath=fovKick=push=0;loft=false}
       const contact=f.events.find(e=>e.kind==='contact')
       if(contact){
-        travel=true;impact=f.tick
-        orbit=0
         const v=f.ballVel
         loft=!!v && v.y>5
         // Lock the initial line of sight. Nearest rack changes halfway to second.
         lane=!v||Math.abs(v.x)<Math.abs(v.z)*.42?2:v.x>0?1:3
-        if(!reduced)fovKick=1.4+4*(contact.power??.7)*(contact.quality??.5)**2
-      }
-      if(f.events.some(e=>e.kind==='rack'))impact=f.tick
-      if(f.events.some(e=>e.kind==='return'))returnTick=f.tick
-      if(!reduced && f.base && f.tick>=returnTick && !f.play){
-        let nearest=Infinity,count=0
-        for(const p of f.pins)if(p.base===f.base && !p.down){
-          nearest=Math.min(nearest,Math.hypot(f.ball.x-p.pos.x,f.ball.z-p.pos.z))
-          count++
-        }
-        // Latch through impact so the lens doesn't pump when the pin drops.
-        if(count<=2)closeUp=Math.max(closeUp,1-T.MathUtils.smoothstep(nearest,.65,3))
+        if(!reduced)fovKick=1+2.8*(contact.power??.7)*(contact.quality??.5)**2
       }
       park.update(f)
     },
     draw(f:Frame,dt:number){
       if(host.clientWidth!==lastW || host.clientHeight!==lastH)resize()
       const narrow=camera.aspect<.85
+      const travel=f.tick>follow.contactTick
       const behind=pitching && (previewing || (!travel && f.play?.result!=='death'))
       guide?.update(f,!pitching && !travel && !f.play)
-      // Frame the runner and the return until the rack fills the screen.
-      target.set(0,.4,narrow?-6.8:-4.2)
-      position.set(0,narrow?11.4:8.9,narrow?12.6:9.6)
+      // Clear the outer-edge 1B tab from Bail on tall phones. Keep the
+      // plate still through contact and the game's built-in hit stop.
+      const bias=narrow?Math.max(0,Math.min(.85,(.55-camera.aspect)*4)):0
+      target.set(bias,.4,narrow?-6.3:-3.9)
+      position.set(bias,narrow?10.6:9,narrow?11.4:9.6)
       if(behind){
         position.set(0,3.8,-19.2)
         target.set(0,.9,-1.5)
@@ -101,7 +90,9 @@ export function createView(host:HTMLElement){
       }
       if(travel && !behind){
         const b=f.ball
-        const rack=center(f.base??lane)
+        // On wide screens look across the diamond from the foul line.
+        // Phones need the distance between runner and rack along the long axis.
+        const yaw=lane===3?(narrow?.45:-.16):lane===1?(narrow?-.26:.34):-.18
         if(!f.base && (loft || f.play?.result==='homer')){
           // Lead by roughly one smoothing interval. Follow the arc before the fence ruling.
           const v=f.ballVel,lead=f.play?.055:.15
@@ -110,54 +101,48 @@ export function createView(host:HTMLElement){
           const stands=f.play?.result==='homer'?T.MathUtils.smoothstep(aftermath,0,.55):0
           offset.set(-target.x/38,.78-.42*rise+stands,1).normalize().multiplyScalar(14+rise*2-7*stands)
           position.copy(target).add(offset)
+        } else if(f.base){
+          const box=follow.race(f,yaw)
+          const tilt=narrow?.88:.76
+          const sin=Math.sin(tilt),cos=Math.cos(tilt)
+          // Fit the near edge too. Reserve the top of a phone for the live
+          // leave/race card and enough depth for a head-first finish.
+          const span=Math.max((box.width+.5)/camera.aspect,(box.depth*sin+1.8)/(narrow?.62:.78))
+          const range=span/(2*Math.tan(baseFov*Math.PI/360))+box.depth*cos*.38
+          target.set(box.x,.65,box.z)
+          offset.set(Math.sin(yaw)*cos,sin,Math.cos(yaw)*cos)
+          position.copy(target).addScaledVector(offset,range)
         } else {
-          // Keep the rack in frame if a missed return rolls out into the field.
-          const distance=Math.hypot(b.x-rack.x,b.z-rack.z)
-          const finish=Boolean(f.play) || f.tick-returnTick>115
-          const windup=Boolean(f.windup) && !f.play
-          const slide=f.dive?1:0
-          const approach=1-T.MathUtils.smoothstep((f.arrivalTick??Infinity)-f.tick,15,100)
-          const reach=narrow?1.5:3.5
-          const weight=!f.base ? .26 : finish||slide ? 1 : 1-Math.min(windup?.32:.28,reach/Math.max(.1,distance))
-          target.set(T.MathUtils.lerp(b.x,rack.x,weight),.55,T.MathUtils.lerp(b.z,rack.z,weight))
-          if(f.base){
-            const len=Math.hypot(rack.x,rack.z)||1
-            const lead=.55*approach+.55*slide
-            target.x-=rack.x/len*lead
-            target.z-=rack.z/len*lead
-          }
-          if(!f.base && Math.hypot(b.x,b.z)>23)target.set(b.x,Math.max(1,b.y),b.z)
-          const gap=finish||slide?1:Math.min(10,distance)
-          const zoom=f.base?(narrow?9.2:6.1)+gap*.52-closeUp*(narrow?.8:1.05):10
-          // Turn side-on as the runner reaches the bag. Keep the last pins above the slide.
-          const turn=reduced?0:.22*approach+.78*slide
-          // Stay on the infield side of both foul lines to clear the gutter walls.
-          const side=f.base===3?-1:1
-          offset.set(rack.x/24+side*turn,-.83+.31*turn,-1+.52*turn).normalize().multiplyScalar(-zoom*1.32)
-          position.copy(target).add(offset)
-        }
-        // Arc around the play instead of flying straight through the focus point.
-        if(pitching && orbit<1){
-          orbit=Math.min(1,orbit+dt*1.85)
-          const angle=(1-T.MathUtils.smoothstep(orbit,0,1))*Math.PI*(lane===3?1:-1)
-          position.sub(target).applyAxisAngle(T.Object3D.DEFAULT_UP,angle).add(target)
+          // Lead by the response time of the camera. Ease out of the lead
+          // as the rolling ball reaches the pins, even on a miss.
+          const v=f.ballVel
+          const c=center(lane)
+          const lead=f.play?0:.104*T.MathUtils.smoothstep(Math.hypot(b.x-c.x,b.z-c.z),2,8)
+          target.set(b.x+(v?.x??0)*lead,Math.max(.6,b.y),b.z+(v?.z??0)*lead)
+          const tilt=.7
+          offset.set(Math.sin(yaw)*Math.cos(tilt),Math.sin(tilt),Math.cos(yaw)*Math.cos(tilt))
+          position.copy(target).addScaledVector(offset,Math.max(11,5.7/camera.aspect))
         }
       }
-      const speed=f.dive?12:loft||closeUp?10:8
-      const k=lastTick<0 || behind || (!travel && !f.play) ? 1 : 1-Math.exp(-Math.min(dt,.08)*speed)
+      // Pitch mode cuts across the diamond on the hit, avoiding a 180-degree
+      // orbit through the action. Otherwise keep the optical axis continuous.
+      const cut=pitching && travel && lastTick<=follow.contactTick
+      const speed=f.base?10:loft?11:13
+      const k=lastTick<0 || cut || behind || (!travel && !f.play) ? 1 : 1-Math.exp(-Math.min(dt,.08)*speed)
       focus.lerp(target,k)
       camera.position.lerp(position,k)
       camera.lookAt(focus)
-      // Leave room below the action for the portrait result card.
-      const lift=narrow && f.play && travel && !behind ? .115
+      const lift=f.play && travel && !behind ? (narrow?.085:0)
+        :f.base && lastW<900 && lastH>550 ? -.1
         :camera.aspect>1.9 && !travel && !f.play && !pitching ? .05 : 0
-      if(framing!==lift){
+      // View offsets store the full viewport dimensions, including on resize.
+      if(framing!==lift || camera.view?.enabled && camera.view.fullWidth!==camera.aspect){
         framing=T.MathUtils.lerp(framing,lift,k)
         if(Math.abs(framing-lift)<.001)framing=lift
         if(framing)camera.setViewOffset(camera.aspect,1,0,framing,camera.aspect,1)
         else camera.clearViewOffset()
       }
-      const lean=loaded && !travel && !f.play && !pitching ? 1 : 0
+      const lean=!reduced && f.powerLocked!==undefined && !travel && !f.play && !pitching ? 1 : 0
       push+=(lean-push)*(1-Math.exp(-Math.min(dt,.08)*(lean?7:13)))
       if(Math.abs(push-lean)<.004)push=lean
       fovKick=fovKick>.02?fovKick*Math.exp(-Math.min(dt,.08)*11):0
@@ -166,7 +151,6 @@ export function createView(host:HTMLElement){
         camera.fov=fov
         camera.updateProjectionMatrix()
       }
-      if(!reduced && f.tick-impact<14)camera.rotateZ(Math.sin(f.tick-impact)*.012*(1-(f.tick-impact)/14))
       lastTick=f.tick
       if(dt>.032 && dt<.25)slow++;else slow=Math.max(0,slow-1)
       if(slow>22 && scale>.71){scale=Math.max(.7,scale*.78);resize();slow=0}

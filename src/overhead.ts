@@ -1,5 +1,53 @@
 import {BASES,center,type BoardState,type Frame,type Inning} from './contracts'
 
+// Both lenses follow the live ball through the pickup, then let a missed spare
+// roll away. Latch the closest pass so a rebound can't drag us off the bag.
+export function followPlay(){
+  let contact=Infinity,release=Infinity,nearest=Infinity,passed=false
+  return {
+    get contactTick(){return contact},
+    update(f:Frame){
+      if(!f.tick){
+        contact=release=nearest=Infinity
+        passed=false
+      }
+      for(const e of f.events){
+        if(e.kind==='contact')contact=e.tick
+        if(e.kind==='return')release=e.tick
+      }
+      if(f.base && f.tick>=release){
+        const c=center(f.base)
+        const d=Math.hypot(f.ball.x-c.x,f.ball.z-c.z)
+        nearest=Math.min(nearest,d)
+        if(d>nearest+1.1 || f.tick-release>155)passed=true
+      }
+    },
+    // Extents along the screen's right and near axes in metres. Bring in
+    // the runner on the final leg, including the park's inset bag and slide.
+    race(f:Frame,yaw:number){
+      const c=center(f.base!),sin=Math.sin(yaw),cos=Math.cos(yaw)
+      let left=-2.25,right=2.25,far=-2.25,near=2.25
+      function include(x:number,z:number,pad:number){
+        const u=(x-c.x)*cos-(z-c.z)*sin,v=(x-c.x)*sin+(z-c.z)*cos
+        left=Math.min(left,u-pad);right=Math.max(right,u+pad)
+        far=Math.min(far,v-pad);near=Math.max(near,v+pad)
+      }
+      if(!passed && !f.play)include(f.ball.x,f.ball.z,f.tick<release?1.65:1)
+      const dx=f.runner.x-c.x,dz=f.runner.z-c.z
+      const gap=Math.hypot(dx,dz)
+      const enter=Math.max(0,Math.min(1,(10-gap)/4))
+      if(enter>0){
+        const len=Math.hypot(c.x,c.z)
+        const inset=1.98*Math.max(0,1-gap/(f.base===1?12:8))
+        const t=enter*enter*(3-2*enter)
+        include(c.x+(dx-c.x/len*inset)*t,c.z+(dz-c.z/len*inset)*t,f.dive?2.45:1.1)
+      }
+      const u=(left+right)/2,v=(far+near)/2
+      return {x:c.x+u*cos+v*sin,z:c.z-u*sin+v*cos,width:right-left,depth:near-far}
+    }
+  }
+}
+
 // Canvas mode for browsers where WebGL2 cannot start.
 export function overhead(canvas:HTMLCanvasElement){
   const g=canvas.getContext('2d')!
