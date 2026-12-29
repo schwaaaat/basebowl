@@ -1,8 +1,8 @@
 import type {BallWeight, Frame, GameEvent, Vec} from './contracts'
 import {createStandSound} from './standSound'
 
-const MAX_VOICES = 32
-const PIN_GAP = 0.014
+const MAX_VOICES = 48
+const PIN_GAP = 0.012
 const STADIUM = 0.045
 const AIRBORNE = 0.65
 const INSIDE_TICK = 48
@@ -341,6 +341,34 @@ export function createAudio() {
     }
   }
 
+  function sweepTone(
+    next: Bus,
+    t: number,
+    from: number,
+    to: number,
+    type: OscillatorType,
+    peak: number,
+    attack: number,
+    decay: number,
+  ) {
+    if (voices >= MAX_VOICES) return
+    hold(attack + decay)
+    const osc = next.ctx.createOscillator()
+    const gain = next.ctx.createGain()
+    osc.type = type
+    osc.frequency.setValueAtTime(from, t)
+    osc.frequency.exponentialRampToValueAtTime(Math.max(20, to), t + attack + decay)
+    env(gain, t, peak, attack, decay)
+    osc.connect(gain)
+    gain.connect(next.sfx)
+    osc.start(t)
+    osc.stop(t + attack + decay + 0.02)
+    osc.onended = () => {
+      osc.disconnect()
+      gain.disconnect()
+    }
+  }
+
   function burst(
     next: Bus,
     t: number,
@@ -350,6 +378,7 @@ export function createAudio() {
     q: number,
     type: BiquadFilterType = 'bandpass',
     sweepTo?: number,
+    attack = 0.004,
   ) {
     if (voices >= MAX_VOICES) return
     hold(decay)
@@ -361,16 +390,42 @@ export function createAudio() {
     if (sweepTo != null) filter.frequency.exponentialRampToValueAtTime(Math.max(40, sweepTo), t + decay)
     filter.Q.value = q
     const gain = next.ctx.createGain()
-    env(gain, t, peak, 0.004, decay)
+    env(gain, t, peak, attack, decay)
     src.connect(filter)
     filter.connect(gain)
     gain.connect(next.sfx)
     src.start(t)
-    src.stop(t + decay + 0.03)
+    src.stop(t + attack + decay + 0.03)
     src.onended = () => {
       src.disconnect()
       filter.disconnect()
       gain.disconnect()
+    }
+  }
+
+  function bellPartial(next: Bus, t: number, freq: number, peak: number, decay: number) {
+    for (const detune of [-6, 6]) {
+      if (voices >= MAX_VOICES) return
+      hold(0.002 + decay)
+      const osc = next.ctx.createOscillator()
+      const filter = next.ctx.createBiquadFilter()
+      const gain = next.ctx.createGain()
+      osc.type = 'sine'
+      osc.frequency.setValueAtTime(freq + detune, t)
+      filter.type = 'bandpass'
+      filter.frequency.setValueAtTime(freq, t)
+      filter.Q.value = 18
+      env(gain, t, peak, 0.002, decay)
+      osc.connect(filter)
+      filter.connect(gain)
+      gain.connect(next.sfx)
+      osc.start(t)
+      osc.stop(t + decay + 0.03)
+      osc.onended = () => {
+        osc.disconnect()
+        filter.disconnect()
+        gain.disconnect()
+      }
     }
   }
 
@@ -424,17 +479,17 @@ export function createAudio() {
       return
     }
     const ash = 0.07 + 0.09 * q * p
-    burst(next, t, ash, light ? 0.014 : 0.02, light ? 2480 : heavy ? 1680 : 2060, 2.7)
-    tone(next, t, light ? 2140 : heavy ? 1540 : 1860, 'triangle', 0.035 + 0.04 * q, 0.001, 0.018)
-    tone(next, t, heavy ? 78 : light ? 126 : 98, 'sine', (heavy ? 0.16 : 0.11) * p, 0.002, heavy ? 0.09 : 0.065)
-    burst(next, t, (heavy ? 0.12 : 0.08) * p, heavy ? 0.038 : 0.028, heavy ? 92 : 138, 0.82, 'lowpass')
-    tone(next, t + 0.004, heavy ? 164 : 208, 'triangle', 0.028 + 0.03 * q, 0.0014, 0.032)
+    burst(next, t, ash, light ? 0.01 : 0.014, light ? 2680 : heavy ? 1780 : 2260, 3.4, 'bandpass', undefined, 0.0016)
+    tone(next, t, light ? 2280 : heavy ? 1620 : 1980, 'triangle', 0.04 + 0.045 * q, 0.001, 0.014)
+    tone(next, t, heavy ? 78 : light ? 126 : 98, 'sine', (heavy ? 0.16 : 0.11) * p, 0.0016, heavy ? 0.08 : 0.055)
+    burst(next, t, (heavy ? 0.1 : 0.07) * p, heavy ? 0.03 : 0.022, heavy ? 92 : 138, 0.9, 'lowpass', undefined, 0.0018)
+    tone(next, t + 0.003, heavy ? 164 : 208, 'triangle', 0.03 + 0.032 * q, 0.0011, 0.024)
     if (!splinter) return
-    burst(next, t + 0.005, 0.062, 0.011, 3280, 3.5)
-    burst(next, t + 0.013, 0.05, 0.013, 2740, 3.2)
-    burst(next, t + 0.022, 0.038, 0.015, 3920, 2.9)
-    tone(next, t + 0.009, 2360, 'triangle', 0.028, 0.001, 0.012)
-    tone(next, t + 0.018, 3120, 'sine', 0.018, 0.001, 0.01)
+    burst(next, t + 0.004, 0.068, 0.008, 3480, 4.2, 'bandpass', undefined, 0.0012)
+    burst(next, t + 0.011, 0.054, 0.009, 2920, 3.8, 'bandpass', undefined, 0.0012)
+    burst(next, t + 0.018, 0.04, 0.01, 4120, 3.5, 'bandpass', undefined, 0.0012)
+    tone(next, t + 0.007, 2480, 'triangle', 0.03, 0.001, 0.009)
+    tone(next, t + 0.015, 3280, 'sine', 0.02, 0.001, 0.008)
   }
 
   function contact(next: Bus, t: number, power = 0.7, quality = 0.78, weight: BallWeight = ballWeight) {
@@ -451,10 +506,10 @@ export function createAudio() {
     if (cannon) {
       tone(next, t, heavy ? 52 : light ? 66 : 58, 'sine', heavy ? 0.68 : light ? 0.5 : 0.6, 0.002, heavy ? 0.18 : light ? 0.1 : 0.14)
       tone(next, t, heavy ? 78 : light ? 112 : 92, 'sine', heavy ? 0.38 : light ? 0.26 : 0.32, 0.002, 0.11)
-      tone(next, t, light ? 2280 : heavy ? 1620 : 1960, 'triangle', light ? 0.28 : 0.24, 0.0011, light ? 0.028 : 0.04)
-      tone(next, t, light ? 3460 : heavy ? 2460 : 2920, 'sine', light ? 0.14 : 0.11, 0.001, 0.02)
-      burst(next, t, light ? 0.32 : 0.28, light ? 0.018 : 0.024, light ? 3400 : heavy ? 2200 : 2800, light ? 2.4 : 2)
-      burst(next, t, heavy ? 0.22 : 0.14, heavy ? 0.05 : 0.036, heavy ? 64 : 120, 0.7, 'lowpass')
+      tone(next, t, light ? 2360 : heavy ? 1680 : 2080, 'triangle', light ? 0.28 : 0.24, 0.001, light ? 0.02 : 0.028)
+      tone(next, t, light ? 3580 : heavy ? 2580 : 3080, 'sine', light ? 0.14 : 0.11, 0.001, 0.014)
+      burst(next, t, light ? 0.32 : 0.28, light ? 0.012 : 0.016, light ? 3600 : heavy ? 2360 : 3040, light ? 3.1 : 2.7, 'bandpass', undefined, 0.0015)
+      burst(next, t, heavy ? 0.18 : 0.12, heavy ? 0.036 : 0.026, heavy ? 64 : 120, 0.78, 'lowpass', undefined, 0.0018)
       weightTimbre(next, t, weight, 1)
       materialContact(next, t, p, q, weight, false, splinter)
       next.slapWet.gain.setTargetAtTime(0.32, t, 0.008)
@@ -478,10 +533,10 @@ export function createAudio() {
     if (drive) {
       tone(next, t, heavy ? 62 : light ? 96 : 74, 'sine', (heavy ? 0.5 : 0.4) * punch, 0.002, 0.11)
       tone(next, t, light ? 188 : 154, 'triangle', 0.16, 0.002, 0.08)
-      tone(next, t, light ? 2140 : heavy ? 1480 : 1760, 'triangle', 0.14 + 0.1 * punch, 0.0014, 0.045)
-      tone(next, t, light ? 2860 : 2480, 'sine', 0.05 + 0.05 * q, 0.001, 0.028)
-      burst(next, t, 0.16 + 0.1 * punch, 0.026, light ? 2400 : 1900, 1.5)
-      burst(next, t, 0.12 * p, 0.045, heavy ? 100 : 150, 0.7, 'lowpass')
+      tone(next, t, light ? 2260 : heavy ? 1560 : 1880, 'triangle', 0.14 + 0.1 * punch, 0.0011, 0.028)
+      tone(next, t, light ? 3020 : 2620, 'sine', 0.05 + 0.05 * q, 0.001, 0.018)
+      burst(next, t, 0.16 + 0.1 * punch, 0.016, light ? 2680 : 2140, 2.4, 'bandpass', undefined, 0.0016)
+      burst(next, t, 0.1 * p, 0.032, heavy ? 100 : 150, 0.78, 'lowpass', undefined, 0.0018)
       weightTimbre(next, t, weight, punch)
       materialContact(next, t, p, q, weight, false, splinter)
       next.slapWet.gain.setTargetAtTime(0.16, t, 0.01)
@@ -494,9 +549,9 @@ export function createAudio() {
     }
     tone(next, t, (heavy ? 56 : light ? 88 : 70) + punch * 18, 'sine', (heavy ? 0.42 : 0.34) * punch, 0.002, 0.1)
     tone(next, t, light ? 176 : 142, 'triangle', 0.12 * p, 0.003, 0.08)
-    tone(next, t, light ? 1680 : heavy ? 1180 : 1420, 'triangle', 0.06 + 0.08 * punch, 0.002, 0.05)
-    burst(next, t, 0.1 + 0.08 * punch, 0.03, light ? 1800 : 1400, 1.1)
-    burst(next, t, 0.1 * p, 0.05, heavy ? 108 : 150, 0.65, 'lowpass')
+    tone(next, t, light ? 1780 : heavy ? 1260 : 1520, 'triangle', 0.06 + 0.08 * punch, 0.0014, 0.032)
+    burst(next, t, 0.1 + 0.08 * punch, 0.018, light ? 2040 : 1620, 2.1, 'bandpass', undefined, 0.0018)
+    burst(next, t, 0.08 * p, 0.034, heavy ? 108 : 150, 0.72, 'lowpass', undefined, 0.002)
     weightTimbre(next, t, weight, punch)
     materialContact(next, t, p, q, weight, false, splinter)
     if (vacuum) vacuumPocket(next)
@@ -505,9 +560,10 @@ export function createAudio() {
   function pinHit(next: Bus, t: number, id = 1) {
     const n = ((id - 1) % 10) + 1
     const body = 380 + n * 28
-    const click = 1400 + n * 90
-    tone(next, t, body, 'triangle', 0.16, 0.002, 0.045)
-    burst(next, t, 0.22, 0.028, click, 2.2)
+    const click = 1680 + n * 110
+    tone(next, t, body, 'triangle', 0.15, 0.0011, 0.028)
+    tone(next, t, click * 1.18, 'sine', 0.028, 0.001, 0.012)
+    burst(next, t, 0.24, 0.014, click, 3.6, 'bandpass', undefined, 0.0013)
   }
 
   function pinHitTense(next: Bus, t: number, id: number, count: number) {
@@ -515,10 +571,10 @@ export function createAudio() {
     const lift = count >= 10 ? 1.28 : count >= 9 ? 1.14 : 1.04
     const body = (420 + n * 26) * lift
     const ring = (1680 + n * 70) * lift
-    const crack = (2100 + n * 80) * lift
-    tone(next, t, body, 'triangle', 0.18, 0.0015, 0.055)
-    tone(next, t, ring, 'sine', 0.07 + (count - 8) * 0.015, 0.001, 0.07)
-    burst(next, t, 0.26, 0.022, crack, 2.8)
+    const crack = (2360 + n * 90) * lift
+    tone(next, t, body, 'triangle', 0.17, 0.0011, 0.036)
+    tone(next, t, ring, 'sine', 0.07 + (count - 8) * 0.015, 0.001, 0.042)
+    burst(next, t, 0.28, 0.013, crack, 3.8, 'bandpass', undefined, 0.0012)
   }
 
   function noteFallen(id?: number) {
@@ -531,10 +587,10 @@ export function createAudio() {
 
   function diveSlide(next: Bus, t: number, perfect: boolean) {
     if (perfect) {
-      burst(next, t, 0.22, 0.22, 1800, 1.15, 'bandpass', 550)
-      tone(next, t + 0.04, 92, 'sine', 0.28, 0.003, 0.08)
-      burst(next, t + 0.05, 0.16, 0.05, 240, 0.8, 'lowpass')
-      burst(next, t, 0.08, 0.28, 980, 0.55)
+      burst(next, t, 0.24, 0.14, 2400, 1.55, 'bandpass', 720, 0.0016)
+      tone(next, t + 0.028, 92, 'sine', 0.28, 0.0018, 0.055)
+      burst(next, t + 0.034, 0.16, 0.032, 280, 1.05, 'lowpass', undefined, 0.0016)
+      burst(next, t, 0.07, 0.16, 1280, 0.85, 'bandpass', undefined, 0.002)
       if (!muted && !silenced) {
         const now = next.ctx.currentTime
         next.crowd.gain.cancelScheduledValues(now)
@@ -542,10 +598,10 @@ export function createAudio() {
         next.crowd.gain.setTargetAtTime(STADIUM, now + 0.32, 0.18)
       }
     } else {
-      burst(next, t, 0.2, 0.34, 420, 0.7, 'bandpass', 180)
-      burst(next, t, 0.14, 0.28, 160, 0.6, 'lowpass')
-      tone(next, t + 0.06, 68, 'sine', 0.18, 0.006, 0.12)
-      tone(next, t + 0.08, 110, 'triangle', 0.06, 0.004, 0.08)
+      burst(next, t, 0.2, 0.22, 520, 0.95, 'bandpass', 200, 0.002)
+      burst(next, t, 0.13, 0.18, 180, 0.72, 'lowpass', undefined, 0.0022)
+      tone(next, t + 0.04, 68, 'sine', 0.18, 0.003, 0.09)
+      tone(next, t + 0.055, 110, 'triangle', 0.06, 0.0024, 0.06)
     }
   }
 
@@ -594,9 +650,10 @@ export function createAudio() {
   }
 
   function swipeSwoosh(next: Bus, t: number) {
-    burst(next, t, 0.13, 0.24, 2600, 0.5, 'bandpass', 380)
-    burst(next, t + 0.018, 0.07, 0.18, 820, 0.48, 'lowpass')
-    tone(next, t + 0.02, 168, 'sine', 0.035, 0.018, 0.12)
+    burst(next, t, 0.16, 0.14, 3400, 0.72, 'bandpass', 620, 0.0018)
+    burst(next, t + 0.01, 0.06, 0.1, 980, 0.7, 'lowpass', undefined, 0.002)
+    tone(next, t + 0.012, 188, 'sine', 0.04, 0.008, 0.07)
+    burst(next, t, 0.05, 0.028, 4200, 2.4, 'bandpass', undefined, 0.0014)
   }
 
   function bailCue(next: Bus, t: number) {
@@ -604,6 +661,78 @@ export function createAudio() {
     tone(next, t, 96, 'sine', 0.07, 0.003, 0.05)
     burst(next, t + 0.04, 0.055, 0.16, 780, 0.42, 'bandpass', 280)
     burst(next, t + 0.07, 0.03, 0.12, 1400, 0.5)
+  }
+
+  function smashVacuum(next: Bus) {
+    if (muted || silenced || paused) return
+    const now = next.ctx.currentTime
+    next.crowd.gain.cancelScheduledValues(now)
+    next.crowd.gain.setValueAtTime(Math.max(VACUUM, next.crowd.gain.value), now)
+    next.crowd.gain.setTargetAtTime(VACUUM, now, 0.005)
+    next.crowd.gain.setValueAtTime(VACUUM, now + 0.11)
+    next.crowd.gain.setTargetAtTime(0.28, now + 0.112, 0.012)
+    next.crowd.gain.setTargetAtTime(STADIUM, now + 0.42, 0.16)
+    burst(next, now + 0.114, 0.11, 0.22, 820, 0.42, 'bandpass', undefined, 0.006)
+    burst(next, now + 0.128, 0.08, 0.24, 1240, 0.46, 'bandpass', undefined, 0.007)
+    burst(next, now + 0.12, 0.05, 0.26, 460, 0.4, 'lowpass', undefined, 0.008)
+  }
+
+  function smashPing(next: Bus, t: number) {
+    burst(next, t, 0.22, 0.01, 5600, 4.6, 'bandpass', undefined, 0.002)
+    burst(next, t, 0.12, 0.008, 7200, 3.8, 'highpass', undefined, 0.002)
+    tone(next, t, 6840, 'sine', 0.055, 0.002, 0.009)
+    tone(next, t, 9120, 'triangle', 0.022, 0.002, 0.007)
+    bellPartial(next, t, 1760, 0.09, 1.15)
+    bellPartial(next, t, 2637, 0.062, 1.15)
+    bellPartial(next, t, 3520, 0.048, 1.12)
+    bellPartial(next, t, 5274, 0.028, 1.05)
+    tone(next, t, 1760, 'triangle', 0.028, 0.002, 0.42)
+    sweepTone(next, t, 115, 42, 'sine', 0.26, 0.003, 0.28)
+    sweepTone(next, t, 78, 36, 'sine', 0.12, 0.004, 0.32)
+    burst(next, t, 0.08, 0.05, 90, 0.7, 'lowpass', undefined, 0.002)
+    smashVacuum(next)
+  }
+
+  function fireworks(next: Bus, t: number) {
+    const pops = [0.06, 0.13, 0.19, 0.27, 0.34, 0.43, 0.51]
+    for (let i = 0; i < pops.length; i++) {
+      const at = t + pops[i]!
+      const freq = 2400 + (i % 4) * 420
+      burst(next, at, 0.038 + (i % 3) * 0.008, 0.028, freq, 2.6, 'bandpass', undefined, 0.0014)
+      tone(next, at, freq * 1.15, 'sine', 0.016, 0.001, 0.018)
+      if (i % 2 === 0) burst(next, at + 0.012, 0.022, 0.04, 1800, 1.4, 'highpass', undefined, 0.0016)
+    }
+  }
+
+  function fielderKO(next: Bus, t: number) {
+    burst(next, t, 0.26, 0.045, 220, 0.85, 'lowpass', undefined, 0.0018)
+    burst(next, t, 0.16, 0.028, 980, 1.6, 'bandpass', undefined, 0.0015)
+    tone(next, t, 86, 'sine', 0.3, 0.002, 0.09)
+    tone(next, t, 148, 'triangle', 0.1, 0.0016, 0.05)
+    sweepTone(next, t + 0.012, 420, 168, 'triangle', 0.16, 0.002, 0.16)
+    tone(next, t + 0.018, 640, 'sine', 0.05, 0.002, 0.08)
+    burst(next, t + 0.02, 0.07, 0.09, 540, 1.1, 'bandpass', 220, 0.002)
+    if (muted || silenced || paused) return
+    const now = next.ctx.currentTime
+    next.crowd.gain.cancelScheduledValues(now)
+    next.crowd.gain.setValueAtTime(Math.max(0.006, next.crowd.gain.value), now)
+    next.crowd.gain.setTargetAtTime(0.006, now, 0.008)
+    next.crowd.gain.setValueAtTime(0.006, now + 0.18)
+    next.crowd.gain.setTargetAtTime(0.07, now + 0.19, 0.05)
+    next.crowd.gain.setTargetAtTime(STADIUM, now + 0.55, 0.18)
+    burst(next, now + 0.02, 0.07, 0.08, 1100, 0.7, 'bandpass', undefined, 0.004)
+    burst(next, now + 0.2, 0.045, 0.16, 380, 0.5, 'lowpass', undefined, 0.008)
+    burst(next, now + 0.24, 0.035, 0.18, 720, 0.48, 'bandpass', undefined, 0.01)
+  }
+
+  function corpseBounce(next: Bus, t: number) {
+    sweepTone(next, t, 145, 58, 'sine', 0.28, 0.003, 0.16)
+    sweepTone(next, t + 0.07, 112, 52, 'sine', 0.14, 0.004, 0.12)
+    tone(next, t, 78, 'triangle', 0.08, 0.003, 0.08)
+    burst(next, t, 0.18, 0.055, 160, 0.7, 'lowpass', undefined, 0.0024)
+    burst(next, t + 0.068, 0.09, 0.04, 140, 0.65, 'lowpass', undefined, 0.0026)
+    burst(next, t + 0.01, 0.05, 0.07, 1680, 0.7, 'bandpass', 620, 0.003)
+    burst(next, t + 0.04, 0.03, 0.09, 920, 0.55, 'bandpass', 340, 0.004)
   }
 
   function mapleTick(next: Bus, t: number, freq: number, peak: number) {
@@ -817,7 +946,14 @@ export function createAudio() {
         contacted = true
         pitching = false
         applyRoll(0, false)
-        contact(next, t, power, quality, asWeight(e.weight) ?? ballWeight)
+        if (e.cleanExit) smashPing(next, t)
+        else contact(next, t, power, quality, asWeight(e.weight) ?? ballWeight)
+        break
+      case 'fielderHit':
+        fielderKO(next, t)
+        break
+      case 'corpseHit':
+        corpseBounce(next, t)
         break
       case 'pin': {
         if (e.tick !== lastPinTick) {
@@ -931,6 +1067,7 @@ export function createAudio() {
         organ(next, t + 0.04, 220, 1.08)
         organ(next, t + 0.22, 277.2, 0.86)
         roar(next, t + 0.02)
+        if (e.cleanExit) fireworks(next, t + 0.08)
         break
       case 'clear':
         markResult()
@@ -1139,7 +1276,7 @@ export function createAudio() {
     raceSwell = false
   }
 
-  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail') {
+  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail' | 'smashPing') {
     const next = ready()
     if (!next || silenced) return
     const t = next.ctx.currentTime
@@ -1149,6 +1286,7 @@ export function createAudio() {
     else if (kind === 'drag') dragMarch(next, t)
     else if (kind === 'swipe') swipeSwoosh(next, t)
     else if (kind === 'bail') bailCue(next, t)
+    else if (kind === 'smashPing') smashPing(next, t)
     else shiftCue(next, t)
   }
 

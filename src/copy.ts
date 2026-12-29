@@ -1,4 +1,4 @@
-import type {BallWeight, PitchZone, Play, Result, Shift} from './contracts'
+import type {BallWeight, Base, PitchZone, Play, Result, Shift} from './contracts'
 
 const BASE = ['', 'first', 'second', 'third'] as const
 
@@ -1192,4 +1192,98 @@ export function nightSponsorCall(seed: number): string {
     'Paid signage glows. The ruling stays unpaid and dry.',
     'Night air, cheap beer light, and an honest count.',
   ], seed)
+}
+
+export function cleanExitCall(weight?: BallWeight, seed?: number): string {
+  const n = seed ?? 0
+  if (weight === 8) {
+    return pick([
+      'Eight-pound flyer. Clean exit. Zero fans were struck.',
+      'The 8 lb ball left the yard. Spectator count unchanged.',
+      'Light flyer, clean exit. No Diehard bonus was issued.',
+      'Eight pounds cleared the fence. Zero spectator fatalities.',
+      'The flyer is gone. Management notes the unpaid bonus.',
+      '8 lb moonshot. A Civic suffered. The fans did not.',
+      'Light ball, clean exit. The bleachers remain occupied.',
+      'Flyer over the wall. Zero fans struck. Civic totaled.',
+    ], n)
+  }
+  if (weight === 16) {
+    return pick([
+      'Sixteen-pound anvil still left the yard. Zero fans struck.',
+      'The 16 lb ball cleared the park. Spectator count holds.',
+      'Heavy anvil, clean exit. No Diehard bonus was issued.',
+      'Sixteen pounds over the fence. Zero spectator fatalities.',
+      'The anvil departed. Management notes the unpaid bonus.',
+      '16 lb moonshot. A Civic suffered. The fans did not.',
+      'Heavy ball, clean exit. The bleachers remain occupied.',
+      'Anvil over the wall. Zero fans struck. Civic totaled.',
+    ], n)
+  }
+  if (weight === 12) {
+    return pick([
+      'Regulation ball. Clean exit. Zero spectator fatalities.',
+      'The 12 lb ball left the park. Spectator count unchanged.',
+      'Twelve pounds, clean exit. No Diehard bonus was issued.',
+      'Regulation moonshot. A Civic suffered. The fans did not.',
+      'The 12 lb shot is gone. Management notes the lost bonus.',
+      'Clean exit on the regulation ball. Fans remain alive.',
+      'Twelve pounds over the wall. Zero fans were struck.',
+      'Regulation flyer of sorts. Civic totaled. Fans unhurt.',
+    ], n)
+  }
+  return pick([
+    'Clean exit. The ball left the park. Zero fans were struck.',
+    'Smash ping. Out of the yard. Zero spectator fatalities.',
+    'Left the stadium. A 2004 Civic is totaled. No fans hit.',
+    'Moonshot. Zero spectator fatalities. Diehard bonus unpaid.',
+    'The ball cleared the fence and a Civic. Fans remain alive.',
+    'Clean exit over the wall. Management mourns the lost bonus.',
+    'Out of the park. Zero fans struck. The Civic did not survive.',
+    'Home-run ping. Clean exit. Spectator fatality count: zero.',
+    'Gone from the stadium. Zero fans hit. The bonus stays unpaid.',
+    'The shot left the yard. No spectator was troubled. Civic: gone.',
+  ], n)
+}
+
+export function fielderDownCall(seed?: number): string {
+  return pick([
+    "Line drive off the shortstop's sternum. No spare attempt will be forthcoming.",
+    'The shortstop took a line drive. The spare is cancelled.',
+    'Fielder down on contact. Procedure notes a stunned infield.',
+    'Line drive, torso. The fielder is unavailable for comment.',
+    'A frozen rope found the shortstop. No throw will follow.',
+    'The defense absorbed the shot. Spare plans are withdrawn.',
+    'Knocked flat on the cut. The league records a quiet infield.',
+    'Line drive to the chest. Medical staff will handle the spare.',
+    'The fielder is down. Retrieval is postponed without debate.',
+    'Contact with the shortstop. The spare window is closed.',
+  ], seed ?? 0)
+}
+
+export function corpseBounceCall(base?: Base, seed?: number): string {
+  const n = seed ?? 0
+  const bagName = base === 1 || base === 2 || base === 3 ? BASE[base] : ''
+  if (bagName) {
+    return pick([
+      `Ricochets off the late runner at ${bagName}. A corpse is part of the field.`,
+      `The ball caroms off the deceased at ${bagName}. League rules allow it.`,
+      `Dead teammate at ${bagName} remains in play. The ricochet stands.`,
+      `Bounce off the late runner at ${bagName}. The corpse is field equipment.`,
+      `The shot meets the body at ${bagName}. Procedure records a legal carom.`,
+      `Ricochet at ${bagName}. The late runner is classified as terrain.`,
+      `Off the deceased at ${bagName}. The ball continues. The ruling holds.`,
+      `A corpse at ${bagName} redirected the ball. The league is unmoved.`,
+    ], n)
+  }
+  return pick([
+    'Ricochets off the late runner. League rules classify a corpse as part of the field.',
+    'The ball caroms off a deceased teammate. The ricochet is legal.',
+    'Dead runner, live ricochet. The corpse remains field equipment.',
+    'Bounce off the late teammate. Procedure records a lawful carom.',
+    'The shot meets a body on the bag. The ball continues.',
+    'Ricochet off the deceased. The league classifies the body as terrain.',
+    'Off the late runner. The carom stands. No further comment.',
+    'A corpse redirected the ball. The league is unmoved.',
+  ], n)
 }
