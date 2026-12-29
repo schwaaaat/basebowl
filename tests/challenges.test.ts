@@ -9,6 +9,8 @@ import {CHALLENGES,challengeSeed,checkChallenge,createChallengeInning,loadComple
   type ChallengeId,type ChallengeProgress} from '../src/challenges'
 
 before(initEngine)
+/** The campaign that follows these has its own tests and its own rules. */
+const ORIGINALS=CHALLENGES.slice(0,8)
 const get=(id:ChallengeId)=>CHALLENGES.find(c=>c.id===id)!
 
 type Move=Partial<Pick<Swing,'releaseTick'|'bailTick'|'diveTick'>>
@@ -125,9 +127,9 @@ test('yard-work is won over the fence and lost on the ground',()=>{
 })
 
 test('the catalogue is complete, on stable pitches, and starts clean every time',()=>{
-  assert.deepEqual(CHALLENGES.map(c=>c.id),['clean-sweep','clutch-slide','beat-the-shift','split-survivor',
+  assert.deepEqual(ORIGINALS.map(c=>c.id),['clean-sweep','clutch-slide','beat-the-shift','split-survivor',
     'bases-loaded-two-outs','inside-survivor','ghost-rally','yard-work'])
-  for(const c of CHALLENGES){
+  for(const c of ORIGINALS){
     assert.ok(c.seeds.length>0&&c.seeds.every(s=>s>0&&s<=SHOWCASE_MAX),c.id)
     // Only the brushback clinic may throw inside.
     assert.ok(c.seeds.every(s=>(s%5===0)===(c.id==='inside-survivor')),c.id)
@@ -143,7 +145,7 @@ test('the catalogue is complete, on stable pitches, and starts clean every time'
 
 test('a death extends the run challenges but ends the single at-bats',()=>{
   const death:Play={result:'death',down:0,tick:192}
-  for(const c of CHALLENGES){
+  for(const c of ORIGINALS){
     const start=createChallengeInning(c)
     const verdict=checkChallenge(c,{before:start,after:apply(start,death),play:death,shift:c.shift})
     assert.equal(verdict,c.start?'continue':'lost',c.id)

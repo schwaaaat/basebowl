@@ -1,8 +1,9 @@
 import type {Frame,Inning,Play,Shift} from './contracts'
 import {fresh} from './rules'
+import {CAMPAIGN,campaignAchieved,type CampaignId} from './campaign'
 
 export type ChallengeId='clean-sweep'|'clutch-slide'|'beat-the-shift'|'split-survivor'
-  |'bases-loaded-two-outs'|'inside-survivor'|'ghost-rally'|'yard-work'
+  |'bases-loaded-two-outs'|'inside-survivor'|'ghost-rally'|'yard-work'|CampaignId
 export type Challenge={
   readonly id:ChallengeId
   readonly title:string
@@ -11,7 +12,7 @@ export type Challenge={
   /** What to try after a loss. */
   readonly hint:string
   /** Pitches in order, repeating from the top. Use `challengeSeed`, not seed+1: only these are proven winnable.
-   * All are showcase seeds, which the engine promises not to change. */
+   * The original eight are showcase seeds, which the engine promises not to change. The campaign uses live ones. */
   readonly seeds:readonly number[]
   /** Set this on the `Swing`, and pass it to `checkChallenge`. */
   readonly shift?:Shift
@@ -31,6 +32,7 @@ export type ChallengeContext={
   shift?:Shift
 }
 
+/** The original eight, then the campaign. Append only: the menu numbers them and saves are kept in this order. */
 export const CHALLENGES:readonly Challenge[]=[
   {id:'clean-sweep',title:'Clean Sweep Clinic',brief:'Drop all ten pins on one swing.',
     hint:'Full lean. Release early, for third.',seeds:[1]},
@@ -50,6 +52,7 @@ export const CHALLENGES:readonly Challenge[]=[
     start:{outs:1,bases:[null,1,null],deaths:[1],batter:2}},
   {id:'yard-work',title:'Clear the 37m Fence',brief:'Hit a fair ball over the outfield wall.',
     hint:'Full lean. Lift lives between third and second.',seeds:[1]},
+  ...CAMPAIGN,
 ]
 
 /** `pitch` counts from zero within the attempt, strikes included. */
@@ -63,7 +66,8 @@ export function createChallengeInning({start}:Challenge):Inning{
   return {...inning,...start,bases:[...start?.bases??inning.bases],deaths:[...start?.deaths??inning.deaths]}
 }
 
-function achieved(challenge:Challenge,{before,after,play,dive,splitSeen,shift}:ChallengeContext):boolean{
+function achieved(challenge:Challenge,ctx:ChallengeContext):boolean{
+  const {before,after,play,dive,splitSeen,shift}=ctx
   const {result,base}=play
   switch(challenge.id){
     case 'clean-sweep': return result==='clear'
@@ -78,6 +82,7 @@ function achieved(challenge:Challenge,{before,after,play,dive,splitSeen,shift}:C
     // A runner only ever leaves the bases by scoring.
     case 'ghost-rally': return before.bases.some(id=>id!==null&&before.deaths.includes(id)&&!after.bases.includes(id))
     case 'yard-work': return result==='homer'
+    default: return campaignAchieved(challenge.id,ctx)
   }
 }
 
@@ -86,9 +91,15 @@ export function checkChallenge(challenge:Challenge,ctx:ChallengeContext):Challen
   if(ctx.before.over) return 'lost'
   if(achieved(challenge,ctx)) return 'won'
   if(ctx.after.over) return 'lost'
-  // These two run until the inning ends. The rest are one at-bat.
-  if(challenge.id==='bases-loaded-two-outs'||challenge.id==='ghost-rally') return 'continue'
+  // These three run until the inning ends. The rest are one at-bat.
+  if(challenge.id==='bases-loaded-two-outs'||challenge.id==='ghost-rally'||challenge.id==='three-weights') return 'continue'
   return ctx.after.strikes>0?'continue':'lost'
+}
+
+/** What to offer after a win: the next one not yet done, wrapping past the end. Undefined once everything is. */
+export function nextChallenge(current:ChallengeId|undefined,completed:readonly ChallengeId[]):Challenge|undefined{
+  const from=CHALLENGES.findIndex(c=>c.id===current)+1
+  return [...CHALLENGES.slice(from),...CHALLENGES.slice(0,from)].find(c=>c.id!==current&&!completed.includes(c.id))
 }
 
 const KEY='dbl.challenges'
