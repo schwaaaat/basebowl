@@ -180,11 +180,11 @@ export function createParkEffects(
     }),
   )
   const outerArc = new T.Mesh(
-    createCrescentArcGeometry(reg, 0.62, 1.88, low ? 12 : 24, Math.PI * 1.15),
+    createCrescentArcGeometry(reg, 1.04, 1.56, low ? 12 : 24, 1.82),
     outerArcMat,
   )
   const innerArc = new T.Mesh(
-    createCrescentArcGeometry(reg, 1.32, 1.84, low ? 10 : 20, Math.PI * 0.92),
+    createCrescentArcGeometry(reg, 1.47, 1.56, low ? 10 : 20, 1.82),
     innerArcMat,
   )
   innerArc.position.y = 0.02
@@ -193,7 +193,7 @@ export function createParkEffects(
   scene.add(swingGroup)
 
   // 2. Directional 3D Concussive Launch Ring + Secondary Shock Ring (oriented along exit velocity!)
-  const launchRingGeo = reg.geo(new T.RingGeometry(0.68, 0.96, low ? 16 : 32))
+  const launchRingGeo = reg.geo(new T.RingGeometry(0.86, 0.94, low ? 16 : 32))
   const launchRingMat = reg.mat(
     new T.MeshBasicMaterial({
       color: 0xfff2b0,
@@ -297,6 +297,20 @@ export function createParkEffects(
   streakMesh.visible = false
   streakMesh.renderOrder = 7
   scene.add(streakMesh)
+
+  // Opaque slivers tumble independently of the luminous streaks. A torn,
+  // pointed prism gives each chip a broad face and a thin dark edge.
+  const chips = Array.from({length:low ? 6 : 14},()=>({
+    p:new T.Vector3(),v:new T.Vector3(),spin:0,angle:0,length:0,
+  }))
+  const shard = reg.geo(new T.CylinderGeometry(.06,.55,1,3).toNonIndexed())
+  shard.computeVertexNormals()
+  const wood = new T.InstancedMesh(shard,reg.mat(new T.MeshLambertMaterial()),chips.length)
+  wood.frustumCulled = wood.visible = false
+  wood.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  wood.name = 'Bat splinters'
+  scene.add(wood)
+  let chipAge = 1
 
   // 6. Animated Basepath Speed Chevrons (1 instanced draw call)
   const chevronMat = reg.mat(
@@ -408,7 +422,7 @@ export function createParkEffects(
     const heavyBonus = weight === 16 ? 1.25 : weight === 8 ? 0.92 : 1.0
     const energy = clamp(power * (0.55 + quality * 0.55) * heavyBonus, 0.5, 1.85)
     contactScale = energy
-    contactOrigin.set(pos.x, Math.max(0.42, pos.y), pos.z)
+    contactOrigin.set(pos.x, pos.y, pos.z)
 
     if (vel && Math.hypot(vel.x, vel.y, vel.z) > 0.5) {
       contactDir.set(vel.x, vel.y * 0.65, vel.z).normalize()
@@ -426,7 +440,7 @@ export function createParkEffects(
     launchRing2.visible = true
 
     const primaryHex =
-      weight === 16 ? 0xff932e : weight === 8 ? 0x42f3ff : quality >= 0.7 ? 0xffe45c : 0xfff3c4
+      weight === 16 ? 0xff6437 : weight === 8 ? 0xffcf5b : quality >= 0.7 ? 0xffe45c : 0xfff3c4
     const accentHex = weight === 16 ? 0xff4c24 : quality >= 0.7 ? 0xffffff : 0xffbe55
     launchRingMat.color.setHex(0xfffbe0)
     launchRing2Mat.color.setHex(primaryHex)
@@ -435,6 +449,23 @@ export function createParkEffects(
     starGroup.position.copy(contactOrigin)
     starGroup.rotation.set(nextRand() * 2, nextRand() * 2, nextRand() * 2)
     starGroup.visible = true
+
+    if (power >= .93 && quality >= .78) {
+      chipAge = 0
+      for (let i=0;i<chips.length;i++) {
+        const chip = chips[i]
+        const side = (i%2 ? -1 : 1)*(2+nextRand()*5)
+        const forward = nextRand()*6-2
+        chip.v.set(-contactDir.z*side+contactDir.x*forward,1+nextRand()*4,
+          contactDir.x*side+contactDir.z*forward).multiplyScalar(heavyBonus)
+        chip.p.copy(contactOrigin).addScaledVector(chip.v,.028)
+        chip.spin = side*(3+nextRand()*4)
+        chip.angle = nextRand()*Math.PI
+        chip.length = .14+nextRand()*.24
+        wood.setColorAt(i,tmpCol.setHex(i%3===0 ? 0xa7481b : i%3===1 ? 0xffc179 : 0xffedbe))
+      }
+      if (wood.instanceColor) wood.instanceColor.needsUpdate = true
+    }
 
     spawnStreaks(
       contactOrigin.x,
@@ -513,20 +544,22 @@ export function createParkEffects(
     const full = pwr >= 0.95 || contactQuality >= 0.75
 
     swingGroup.visible = true
-    swingGroup.position.set(batterX + 0.56, 0.96, batterZ - 0.14)
-    // Align the blazing white leading edge directly onto the whipping ash bat barrel through contact & follow-through!
-    const sweepProgress = 1 - Math.pow(1 - clamp(swingAge / 0.15, 0, 1), 1.85)
-    swingGroup.rotation.set(0.08, -1.08 + sweepProgress * 1.72, -0.06)
-    const arcScale = 0.92 + pwr * 0.24 + (full ? 0.1 : 0)
+    // Start at the actual early/late contact point, then wrap up the front shoulder.
+    const hit = contactAge < .3
+    const angle = hit ? Math.atan2(batterZ-contactOrigin.z,contactOrigin.x-batterX) : -1.8
+    const sweep = T.MathUtils.smoothstep(swingAge,0,hit ? .089+.052*(weight-8)/8 : .16)
+    swingGroup.position.set(batterX,.49+sweep*1.17,batterZ)
+    swingGroup.rotation.set(.12,angle-.91+sweep*2.31,-.12,'YXZ')
+    const arcScale = 1-.26*sweep
     swingGroup.scale.set(arcScale, 1, arcScale)
 
     const fade = Math.pow(1 - t, 1.3)
     outerArcMat.color.setHex(
       weight === 16 && full ? 0xff9b36 : full ? 0xffe052 : pwr >= 0.7 ? 0xffca64 : 0x8ef2ff,
     )
-    outerArcMat.opacity = fade * (0.58 + pwr * 0.38)
+    outerArcMat.opacity = fade * (0.25 + pwr * 0.22)
     innerArcMat.color.setHex(0xffffff)
-    innerArcMat.opacity = fade * (full ? 0.96 : 0.68)
+    innerArcMat.opacity = fade * (full ? 0.62 : 0.4)
   }
 
   const updateRunnerChevrons: ParkEffects['updateRunnerChevrons'] = (
@@ -623,12 +656,36 @@ export function createParkEffects(
       shellMat.color.setHex(combo >= 2 ? 0xff4568 : combo === 1 ? 0xffd54a : 0x52ff9e)
       shellMat.opacity = 0.58 + Math.min(0.32, combo * 0.12)
     } else {
-      shellMat.color.setHex(weight === 16 ? 0xff8a2b : weight === 8 ? 0x35f0ff : 0xffdc5c)
-      shellMat.opacity = 0.28 + intensity * 0.42
+      shellMat.color.setHex(weight === 16 ? 0xff5935 : weight === 8 ? 0xffd053 : 0x4ef5ac)
+      shellMat.opacity = 0.15 + intensity * 0.29
     }
   }
 
   const step: ParkEffects['step'] = (dt) => {
+    wood.visible = chipAge < .86
+    if (wood.visible) {
+      chipAge += dt
+      const shrink = 1-T.MathUtils.smoothstep(chipAge,.58,.86)
+      for (let i=0;i<chips.length;i++) {
+        const chip = chips[i]
+        chip.v.y -= 17*dt
+        chip.p.addScaledVector(chip.v,dt)
+        if (chip.p.y < .045) {
+          chip.p.y = .045
+          chip.v.multiplyScalar(.62)
+          chip.v.y *= -.54
+          chip.spin *= .55
+        }
+        chip.angle += chip.spin*dt
+        dummy.position.copy(chip.p)
+        const air = T.MathUtils.smoothstep(chip.p.y,.045,.21)
+        dummy.rotation.set(chip.angle*air,chip.angle*.7,T.MathUtils.lerp(Math.PI/2,chip.angle*.53,air))
+        dummy.scale.set(.061,chip.length,.038).multiplyScalar(shrink)
+        dummy.updateMatrix()
+        wood.setMatrixAt(i,dummy.matrix)
+      }
+      wood.instanceMatrix.needsUpdate = true
+    }
     // Contact concussive rings + starburst (pops bold right on frame 0 so the hit-stop freeze frame is explosive!)
     if (contactAge < 0.38) {
       contactAge += dt
@@ -657,10 +714,10 @@ export function createParkEffects(
       starGroup.visible = ts < 1
       if (starGroup.visible) {
         // Immediate bold burst on contact frame 0, swelling slightly then snapping out
-        const ss = (1.18 + Math.sin(ts * Math.PI) * 0.65) * (1 - ts * 0.45) * contactScale
+        const ss = (.38 + Math.sin(ts * Math.PI) * .41) * (1 - ts * .45) * contactScale
         starGroup.scale.setScalar(ss)
         starGroup.rotation.z += dt * 12
-        starMat.opacity = (1 - ts) * 0.98
+        starMat.opacity = (1 - ts) * .69
       }
     } else {
       launchRing.visible = launchRing2.visible = starGroup.visible = false
@@ -715,6 +772,9 @@ export function createParkEffects(
   }
 
   const reset: ParkEffects['reset'] = () => {
+    chipAge = 1
+    wood.visible = false
+    randSeed = 9187
     contactAge = 999
     rackAge = 999
     swingGroup.visible = false
