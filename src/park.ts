@@ -486,6 +486,7 @@ export function createPark(low: boolean): Park {
   )
   const aimLaneMesh = new T.Mesh(aimPlaneGeo, aimLaneMat)
   aimLaneMesh.visible = false
+  aimLaneMesh.renderOrder = 4
   scene.add(aimLaneMesh)
 
   const aimCenterMat = reg.mat(
@@ -498,6 +499,7 @@ export function createPark(low: boolean): Park {
   )
   const aimCenterMesh = new T.Mesh(aimPlaneGeo, aimCenterMat)
   aimCenterMesh.visible = false
+  aimCenterMesh.renderOrder = 5
   scene.add(aimCenterMesh)
 
   const aimReticleMat = reg.mat(
@@ -512,6 +514,7 @@ export function createPark(low: boolean): Park {
   const aimReticle = new T.Mesh(reg.geo(new T.RingGeometry(0.36, 0.56, low ? 14 : 24)), aimReticleMat)
   aimReticle.rotation.x = -Math.PI / 2
   aimReticle.visible = false
+  aimReticle.renderOrder = 5
   scene.add(aimReticle)
 
   const aimDot = new T.Mesh(
@@ -520,6 +523,7 @@ export function createPark(low: boolean): Park {
   )
   aimDot.rotation.x = -Math.PI / 2
   aimDot.visible = false
+  aimDot.renderOrder = 6
   scene.add(aimDot)
 
   // --- Readable Home-Plate Release Cue System (Phone-First Legibility) ---
@@ -890,9 +894,9 @@ export function createPark(low: boolean): Park {
   const ump = createHumanoidRig(reg,textures,{
     role:'umpire', jersey:0x152537,pants:0x454e59,cap:0x0d1828,accent:0xeff0da,skin:0xb97250,
   },low)
-  // Positioned in the classic inside-left home-plate slot so all 5 right-side plate tabs stay 100% unobstructed on desktop & mobile.
-  ump.root.position.set(-1.62,0,2.45)
-  ump.root.rotation.y = 2.48
+  // Positioned squarely behind home plate clear of all 5 right-side tabs, the 1B band, Pitch Mode, and the HBP death camera.
+  ump.root.position.set(0.32,0,3.38)
+  ump.root.rotation.y = -3.02
   ump.leftLeg.position.x = -.24
   ump.rightLeg.position.x = .24
   scene.add(ump.root)
@@ -1369,7 +1373,7 @@ export function createPark(low: boolean): Park {
     crew.clear()
     fieldIdentity.reset()
     effects.reset()
-    ump.root.position.x = -1.62
+    ump.root.position.x = 0.32
     batter.hat.visible = batPivot.visible = true
     batter.root.rotation.y = Math.PI*.52
     batter.leftArm.rotation.set(0,0,0)
@@ -2548,7 +2552,7 @@ export function createPark(low: boolean): Park {
   function aftermath(frame: Frame, seconds: number) {
     officiate(frame.play,seconds)
     crew.animate(seconds,frame.play?.result==='death')
-    if (crew.scoring()) ump.root.position.x = -1.62-1.45*T.MathUtils.smoothstep(seconds,.44,1.22)
+    if (crew.scoring()) ump.root.position.x = 0.32+2.35*T.MathUtils.smoothstep(seconds,.44,1.22)
     if (frame.play?.result === 'death') {
       trailMesh.visible = false
       const t = Math.min(seconds, 0.62)
