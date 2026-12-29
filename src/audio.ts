@@ -1,12 +1,15 @@
 import type {BallWeight, Frame, GameEvent, Vec} from './contracts'
 import {createStandSound} from './standSound'
 
-const MAX_VOICES = 24
+const MAX_VOICES = 32
 const PIN_GAP = 0.014
 const STADIUM = 0.045
 const AIRBORNE = 0.65
 const INSIDE_TICK = 48
 const HZ = 120
+const VACUUM = 0.0014
+const RACE_TICKS = 96
+const STEP_GAP = 11
 
 type Bus = {
   ctx: AudioContext
@@ -51,6 +54,10 @@ export function createAudio() {
   let arrowTick = 0
   let powerLatched = false
   let rollDuck = 0
+  let lastStepTick = -1
+  let lastRunner: Vec | null = null
+  let stepTravel = 0
+  let raceSwell = false
   const timers = new Set<number>()
 
   function readLevel() {
@@ -249,12 +256,24 @@ export function createAudio() {
     applyCrowd()
   }
 
+  function cutRaceTension() {
+    lastStepTick = -1
+    lastRunner = null
+    stepTravel = 0
+    if (!raceSwell) return
+    raceSwell = false
+    if (!muted && !silenced) applyCrowd()
+  }
+
   function mute(value: boolean) {
     muted = value
     readLevel()
     applyMaster()
     applyCrowd()
-    if (muted) applyRoll(0, false)
+    if (muted) {
+      applyRoll(0, false)
+      cutRaceTension()
+    }
   }
 
   function pause(value: boolean) {
@@ -263,6 +282,7 @@ export function createAudio() {
     const t = bus.ctx.currentTime
     if (paused) {
       applyRoll(0, false)
+      cutRaceTension()
       bus.master.gain.cancelScheduledValues(t)
       bus.master.gain.setValueAtTime(0, t)
       later(() => {
@@ -373,6 +393,50 @@ export function createAudio() {
     }
   }
 
+  function vacuumPocket(next: Bus) {
+    if (muted || silenced || paused) return
+    const now = next.ctx.currentTime
+    next.crowd.gain.cancelScheduledValues(now)
+    next.crowd.gain.setValueAtTime(Math.max(VACUUM, next.crowd.gain.value), now)
+    next.crowd.gain.setTargetAtTime(VACUUM, now, 0.006)
+    next.crowd.gain.setValueAtTime(VACUUM, now + 0.092)
+    next.crowd.gain.setTargetAtTime(0.24, now + 0.094, 0.014)
+    next.crowd.gain.setTargetAtTime(STADIUM, now + 0.34, 0.15)
+    burst(next, now + 0.096, 0.085, 0.15, 760, 0.46)
+    burst(next, now + 0.112, 0.062, 0.17, 1180, 0.5)
+    burst(next, now + 0.1, 0.04, 0.2, 420, 0.42, 'lowpass')
+  }
+
+  function materialContact(
+    next: Bus,
+    t: number,
+    p: number,
+    q: number,
+    weight: BallWeight,
+    glance: boolean,
+    splinter: boolean,
+  ) {
+    const heavy = weight === 16
+    const light = weight === 8
+    if (glance) {
+      tone(next, t, heavy ? 118 : light ? 196 : 154, 'triangle', 0.045 + 0.02 * p, 0.003, 0.05)
+      burst(next, t, 0.035 + 0.02 * p, 0.028, 980, 0.7, 'lowpass')
+      return
+    }
+    const ash = 0.07 + 0.09 * q * p
+    burst(next, t, ash, light ? 0.014 : 0.02, light ? 2480 : heavy ? 1680 : 2060, 2.7)
+    tone(next, t, light ? 2140 : heavy ? 1540 : 1860, 'triangle', 0.035 + 0.04 * q, 0.001, 0.018)
+    tone(next, t, heavy ? 78 : light ? 126 : 98, 'sine', (heavy ? 0.16 : 0.11) * p, 0.002, heavy ? 0.09 : 0.065)
+    burst(next, t, (heavy ? 0.12 : 0.08) * p, heavy ? 0.038 : 0.028, heavy ? 92 : 138, 0.82, 'lowpass')
+    tone(next, t + 0.004, heavy ? 164 : 208, 'triangle', 0.028 + 0.03 * q, 0.0014, 0.032)
+    if (!splinter) return
+    burst(next, t + 0.005, 0.062, 0.011, 3280, 3.5)
+    burst(next, t + 0.013, 0.05, 0.013, 2740, 3.2)
+    burst(next, t + 0.022, 0.038, 0.015, 3920, 2.9)
+    tone(next, t + 0.009, 2360, 'triangle', 0.028, 0.001, 0.012)
+    tone(next, t + 0.018, 3120, 'sine', 0.018, 0.001, 0.01)
+  }
+
   function contact(next: Bus, t: number, power = 0.7, quality = 0.78, weight: BallWeight = ballWeight) {
     const p = Math.min(1, Math.max(0.18, power))
     const q = Math.min(1, Math.max(0, quality))
@@ -382,26 +446,23 @@ export function createAudio() {
     const cannon = q >= 0.85 && p >= 0.92
     const glance = q < 0.45
     const drive = q >= 0.72 && p >= 0.75
+    const vacuum = q >= 0.85 && p >= 0.9
+    const splinter = (q >= 0.85 && p >= 0.92) || (weight === 16 && q >= 0.78 && p >= 0.88)
     if (cannon) {
-      tone(next, t, heavy ? 52 : light ? 66 : 58, 'sine', heavy ? 0.74 : light ? 0.54 : 0.66, 0.002, heavy ? 0.18 : light ? 0.1 : 0.14)
-      tone(next, t, heavy ? 78 : light ? 112 : 92, 'sine', heavy ? 0.42 : light ? 0.28 : 0.36, 0.002, 0.11)
-      tone(next, t, light ? 2280 : heavy ? 1620 : 1960, 'triangle', light ? 0.3 : 0.26, 0.0011, light ? 0.028 : 0.04)
-      tone(next, t, light ? 3460 : heavy ? 2460 : 2920, 'sine', light ? 0.16 : 0.12, 0.001, 0.02)
-      burst(next, t, light ? 0.36 : 0.32, light ? 0.018 : 0.024, light ? 3400 : heavy ? 2200 : 2800, light ? 2.4 : 2)
-      burst(next, t, heavy ? 0.26 : 0.16, heavy ? 0.05 : 0.036, heavy ? 64 : 120, 0.7, 'lowpass')
+      tone(next, t, heavy ? 52 : light ? 66 : 58, 'sine', heavy ? 0.68 : light ? 0.5 : 0.6, 0.002, heavy ? 0.18 : light ? 0.1 : 0.14)
+      tone(next, t, heavy ? 78 : light ? 112 : 92, 'sine', heavy ? 0.38 : light ? 0.26 : 0.32, 0.002, 0.11)
+      tone(next, t, light ? 2280 : heavy ? 1620 : 1960, 'triangle', light ? 0.28 : 0.24, 0.0011, light ? 0.028 : 0.04)
+      tone(next, t, light ? 3460 : heavy ? 2460 : 2920, 'sine', light ? 0.14 : 0.11, 0.001, 0.02)
+      burst(next, t, light ? 0.32 : 0.28, light ? 0.018 : 0.024, light ? 3400 : heavy ? 2200 : 2800, light ? 2.4 : 2)
+      burst(next, t, heavy ? 0.22 : 0.14, heavy ? 0.05 : 0.036, heavy ? 64 : 120, 0.7, 'lowpass')
       weightTimbre(next, t, weight, 1)
+      materialContact(next, t, p, q, weight, false, splinter)
       next.slapWet.gain.setTargetAtTime(0.32, t, 0.008)
       later(() => {
         if (!bus) return
         bus.slapWet.gain.setTargetAtTime(0.07, bus.ctx.currentTime, 0.08)
       }, 240)
-      if (!muted && !silenced) {
-        const now = next.ctx.currentTime
-        next.crowd.gain.cancelScheduledValues(now)
-        next.crowd.gain.setTargetAtTime(0.012, now, 0.02)
-        next.crowd.gain.setTargetAtTime(0.18, now + 0.1, 0.05)
-        next.crowd.gain.setTargetAtTime(STADIUM, now + 0.28, 0.16)
-      }
+      if (vacuum) vacuumPocket(next)
       burst(next, t + 0.02, 0.06, 0.12, 640, 0.45)
       return
     }
@@ -411,6 +472,7 @@ export function createAudio() {
       burst(next, t, 0.12 + 0.06 * p, 0.07, 260, 0.55, 'lowpass')
       burst(next, t, 0.05, 0.04, 720, 0.7)
       weightTimbre(next, t, weight, 0.45)
+      materialContact(next, t, p, q, weight, true, false)
       return
     }
     if (drive) {
@@ -421,11 +483,13 @@ export function createAudio() {
       burst(next, t, 0.16 + 0.1 * punch, 0.026, light ? 2400 : 1900, 1.5)
       burst(next, t, 0.12 * p, 0.045, heavy ? 100 : 150, 0.7, 'lowpass')
       weightTimbre(next, t, weight, punch)
+      materialContact(next, t, p, q, weight, false, splinter)
       next.slapWet.gain.setTargetAtTime(0.16, t, 0.01)
       later(() => {
         if (!bus) return
         bus.slapWet.gain.setTargetAtTime(0.07, bus.ctx.currentTime, 0.08)
       }, 180)
+      if (vacuum) vacuumPocket(next)
       return
     }
     tone(next, t, (heavy ? 56 : light ? 88 : 70) + punch * 18, 'sine', (heavy ? 0.42 : 0.34) * punch, 0.002, 0.1)
@@ -434,6 +498,8 @@ export function createAudio() {
     burst(next, t, 0.1 + 0.08 * punch, 0.03, light ? 1800 : 1400, 1.1)
     burst(next, t, 0.1 * p, 0.05, heavy ? 108 : 150, 0.65, 'lowpass')
     weightTimbre(next, t, weight, punch)
+    materialContact(next, t, p, q, weight, false, splinter)
+    if (vacuum) vacuumPocket(next)
   }
 
   function pinHit(next: Bus, t: number, id = 1) {
@@ -662,12 +728,17 @@ export function createAudio() {
     arrowTick = 0
     powerLatched = false
     rollDuck = 0
+    lastStepTick = -1
+    lastRunner = null
+    stepTravel = 0
+    raceSwell = false
   }
 
   function markResult() {
     pitching = false
     returning = false
     applyRoll(0, false)
+    cutRaceTension()
   }
 
   function track(e: GameEvent) {
@@ -832,6 +903,7 @@ export function createAudio() {
         tone(next, t + 0.13, 110, 'sine', 0.055, 0.018, 0.14)
         tone(next, t + 0.13, 220, 'triangle', 0.018, 0.016, 0.1)
         silenced = true
+        cutRaceTension()
         applyCrowd()
         applyRoll(0, false)
         next.sfx.gain.cancelScheduledValues(t)
@@ -906,6 +978,49 @@ export function createAudio() {
     burst(next, t, 0.022, 0.16, 170, 0.55, 'lowpass')
   }
 
+  function standingOn(frame: Frame) {
+    if (!frame.base) return 10
+    let n = 0
+    for (const pin of frame.pins) {
+      if (pin.base === frame.base && !pin.down) n++
+    }
+    return n
+  }
+
+  function dirtStep(next: Bus, t: number, urgency: number) {
+    const grit = 0.028 + 0.018 * urgency
+    burst(next, t, grit, 0.034, 210 + urgency * 40, 0.72, 'lowpass')
+    burst(next, t + 0.006, grit * 0.72, 0.022, 980 + urgency * 180, 1.15)
+    tone(next, t, 68 + urgency * 8, 'sine', 0.022 + 0.012 * urgency, 0.002, 0.028)
+  }
+
+  function closeRaceBed(next: Bus, frame: Frame) {
+    const left = frame.arrivalTick != null ? frame.arrivalTick - frame.tick : Infinity
+    const live = returning && !frame.play && !!frame.base && frame.arrivalTick != null
+      && left <= RACE_TICKS && left >= 0 && standingOn(frame) <= 3
+      && !paused && !muted && !silenced
+    if (!live) {
+      if (raceSwell) cutRaceTension()
+      lastRunner = {x: frame.runner.x, y: frame.runner.y, z: frame.runner.z}
+      return
+    }
+    const urgency = Math.min(1, Math.max(0, 1 - left / RACE_TICKS))
+    const t = next.ctx.currentTime
+    raceSwell = true
+    next.crowd.gain.setTargetAtTime(STADIUM + 0.018 + urgency * 0.1, t, 0.08)
+    if (lastRunner) {
+      stepTravel += Math.hypot(frame.runner.x - lastRunner.x, frame.runner.z - lastRunner.z)
+    }
+    lastRunner = {x: frame.runner.x, y: frame.runner.y, z: frame.runner.z}
+    const stride = left <= 48 ? 0.7 : 0.86
+    const due = lastStepTick < 0 || frame.tick - lastStepTick >= STEP_GAP
+    if (!due) return
+    if (lastStepTick >= 0 && stepTravel < stride && frame.tick - lastStepTick < 20) return
+    dirtStep(next, t, urgency)
+    lastStepTick = frame.tick
+    stepTravel = 0
+  }
+
   function sync(frame: Frame) {
     const next = bus
     if (!next) return
@@ -949,8 +1064,9 @@ export function createAudio() {
     approachCadence(frame, prevZ)
     if (rollDuck > 0) rollDuck--
 
-    if (muted || silenced || frame.play) {
+    if (muted || silenced || paused || frame.play) {
       applyRoll(0, false)
+      cutRaceTension()
       if (frame.play) {
         pitching = false
         returning = false
@@ -959,6 +1075,7 @@ export function createAudio() {
     }
 
     warnInside(next, frame)
+    closeRaceBed(next, frame)
 
     const airborne = frame.ball.y > AIRBORNE
     const rolling = !airborne && (pitching || returning) && speed > 0.6
@@ -1016,6 +1133,10 @@ export function createAudio() {
     arrowTick = 0
     powerLatched = false
     rollDuck = 0
+    lastStepTick = -1
+    lastRunner = null
+    stepTravel = 0
+    raceSwell = false
   }
 
   function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail') {

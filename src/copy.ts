@@ -18,6 +18,8 @@ const LINES: Record<Result, string[]> = {
     'The cut was late to the facts.',
     'Air only. Adjust the release, not the alibi.',
     'The barrel missed the window. Strike.',
+    'Floodlights hold. The swing found night air. Strike.',
+    'A wicked hook bent past the lumber. Strike, calmly.',
   ],
   taken: [
     'Taken. Strike.',
@@ -34,6 +36,8 @@ const LINES: Record<Result, string[]> = {
     'Stillness at the plate. Strike.',
     'Watched, not offered. The count still moves.',
     'A called strike. The bat remained a spectator.',
+    'Taken under the lamps. Strike, as the night book writes it.',
+    'The hook arrived. The batter watched. Strike.',
   ],
   foul: [
     'Foul. Strike.',
@@ -50,6 +54,8 @@ const LINES: Record<Result, string[]> = {
     'Illegal geography. Strike.',
     'Guttered. Aim the next one back into the lane.',
     'The shot left fair ground. Strike, as written.',
+    'Foul into the night channel. Strike, floodlights unmoved.',
+    'The ash barrel clipped it wide. Strike, as written.',
   ],
   miss: [
     'Fair ball. No rack. Out.',
@@ -66,6 +72,8 @@ const LINES: Record<Result, string[]> = {
     'Fair ball, empty result. Out.',
     'Fair, and unemployed. Find a rack next time.',
     'No timber. The out is administrative.',
+    'Fair under floodlights. No rack. Out, without ceremony.',
+    'The night park kept every pin. Out.',
   ],
   death: [
     'Batter deceased. First awarded.',
@@ -82,6 +90,8 @@ const LINES: Record<Result, string[]> = {
     'The cap is collected. Procedure holds.',
     'Inside and fatal. Bail was available.',
     'The pitch collected a batter. First is awarded.',
+    'Night pitch, fatal. First awarded. The lamps stay on.',
+    'Deceased under floodlights. Procedure does not dim.',
   ],
   homer: [
     'Over the fence. All score.',
@@ -98,6 +108,8 @@ const LINES: Record<Result, string[]> = {
     'Departed the yard. Scorekeepers proceed.',
     'Over the fence. The bleachers will file a report.',
     'Gone. All runners score, including the quiet ones.',
+    'Over the fence at night. All score. The lamps noticed.',
+    'The ash shot left the park. Sponsor boards stay lit.',
   ],
   clear: [
     'All ten. Base secured.',
@@ -114,6 +126,8 @@ const LINES: Record<Result, string[]> = {
     'Cleared on the shot. Defense sits.',
     'All ten on contact. No spare required.',
     'The rack is retired. Hold the bag.',
+    'All ten under floodlights. Base secured.',
+    'Splintered ash, empty rack. Hold, as written.',
   ],
   safe: [
     'Runner beat the last pin.',
@@ -130,6 +144,8 @@ const LINES: Record<Result, string[]> = {
     'Safe by arrival. The book agrees.',
     'Runner first. The last pin filed a late report.',
     'Occupied in time. The spare arrived unemployed.',
+    'Safe at night. The last pin filed after the bag.',
+    'Runner first under the lamps. Safe, calmly.',
   ],
   out: [
     'Last pin first. Out.',
@@ -146,6 +162,8 @@ const LINES: Record<Result, string[]> = {
     'The throw closed the account. Out.',
     'Last pin first. The runner arrived second.',
     'Defense finished the rack. Out, by a margin.',
+    'Last pin first at night. Out. Floodlights hold.',
+    'The spare closed it under the lamps. Out.',
   ],
 }
 
@@ -275,6 +293,8 @@ export function ruling(play: Play, seed: number): string {
         `The rack at ${base} is retired.`,
         `No spare at ${base}. Runner stays.`,
         `Ten accounted for at ${base}.`,
+        `All ten at ${base} under floodlights. Secured.`,
+        `Night clear at ${base}. Splintered ash, bag held.`,
       ], seed)
     }
     return pick(LINES.clear, seed)
@@ -293,6 +313,8 @@ export function ruling(play: Play, seed: number): string {
         `The last pin and the runner agreed at ${base}.`,
         `Simultaneous at ${base}. Safe by statute.`,
         `A tie on the last pin at ${base}. Safe.`,
+        `Dead heat at ${base} under the lamps. Safe.`,
+        `Night tie at ${base}. The runner holds, as written.`,
       ], seed)
     }
     return pick(SAFE_TIE, seed)
@@ -311,6 +333,8 @@ export function ruling(play: Play, seed: number): string {
         `${down} down. Runner in at ${base}.`,
         `The race to ${base} went to the runner.`,
         `Safe at ${base} by arrival. The book agrees.`,
+        `Safe at ${base} under floodlights. Pin late.`,
+        `Night arrival first at ${base}. Safe.`,
       ], seed)
     }
     return pick(LINES.safe, seed)
@@ -329,6 +353,8 @@ export function ruling(play: Play, seed: number): string {
         `Ten down, runner late to ${base}.`,
         `The return left nothing standing at ${base}.`,
         `All ten, then the runner. Out at ${base}.`,
+        `All ten at night. Out at ${base}. Lamps hold.`,
+        `The spare finished first at ${base}. Night out.`,
       ], seed)
     }
     return pick(OUT_TEN, seed)
@@ -348,6 +374,8 @@ export function ruling(play: Play, seed: number): string {
             `The last pin did not wait at ${base}.`,
             `Defense finished first at ${base}. Out.`,
             `The runner was late to ${base}. Out.`,
+            `Last pin first at ${base} under floodlights. Out.`,
+            `Night spare beat the runner to ${base}. Out.`,
           ]
         : [
             `${down} down. Out at ${base}.`,
@@ -360,6 +388,8 @@ export function ruling(play: Play, seed: number): string {
             `${down} down. Defense finished first.`,
             `The runner was late to ${base}. Out.`,
             `Pin down, then arrival at ${base}. Out.`,
+            `Last pin first at ${base} under the lamps. Out.`,
+            `Night conversion at ${base}. Out, calmly.`,
           ]
       return pick(lastPin, seed)
     }
@@ -1055,6 +1085,8 @@ export function battingCall(power: number | undefined, quality: number | undefin
       'A full lock at the arrows. Procedure accepts the result.',
       'Crush confirmed. Lumber and maple agreed completely.',
       'Full lock, full result. The arrows did their job.',
+      'Full lock under the lamps. Crush entered, no fuss.',
+      'Arrow crush at night. The ash answered completely.',
     ], seed)
   }
 
@@ -1069,6 +1101,8 @@ export function battingCall(power: number | undefined, quality: number | undefin
       'The lock was complete. The contact was not.',
       'Maximum crush. The foul or miss stands as called.',
       'The lock was perfect. The window was not. Adjust release.',
+      'Full lock, night air. The crush found none of it.',
+      'Maximum arrows. The wicked hook kept the miss.',
     ], seed)
   }
 
@@ -1083,6 +1117,8 @@ export function battingCall(power: number | undefined, quality: number | undefin
       'Handle contact. Ugly, legal, and counted.',
       'The shot left the handle. The league counts it in full.',
       'Handle hit, full value. Square the next one.',
+      'Glancing handle under floodlights. Ugly, legal, counted.',
+      'Clipped ash at night. The book still pays full value.',
     ], seed)
   }
 
@@ -1097,6 +1133,8 @@ export function battingCall(power: number | undefined, quality: number | undefin
       'Short of the lock. The out or foul is entered.',
       'Quick hands, incomplete power. The book is unmoved.',
       'Short of the arrows. Hold longer for the lock.',
+      'Hurried cut at night. The arrows were still available.',
+      'Quick lumber under the lamps. Power stayed unused.',
     ], seed)
   }
 
@@ -1111,6 +1149,8 @@ export function battingCall(power: number | undefined, quality: number | undefin
       'Dead-center lumber. Procedure proceeds.',
       'Squared contact. The ball took the intended line.',
       'Barrel found maple. Repeat that window.',
+      'Squared under floodlights. The ash barrel held.',
+      'Dead-center at night. Splinters optional, quality not.',
     ], seed)
   }
 
@@ -1122,6 +1162,8 @@ export function battingCall(power: number | undefined, quality: number | undefin
       'A jammed handle. The call is unchanged.',
       'Handle contact. The league enters the outcome.',
       'The barrel was elsewhere. The ruling holds.',
+      'Glancing contact at night. The ruling stands.',
+      'Off-center ash under floodlights. Procedure continues.',
     ], seed)
   }
 
@@ -1132,5 +1174,22 @@ export function battingCall(power: number | undefined, quality: number | undefin
     'A completed cut. Scorekeepers proceed.',
     'The batter swung. The league files the outcome.',
     'Swing recorded. No further comment is required.',
+    'Night swing entered. Floodlights hold. Procedure proceeds.',
+    'The cut is filed. Sponsor copy remains unread.',
+  ], seed)
+}
+
+export function nightSponsorCall(seed: number): string {
+  return pick([
+    'Night game. Floodlights hold. Procedure continues.',
+    'The unethical sponsor remains on the wall. Play proceeds.',
+    'Sponsor copy is lit. The league does not read it aloud.',
+    'Floodlights, ash dust, and a calm ruling. Night procedure.',
+    'The night board sells something. The book sells nothing.',
+    'A wicked hook is still a legal offering. Night game.',
+    'Splintered ash under floodlights. Scorekeepers proceed.',
+    'The park is dark beyond the lamps. Procedure is not.',
+    'Paid signage glows. The ruling stays unpaid and dry.',
+    'Night air, cheap beer light, and an honest count.',
   ], seed)
 }
