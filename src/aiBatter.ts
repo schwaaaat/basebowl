@@ -28,8 +28,9 @@ export function decideAiSwing(delivery: PitchDelivery, seed: number, inning: Inn
   // The engine's own arrival time.
   const contactTick = Math.max(120, Math.round(CONTACT / clamp(speed, 0.78, 1.25)))
   const base = { seed, holdTick: 0, pitch: delivery, weight }
+  // The pitch is over 25 ticks after contact. A later release would be ruled a take, not a miss.
   const swing = (offset: number, power: number): Swing =>
-    ({ ...base, releaseTick: contactTick + Math.round(offset), power: clamp(power, 0.25, 1) })
+    ({ ...base, releaseTick: contactTick + Math.min(25, Math.round(offset)), power: clamp(power, 0.25, 1) })
 
   if (finalX < -0.45) {
     // Speed gives no time to read it. A hook that starts over the plate looks like a strike until it is not.
@@ -50,7 +51,7 @@ export function decideAiSwing(delivery: PitchDelivery, seed: number, inning: Inn
 
   const lane = [-18, 0, 18][Math.floor(roll(5) * 3)]!
   if (Math.abs(finalX) < 0.18 && Math.abs(spin) < 0.25 && speed < 1) {
-    const lift = weight === 8 ? 0.42 : weight === 12 ? 0.24 : 0.1
+    const lift = weight === 8 ? 0.32 : weight === 12 ? 0.17 : 0.07
     if (roll(6) < lift) return swing(roll(7) < 0.5 ? -9 : 9, 1)
     return swing(lane + (roll(7) + roll(8) - 1) * 3, 0.92 + roll(9) * 0.08)
   }
@@ -59,7 +60,7 @@ export function decideAiSwing(delivery: PitchDelivery, seed: number, inning: Inn
   const pace = clamp((speed - 1) / 0.22, -1, 1)
   const corner = clamp((Math.abs(finalX) - 0.18) / 0.4, 0, 1)
   const heavy = weight === 16 ? 1 : 0
-  const spread = 3 + 13 * breaking + 5 * Math.abs(pace) + 4 * corner + 2 * heavy
+  const spread = 3 + 16 * breaking + 5 * Math.abs(pace) + 4 * corner + 2 * heavy
   const offset = lane + pace * 5 + heavy * 1.5 + (roll(7) + roll(8) - 1) * spread
   const power = 0.95 - 0.42 * breaking - 0.15 * corner - 0.1 * heavy - 0.05 * Math.abs(pace) - roll(9) * 0.2
   return swing(offset, power)

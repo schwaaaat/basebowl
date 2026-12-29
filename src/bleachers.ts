@@ -77,12 +77,12 @@ type Feel = {
   /** Share of horizontal speed kept through a skull. */ keep: number
   /** Bounce off concrete. */ rest: number
   /** Ball-to-head distance that counts. Wider than life: fans lean in. */ reach: number
-  /** Pop and kick shrink by this with every hit. */ fade: number
+  /** Pop and kick shrink by this with every hit. Sized so real homers settle inside the engine's 600-tick coast. */ fade: number
 }
 const FEEL: Record<BallWeight, Feel> = {
-  8: { pop: 6.9, kick: 5.6, keep: 0.5, rest: 0.66, reach: 1, fade: 0.87 },
-  12: { pop: 5.7, kick: 3.6, keep: 0.6, rest: 0.54, reach: 1, fade: 0.86 },
-  16: { pop: 3.6, kick: 1.7, keep: 0.8, rest: 0.4, reach: 1.08, fade: 0.8 },
+  8: { pop: 6.8, kick: 5.6, keep: 0.5, rest: 0.5, reach: 1, fade: 0.45 },
+  12: { pop: 4.6, kick: 3.6, keep: 0.6, rest: 0.45, reach: 1, fade: 0.6 },
+  16: { pop: 3.6, kick: 1.7, keep: 0.8, rest: 0.4, reach: 1.08, fade: 0.55 },
 }
 
 const deckHeight = (tier: number) => 1.9 + tier * 1.25 + BALL_RADIUS
@@ -168,7 +168,7 @@ export function stepBleacherPachinko(state: PachinkoState, tick: number, dt: num
   if (pos.y < floor) {
     pos.y = floor
     if (vel.y < 0) {
-      vel.y = vel.y < -0.8 ? -vel.y * feel.rest : 0
+      vel.y = vel.y < -0.8 ? -vel.y * feel.rest * feel.fade ** (state.combo / 2) : 0
       const grip = vel.y ? 0.86 : 0.97
       out *= grip
       along *= grip

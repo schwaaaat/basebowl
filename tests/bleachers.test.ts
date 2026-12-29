@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {FENCE,HZ,type BallWeight,type FanHit,type Vec} from '../src/contracts'
+import {BALL_RADIUS,FENCE,HZ,type BallWeight,type FanHit,type Vec} from '../src/contracts'
 import {allBleacherSeats,bleacherSeat,BLEACHER_SEAT_COUNT,BLEACHER_TIERS,FAN_HEAD_RADIUS,SEATS_PER_TIER,
   simulateBleacherPachinko,stepBleacherPachinko,type PachinkoState} from '../src/bleachers'
 import {decide} from '../src/defense'
@@ -33,6 +33,12 @@ test('seats match the art lattice',()=>{
   assert.equal(new Set(allBleacherSeats().map(s=>`${s.pos.x},${s.pos.z}`)).size,1120)
 })
 
+/** Height above the concrete or the grass. */
+const aloft=({x,y,z}:Vec)=>{
+  const r=Math.hypot(x,z)
+  return y-BALL_RADIUS-(r<39.2?0:1.9+Math.min(4,Math.floor((r-39.2)/2.5))*1.25)
+}
+
 test('fast homers reliably cascade on a full house and always settle',()=>{
   for(const weight of WEIGHTS){
     const counts=FAST.map((s,i)=>{
@@ -50,9 +56,11 @@ test('fast homers reliably cascade on a full house and always settle',()=>{
     assert.ok(average>=2.5&&average<=8,`${weight} lb averages ${average}`)
     assert.ok(counts.filter(n=>n>=2).length>=counts.length*.95,`${weight} lb leaves too many quiet homers`)
     assert.ok(Math.max(...counts)<=16,`${weight} lb runs away`)
-    // The cascade is over well before a minute is.
+    // The engine stops coasting a homer at 600 ticks. Only the odd moonshot may still be in the air.
+    const hanging=FAST.filter((s,i)=>aloft(simulateBleacherPachinko(s.pos,s.vel,weight,i+1,[],600).state.pos)>.3)
+    assert.ok(hanging.length<=FAST.length*.1,`${weight} lb freezes ${hanging.length} in mid-air`)
     const long=simulateBleacherPachinko(FAST[0].pos,FAST[0].vel,weight,1,[],60*HZ)
-    assert.ok(long.hits.at(-1)!.tick<12*HZ)
+    assert.ok(long.hits.at(-1)!.tick<10*HZ&&Math.hypot(long.state.vel.x,long.state.vel.y,long.state.vel.z)<.5)
   }
 })
 
@@ -68,7 +76,8 @@ test('homers from the real engine, which arrive slow and steep, all cascade too'
   }
   assert.ok(shots.length>=8,`only ${shots.length} homers`)
   for(const weight of WEIGHTS) shots.forEach((s,i)=>{
-    const {hits}=simulateBleacherPachinko(s.pos,s.vel,weight,i+1)
+    const {hits,state}=simulateBleacherPachinko(s.pos,s.vel,weight,i+1,[],600)
+    assert.ok(aloft(state.pos)<.3&&hits.at(-1)!.tick<=560,`${weight} lb homer ${i} is still going`)
     assert.ok(hits.length>=2&&hits.length<=14,`${weight} lb homer ${i}: ${hits.length}`)
   })
 })

@@ -101,18 +101,19 @@ test('pitches are named by where they finish and what they do',()=>{
 
 /** What the batter did over many seeds and situations, as shares. Offsets are from the engine's contact tick. */
 function scout(p:PitchDelivery,over:Partial<Inning>={}){
-  const n=600, tally={bail:0,freeze:0,lift:0,miss:0,power:0,swings:0,early:0,offset:0}
+  const n=600, tally={bail:0,freeze:0,lift:0,miss:0,whiff:0,power:0,swings:0,early:0,offset:0}
   const contact=Math.max(120,Math.round(CONTACT/p.speed))
   for(let i=0;i<n;i++){
     const inning={...fresh(),batter:1+i%9,strikes:i%3,outs:(i>>2)%3,...over}
     const s=decideAiSwing(p,1000+i*7,inning)
     assert.deepEqual([s.seed,s.pitch,s.weight],[1000+i*7,p,p.weight])
     if(s.releaseTick===null){tally[s.bailTick===undefined?'freeze':'bail']++;continue}
-    assert.ok(Number.isInteger(s.releaseTick)&&s.releaseTick>0&&s.power!>=.25&&s.power!<=1)
+    assert.ok(Number.isInteger(s.releaseTick)&&s.releaseTick>0&&s.releaseTick<=contact+25&&s.power!>=.25&&s.power!<=1)
     const off=s.releaseTick-contact, near=Math.min(...[-18,0,18].map(l=>Math.abs(off-l)))
     tally.swings++;tally.power+=s.power!;tally.offset+=off
     if(Math.abs(Math.abs(off)-9)<=1&&s.power===1) tally.lift++
     if(near>3) tally.miss++
+    if(Math.abs(off)>24) tally.whiff++
     if(off<-24) tally.early++
   }
   const {power,offset,swings}=tally
@@ -136,6 +137,7 @@ test('breaking balls and changes of pace beat the timing',()=>{
   const plain=scout(P(0,0,1.02)), curve=scout(P(-.2,.6,1)), big=scout(P(-.3,.9,1.1))
   const heat=scout(P(0,0,1.2)), change=scout(P(-.15,.5,.84))
   assert.ok(plain.miss<curve.miss&&curve.miss>.3&&big.miss>.3,`${plain.miss} ${curve.miss} ${big.miss}`)
+  assert.ok(plain.whiff===0&&heat.whiff>.05&&curve.whiff>.05&&big.whiff>.08,`${heat.whiff} ${curve.whiff} ${big.whiff}`)
   assert.ok(plain.power>curve.power&&curve.power>big.power,'weak contact')
   assert.ok(heat.miss>plain.miss&&heat.offset>2&&change.offset<-1,'late on heat, early on the change')
   assert.ok(big.bail>.05,'some hooks are watched')
@@ -144,7 +146,7 @@ test('breaking balls and changes of pace beat the timing',()=>{
 
 test('slow meatballs are punished, lighter ones over the fence',()=>{
   const [light,house,heavy]=([8,12,16] as const).map(w=>scout(P(.03,0,.88,w)))
-  assert.ok(light.lift>.3&&light.lift>house.lift+.08&&house.lift>heavy.lift+.05&&heavy.lift>.04)
+  assert.ok(light.lift>.22&&light.lift>house.lift+.08&&house.lift>heavy.lift+.05&&heavy.lift>.03)
   for(const s of [light,house,heavy]) assert.ok(s.power>.93&&s.swings===1)
   assert.ok(scout(P(-.2,.6,1)).lift<.03)
 })
