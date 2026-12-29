@@ -16,7 +16,9 @@ export function rack(base:Base):Pin[] {
   }
   return pins
 }
-export type Swing = {seed:number,holdTick:number,releaseTick:number|null,bailTick?:number,diveTick?:number}
+export type Shift = 'left'|'center'|'right'
+export type PitchZone = 'inside'|'middle'|'outside'
+export type Swing = {seed:number,holdTick:number,releaseTick:number|null,bailTick?:number,diveTick?:number,shift?:Shift,pitchZone?:PitchZone}
 export type Result = 'whiff'|'taken'|'foul'|'miss'|'death'|'homer'|'clear'|'safe'|'out'
 export type Play = {result:Result,base?:Base,down:number,tick:number}
 export type EventKind = 'pitch'|'swing'|'contact'|'pin'|'rack'|'pickup'|'return'|'dive'|'arrival'|'bounds'|Result
@@ -29,7 +31,7 @@ export type Decisions = {decide:Decide,resolve:(race:Race)=>Play}
 export type Windup = {startTick:number,releaseTick:number,target:Vec}
 export type Dive = {tick:number,quality:'perfect'|'early',deltaTicks:number}
 export type BoardState = {runs:number,outs:number,strikes:number,deaths:number,batter:number,headline?:string,detail?:string}
-export type Frame = {tick:number,ball:Vec,ballVel?:Vec,pins:Pin[],fielder:Vec,runner:Vec,lean:number,inside:boolean,base?:Base,arrivalTick?:number,windup?:Windup,dive?:Dive,play?:Play,events:GameEvent[]}
+export type Frame = {tick:number,ball:Vec,ballVel?:Vec,pins:Pin[],fielder:Vec,runner:Vec,lean:number,inside:boolean,shift?:Shift,pitchZone?:PitchZone,base?:Base,arrivalTick?:number,originalArrivalTick?:number,windup?:Windup,dive?:Dive,play?:Play,events:GameEvent[]}
 export type Simulation = {frame:Frame,step:(input:Swing)=>Frame,coast?:()=>Frame,dispose:()=>void}
 export type Inning = {runs:number,outs:number,strikes:number,deaths:number[],batter:number,bases:(number|null)[],over:boolean}
 export type Park = {
