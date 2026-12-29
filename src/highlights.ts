@@ -86,8 +86,8 @@ export function scoreDrama(ctx:DramaContext):Drama|null{
         title:turkey?`Turkey${where}${scored}`:`All Ten${where}${scored}`}
     case 'death':
       if(after.deaths.length>=ROSTER) return {kind:'death',score:74,title:'Ninth and Final Death'}
-      if(runs>0) return {kind:'death',score:70,title:'Posthumous Forced Run'}
-      return {kind:'death',score:45,title:'First Base, Posthumously'}
+      if(runs>0) return {kind:'death',score:70,title:'Dead Man Walk-In'}
+      return {kind:'death',score:45,title:'Killed by Pitch'}
     case 'safe': {
       const split=splitOf(ctx)?.join('–')
       const feats:Drama[]=[]

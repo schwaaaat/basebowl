@@ -170,7 +170,7 @@ test('P1-6: a bail with Esc held down replays as the same bail',async({page})=>{
   await advance(page,32)
   await hold(page,199)
   await mode(page,'result')
-  await expect(page.locator('#headline')).toHaveText(/^Posthumous first$/i)
+  await expect(page.locator('#headline')).toHaveText(/^Killed by pitch$/i)
   await page.mouse.up()
 })
 

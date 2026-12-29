@@ -859,7 +859,7 @@ function createWallTexture(reg: ArtRegistry, low: boolean): T.CanvasTexture | un
       accent: '#ff9c6e',
       fg: '#fff1d8',
       title: 'SUDDEN DEATH',
-      sub: 'POSTHUMOUS 1ST COVERED',
+      sub: 'DEAD ON 1ST COVERED',
     },
     {
       x: 882,
@@ -1148,7 +1148,8 @@ function createScoreboardSurface(reg: ArtRegistry): ScoreboardSurface {
       const upper = headline.toUpperCase()
       const isNegative =
         upper.includes('OUT') ||
-        upper.includes('POSTHUMOUS') ||
+        upper.includes('KILLED BY PITCH') ||
+        upper.includes('DEAD ON 1ST') ||
         upper.includes('DEAD') ||
         upper.includes('STRIKEOUT') ||
         upper.includes('WHIFF') ||

@@ -81,7 +81,7 @@ const LINES: Record<Result, string[]> = {
     'The league records a death.',
     'Deceased. Procedure follows.',
     'The batter is retired permanently.',
-    'Posthumous first. Forced runners advance.',
+    'Killed by pitch. Forced runners advance.',
     'A fatal inside pitch. The book is applied.',
     'Death confirmed. Play continues by rule.',
     'The lineup loses a name. First is awarded.',
@@ -880,14 +880,14 @@ export function dragCall(batter: number, destination: 'first' | 'second' | 'thir
   const bagName = destination === 'home' ? 'home plate' : destination
   if (destination === 'home') {
     return pick([
-      `Teammate delivers deceased #${id} across home plate by the wrist. Posthumous run stands.`,
+      `Teammate delivers deceased #${id} across home plate by the wrist. Dead run stands.`,
       `Batter #${id} is hauled across home by the left ankle. Legal advance.`,
       `A teammate drags #${id} over the plate by the arm. The run is entered.`,
-      `Deceased #${id} crosses home plate by escort. Posthumous run stands.`,
+      `Deceased #${id} crosses home plate by escort. Dead run stands.`,
       `The body of #${id} is delivered home by the wrist. Procedure awards the run.`,
       `Teammate hauls #${id} across home by the ankle. Legal advance.`,
       `#${id} is brought home by the arm. The book records the run.`,
-      `Posthumous escort to home plate. Batter #${id} scores by rule.`,
+      `Corpse escort to home plate. Batter #${id} scores by rule.`,
     ], seed)
   }
   return pick([
@@ -898,7 +898,7 @@ export function dragCall(batter: number, destination: 'first' | 'second' | 'thir
     `The body of #${id} is hauled to ${bagName}. Legal advance.`,
     `Teammate hauls #${id} to ${destination} by the left ankle. The bag is occupied.`,
     `#${id} is brought to ${destination} by the wrist. Legal advance.`,
-    `Posthumous escort to ${destination}. Batter #${id} advances by rule.`,
+    `Corpse escort to ${destination}. Batter #${id} advances by rule.`,
   ], seed)
 }
 

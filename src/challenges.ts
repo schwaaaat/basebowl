@@ -48,7 +48,7 @@ export const CHALLENGES:readonly Challenge[]=[
     start:{outs:2,bases:[3,2,1],batter:4}},
   {id:'inside-survivor',title:'Brushback Discipline',brief:'Every pitch is inside. Take two strikes, then get a hit.',
     hint:'Bail twice. Then swing early enough to enjoy it.',seeds:[235]},
-  {id:'ghost-rally',title:'Posthumous RBI',brief:'Batter 1 is deceased and on second. Drive them home.',
+  {id:'ghost-rally',title:'Dead Man Scoring',brief:'Batter 1 is deceased and on second. Drive them home.',
     hint:'A double brings them in. So do two singles.',seeds:[294],
     start:{outs:1,bases:[null,1,null],deaths:[1],batter:2}},
   {id:'yard-work',title:'Clear the 37m Fence',brief:'Hit a fair ball over the outfield wall.',

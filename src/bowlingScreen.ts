@@ -7,7 +7,7 @@ export type BowlingClip =
   | 'short'
   | 'clear' // ALL TEN!
   | 'turkey' // TURKEY!
-  | 'death' // POSTHUMOUS FIRST!
+  | 'death' // KILLED BY PITCH!
   | 'foul' // GUTTER BALL!
   | 'split' // SPLIT!
   | 'twin' // two adjacent pins at the throw
@@ -1516,17 +1516,17 @@ function renderDeath(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
     }
 
     // Heavy metallic chrome-and-blood-red WordArt slamming cleanly in upper-middle band
-    drawChromeWordArt(ctx, opts?.headline ?? 'POSTHUMOUS 1ST', w * 0.5, h * 0.34, (t - 0.48) / 0.26, {
+    drawChromeWordArt(ctx, opts?.headline ?? 'KILLED BY PITCH', w * 0.5, h * 0.34, (t - 0.48) / 0.26, {
       size: 32,
       hueTop: '#ffffff',
       hueMid: '#ffd6d6',
       hueBot: '#ff2947',
       extrudeCol: '#1b050b',
-      subtitle: opts?.subtitle ?? 'FIRST AWARDED · CORONER NOTIFIED',
+      subtitle: opts?.subtitle ?? 'TAKE YOUR BASE · CORONER NOTIFIED',
       tilt: -0.025,
     })
 
-    // Hard gritty red ink rubber stamp ("LEGAL ADVANCE") slamming cleanly on left side above chalk outline
+    // Hard gritty red ink rubber stamp ("DEAD ON 1ST") slamming cleanly on left side above chalk outline
     const stampT = clamp((t - 0.64) / 0.12, 0, 1)
     if (stampT > 0) {
       ctx.save()
@@ -1543,7 +1543,7 @@ function renderDeath(ctx: CanvasRenderingContext2D, t: number, w: number, h: num
       ctx.fillStyle = '#ff3855'
       ctx.font = '900 12px Impact, "Arial Black", sans-serif'
       ctx.textAlign = 'center'
-      ctx.fillText('LEGAL ADVANCE', 0, 4)
+      ctx.fillText('DEAD ON 1ST', 0, 4)
       ctx.restore()
     }
   }

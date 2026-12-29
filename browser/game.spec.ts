@@ -56,7 +56,7 @@ test('offline scoreboard, real key and pointer swings, last out and restart',asy
   await expect(page.locator('#streak')).toContainText('Streak 2')
   expect(await swing(page,80)).toMatch(/TOO EARLY/i)
   expect(await swing(page,205)).toMatch(/TOO LATE/i)
-  expect(await swing(page,200)).toMatch(/POSTHUMOUS/i)
+  expect(await swing(page,200)).toMatch(/KILLED BY PITCH/i)
   await expect(page.locator('#bases i.dead')).toHaveCount(1)
   for(let n=0;n<12;n++){
     if((await swing(page,80)).includes('INNING OVER'))break

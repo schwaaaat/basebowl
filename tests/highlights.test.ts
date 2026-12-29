@@ -62,7 +62,7 @@ test('runs and stacked feats never lift a play out of its band',()=>{
 test('deaths: a forced run and the ninth death outrank an ordinary one',()=>{
   const ordinary = drama(death)!, forced = drama(death,LOADED)!
   const ninth = drama(death,inning({batter:9,deaths:[1,2,3,4,5,6,7,8]}))!
-  assert.equal(forced.title,'Posthumous Forced Run')
+  assert.equal(forced.title,'Dead Man Walk-In')
   assert.ok(ninth.score>forced.score && forced.score>ordinary.score)
   assert.ok([ordinary,forced,ninth].every(d=>d.kind==='death'))
 })

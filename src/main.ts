@@ -83,7 +83,7 @@ const decisions={decide,resolve}
 const names=['Home','First','Second','Third']
 const headlines:Record<Result,string>={
   whiff:'Swing & miss',taken:'Called strike',foul:'Foul ball',miss:'Fair ball • Out',
-  death:'Posthumous first',homer:'Home run!',clear:'All ten!',safe:'Safe!',out:'Bowled out'
+  death:'Killed by pitch',homer:'Home run!',clear:'All ten!',safe:'Safe!',out:'Bowled out'
 }
 const load=(k:string)=>{try{return Number(localStorage.getItem('dbl.'+k))||0}catch{return 0}}
 function save(k:string,v:number){try{localStorage.setItem('dbl.'+k,String(v))}catch{}}

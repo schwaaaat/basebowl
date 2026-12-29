@@ -263,7 +263,7 @@ test('prefers-reduced-motion renders static peak hero frame without starting RAF
       assert.equal(rafCount(), 0, 'never starts RAF strobe loop under prefers-reduced-motion')
     }
     assert.ok(fillTextCalls.some((s) => s.includes('ALL TEN!!')))
-    assert.ok(fillTextCalls.some((s) => s.includes('POSTHUMOUS 1ST')))
+    assert.ok(fillTextCalls.some((s) => s.includes('KILLED BY PITCH')))
     assert.ok(fillTextCalls.some((s) => s.includes('SAFE!!')))
     screen.dispose()
   })
