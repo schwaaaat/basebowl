@@ -19,7 +19,7 @@ import { createView } from './view'
 import { createAudio } from './audio'
 import { createBowlingScreen, sideBySide, type BowlingClip } from './bowlingScreen'
 import { BUILD_VERSION } from './version'
-import { battingCall,closeFinishCall,diveCall,dragCall,highlightCall,inningSummary,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
+import { battingCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
 import { dailySeed,loadCareer,recordInning,saveCareer } from './stats'
 import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,formatWeightBadge } from './hud'
 
@@ -473,7 +473,13 @@ async function start(){
         ? obituary(beforeState.batter,state.deaths.length,seed)
         : deadScorer!=null
           ? dragCall(deadScorer,'home',seed)
-          : swingRuling(play)
+          : play.result==='homer' && sim.frame.cleanExit
+            ? cleanExitCall(currentWeight(),seed)
+            : fielderKnocked && ['safe','clear','miss','foul'].includes(play.result)
+              ? fielderDownCall(seed)
+              : corpseHitBase
+                ? corpseBounceCall(corpseHitBase,seed)
+                : swingRuling(play)
     if(!state.over && !pitching){
       if(sim.frame.dive)line=diveCall(sim.frame.dive.quality==='perfect',diveSaved,seed)
       else if(box.turkeys>prevTurkeys || (['clear','homer'].includes(play.result) && box.clearStreak>=3) || (['safe','clear','homer'].includes(play.result) && box.currentStreak>=3))
