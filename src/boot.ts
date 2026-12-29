@@ -10,7 +10,8 @@ function play(){
   }
 }
 const title=document.querySelector<HTMLElement>('#title')!
-if(new URLSearchParams(location.search).has('seed')){
+const bootParams=new URLSearchParams(location.search)
+if(bootParams.has('seed')||bootParams.has('daily')||bootParams.has('mode')){
   title.remove()
   play()
 }else mount(title).onPlay(play)

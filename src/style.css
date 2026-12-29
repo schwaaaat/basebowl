@@ -191,8 +191,9 @@ dialog b,h2{color:var(--sun)}
  #swing{min-height:39px}
  #bail{bottom:100px}
  #live{padding:10px 12px 10px 70px}
- #game[data-mode=result] #verdict{width:100%;padding:6px 10px;margin-bottom:6px}
+ #game[data-mode=result] #verdict{width:100%;padding:6px 10px;margin-bottom:6px;max-height:calc(100dvh - 150px);overflow-y:auto}
  #box{margin-top:5px;padding-top:4px}
+ #box .chips,#box .milestone{display:none}
  #verdict-actions{margin-top:5px}
  #verdict-actions:has(#replay[hidden]){display:none}
  #game[data-mode=result] #key{display:none}

@@ -18,11 +18,22 @@ export function rack(base:Base):Pin[] {
 }
 export type Shift = 'left'|'center'|'right'
 export type PitchZone = 'inside'|'middle'|'outside'
-export type Swing = {seed:number,holdTick:number,releaseTick:number|null,bailTick?:number,diveTick?:number,shift?:Shift,pitchZone?:PitchZone}
+export type BallWeight = 8|12|16
+export type PitchDelivery = {aimX:number,spin:number,speed:number,weight:BallWeight}
+export type PitchPreview = {aimX:number,spin:number,speed:number,weight:BallWeight,active:boolean}
+export type FanHit = {seat:number,section:number,tier:number,pos:Vec,tick:number,combo:number}
+export type Swing = {
+  seed:number,holdTick:number,releaseTick:number|null,bailTick?:number,diveTick?:number,
+  shift?:Shift,pitchZone?:PitchZone,power?:number,powerTick?:number,
+  weight?:BallWeight,pitch?:PitchDelivery,deadFans?:readonly number[]
+}
 export type Result = 'whiff'|'taken'|'foul'|'miss'|'death'|'homer'|'clear'|'safe'|'out'
 export type Play = {result:Result,base?:Base,down:number,tick:number}
-export type EventKind = 'pitch'|'swing'|'contact'|'pin'|'rack'|'pickup'|'return'|'dive'|'arrival'|'bounds'|Result
-export type GameEvent = {kind:EventKind,tick:number,base?:Base,id?:number,power?:number,quality?:number,releaseTick?:number,target?:Vec}
+export type EventKind = 'pitch'|'powerLock'|'swing'|'contact'|'pin'|'rack'|'pickup'|'return'|'dive'|'arrival'|'bounds'|'fanHit'|Result
+export type GameEvent = {
+  kind:EventKind,tick:number,base?:Base,id?:number,power?:number,quality?:number,
+  releaseTick?:number,target?:Vec,seat?:number,section?:number,combo?:number,pos?:Vec,weight?:BallWeight
+}
 export type Pickup = {tick:number,ball:Vec,standing:Pin[],fallen?:Pin[],arrivalTick:number,base:Base,seed:number}
 export type Throw = {releaseTick:number,velocity:Vec}
 export type Decide = (state:Pickup)=>Throw
@@ -30,8 +41,13 @@ export type Race = {base:Base,down:number,tick:number,arrivalTick:number,clearTi
 export type Decisions = {decide:Decide,resolve:(race:Race)=>Play}
 export type Windup = {startTick:number,releaseTick:number,target:Vec}
 export type Dive = {tick:number,quality:'perfect'|'early',deltaTicks:number}
-export type BoardState = {runs:number,outs:number,strikes:number,deaths:number,batter:number,headline?:string,detail?:string}
-export type Frame = {tick:number,ball:Vec,ballVel?:Vec,pins:Pin[],fielder:Vec,runner:Vec,lean:number,inside:boolean,shift?:Shift,pitchZone?:PitchZone,base?:Base,arrivalTick?:number,originalArrivalTick?:number,windup?:Windup,dive?:Dive,play?:Play,events:GameEvent[]}
+export type BoardState = {runs:number,outs:number,strikes:number,deaths:number,batter:number,headline?:string,detail?:string,fanKills?:number,fanBonus?:number,weight?:BallWeight}
+export type Frame = {
+  tick:number,ball:Vec,ballVel?:Vec,pins:Pin[],fielder:Vec,runner:Vec,lean:number,inside:boolean,
+  shift?:Shift,pitchZone?:PitchZone,weight?:BallWeight,spin?:number,contactTick?:number,powerLocked?:number,
+  base?:Base,arrivalTick?:number,originalArrivalTick?:number,windup?:Windup,dive?:Dive,fanHits?:FanHit[],
+  play?:Play,events:GameEvent[]
+}
 export type Simulation = {frame:Frame,step:(input:Swing)=>Frame,coast?:()=>Frame,dispose:()=>void}
 export type Inning = {runs:number,outs:number,strikes:number,deaths:number[],batter:number,bases:(number|null)[],over:boolean}
 export type Park = {
@@ -40,5 +56,8 @@ export type Park = {
   aftermath:(frame:Frame,seconds:number)=>void
   setInning?:(inning:Inning)=>void
   setBoard?:(board:BoardState)=>void
+  setDeadFans?:(seats:ReadonlySet<number>|readonly number[])=>void
+  setPitchPreview?:(preview:PitchPreview|null)=>void
+  setPlayMode?:(mode:'bat'|'pitch')=>void
   dispose:()=>void
 }

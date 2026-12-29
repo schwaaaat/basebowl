@@ -41,6 +41,14 @@ async function open(page:Page,query:string,flat=true){
     }
   },flat)
   await page.goto(file+query)
+  if(!query){
+    // Title screen mounts first when opening without a query param; skip intro if playing and click Play.
+    await expect.poll(async()=>await page.locator('#play').isVisible() || await page.locator('#skip').isVisible(),{timeout:15000}).toBe(true)
+    if(await page.locator('#skip').isVisible())await page.locator('#skip').click()
+    await expect(page.locator('#play')).toBeVisible()
+    await page.locator('#play').click()
+    await advance(page,1200)
+  }
   await expect(page.locator('#swing')).toBeEnabled()
   await advance(page,32)
 }
@@ -268,10 +276,8 @@ test('the almanac opens, and the daily challenge starts a clean inning and files
   await expect(almanac).toContainText(/Attempts 1/)
 })
 
-// Open findings from reports/pass5-verification.md, written as the behavior should be.
-// Run them with KNOWN=1. Once fixed, change `known` to `test`.
-const known=process.env.KNOWN?test:test.fixme
-known('N1: space pitches after Help closes, instead of opening it again',async({page})=>{
+// Fixed Pass 5 findings verified as active regression tests.
+test('N1: space pitches after Help closes, instead of opening it again',async({page})=>{
   await open(page,'?seed=1')
   for(const close of [()=>page.locator('#resume').click(),()=>page.keyboard.press('Escape'),()=>page.mouse.click(8,400)]){
     await page.locator('#help').click()
@@ -286,7 +292,7 @@ known('N1: space pitches after Help closes, instead of opening it again',async({
     await advance(page,800)
   }
 })
-known('N2: choosing the daily challenge during a replay starts on the first pitch',async({page})=>{
+test('N2: choosing the daily challenge during a replay starts on the first pitch',async({page})=>{
   await page.setViewportSize({width:1280,height:800})
   await open(page,'?seed=1')
   await play(page,162)
@@ -298,7 +304,7 @@ known('N2: choosing the daily challenge during a replay starts on the first pitc
   await fieldPress(page,80)
   expect(await seedOf(page)).toBe(first)
 })
-known('N6: a replay keeps the swing numbers under the verdict',async({page})=>{
+test('N6: a replay keeps the swing numbers under the verdict',async({page})=>{
   await open(page,'?seed=1')
   await play(page,162)
   const numbers=(await page.locator('#telemetry').textContent())!

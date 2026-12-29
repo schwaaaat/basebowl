@@ -1614,18 +1614,18 @@ export function createPark(low: boolean): Park {
       let drawX = frame.runner.x
       let drawZ = frame.runner.z
       if (activeBase && activeBase === 1) {
-        // Align visual arrival cleanly with the front white base bag (1.98m nearer home than rack center).
+        // Smoothly pull visual arrival cleanly onto the front white base bag (1.98m nearer home than rack center).
         const bagScale = 1 - 1.98 / Math.hypot(12, -12)
-        drawX *= bagScale
-        drawZ *= bagScale
+        const d1 = Math.hypot(drawX - 12, drawZ + 12)
+        const blend1 = clamp(1 - d1 / 12, 0, 1)
+        const s1 = 1 + (bagScale - 1) * blend1
+        drawX *= s1
+        drawZ *= s1
       } else if (activeBase) {
         const tc = centers[activeBase-1]
         const dToRack = Math.hypot(drawX - tc.x, drawZ - tc.z)
         if (dToRack < 8) {
-          const prevC = centers[activeBase-2]
-          const legLen = Math.hypot(tc.x - prevC.x, tc.z - prevC.z) || 1
-          const tLeg = clamp(1 - dToRack / legLen, 0, 1)
-          const pull = 1.98 * tLeg
+          const pull = 1.98 * clamp(1 - dToRack / 8, 0, 1)
           const toHomeLen = Math.hypot(tc.x, tc.z) || 1
           drawX -= (tc.x / toHomeLen) * pull
           drawZ -= (tc.z / toHomeLen) * pull
@@ -1745,7 +1745,7 @@ export function createPark(low: boolean): Park {
     for (let i = 0; i < baseSlots.length; i++) {
       const slot = baseSlots[i]
       if (slot.state === 'empty') continue
-      const hideArrivalDuplicate = Boolean(frame.play) && showRunner && activeBase === slot.base && slot.state === 'living'
+      const hideArrivalDuplicate = (frame.play?.result === 'safe' || frame.play?.result === 'clear') && showRunner && activeBase === slot.base && slot.state === 'living'
       if (slot.state === 'living') slot.living.root.visible = !hideArrivalDuplicate
       if (hideArrivalDuplicate) continue
       const tuck = showRunner && activeBase === slot.base

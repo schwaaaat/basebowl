@@ -87,7 +87,7 @@ async function start(){
   let previous=performance.now(),remaining=0,freeze=0,returnTick=0
   let contactTick=0,contactQuality:number|undefined,exitSpeed:number|undefined
   let leaveAtThrow=0,coastRemaining=0,boardFlash=''
-  let lastBoardTitle='',lastBoardDetail='',lastMilestones:string[]=[]
+  let lastBoardTitle='',lastBoardDetail='',lastTelemetry='',lastMilestones:string[]=[]
   let needsRedraw=false,nextShift:Shift='center'
   const leave=$('#leave')
   for(let row=0;row<4;row++)for(let col=0;col<=row;col++){
@@ -212,6 +212,7 @@ async function start(){
       replaying=false
       view.setInning?.(state)
       change('result',state.over?'New inning':'Next pitch',state.over?'Hold to start again':'Hold to pitch · Release to swing')
+      telemetryEl.textContent=lastTelemetry
       renderBox()
       replayBtn.hidden=!lastInput
       syncJumbotron(lastBoardTitle||undefined,lastBoardDetail||undefined)
@@ -264,6 +265,7 @@ async function start(){
     })
     const diveTag=sim.frame.dive?(sim.frame.dive.quality==='early'?'Early dive':play.result==='safe'?'Clutch dive':'Dive'):''
     $('#coaching').textContent=diveTag?tel.primary+' · '+diveTag:tel.primary
+    lastTelemetry=tel.detail
     telemetryEl.textContent=tel.detail
     renderBox()
     replayBtn.hidden=!(contactTick>0 || play.result==='death')
@@ -297,11 +299,13 @@ async function start(){
     return true
   }
   function resetToNewInning(){
+    replaying=false
     state=fresh();beforeState=state;box=freshBox();bestBeforeInning=best;recordChimed=false
-    markRelease(null);nextShift='center';lastInput=null;lastMilestones=[];lastBoardTitle='';lastBoardDetail=''
+    markRelease(null);nextShift='center';lastInput=null;lastMilestones=[];lastBoardTitle='';lastBoardDetail='';lastTelemetry=''
     rest=0
     if(dailyMode){dailyInfo=dailySeed();seed=dailyInfo.seed}
-    else if(!replay){seed=nextPitch();if(seed%5===0)seed++}
+    else if(replay){seed=Number(requested)}
+    else{seed=nextPitch();if(seed%5===0)seed++}
     sim.dispose()
     sim=createSimulation(seed,decisions)
     view.update(sim.frame)
@@ -317,7 +321,7 @@ async function start(){
   }
   $('#help').onclick=()=>{
     if(mode==='pitch' && input.releaseTick===null)bail()
-    dailyInfo=dailySeed()
+    if(!dailyMode)dailyInfo=dailySeed()
     updateDailyUi()
     almanacEl.innerHTML=formatCareerLedger(career,dailyInfo)
     audio.pause?.(true)
@@ -325,6 +329,7 @@ async function start(){
     dialog.scrollTop=0
   }
   dialog.addEventListener('close',()=>{
+    $('#help').blur()
     audio.pause?.(document.hidden)
     rest=0
     needsRedraw=true
@@ -349,6 +354,7 @@ async function start(){
     }
     audio.unlock()
     if(mode==='result'){
+      if(rest<.24 && contactTick>0)return false
       if(state.over){
         state=fresh();beforeState=state;box=freshBox();bestBeforeInning=best;recordChimed=false
         markRelease(null);nextShift='center';lastInput=null;lastMilestones=[]
