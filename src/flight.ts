@@ -1,4 +1,4 @@
-import {broadcastArt, sat, ease, mix, dark, white, gold} from './broadcastArt'
+import {broadcastArt, sat, ease, dark, white, gold} from './broadcastArt'
 
 export const FLIGHT_MS=8000
 const IMPACT=5.61

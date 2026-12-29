@@ -58,5 +58,5 @@ export function broadcastArt(c:CanvasRenderingContext2D) {
   }
   const mono = 'Consolas, monospace'
 
-  return { transform,box,oval,line,path,vertical,radial,label,mono }
+  return { transform,box,oval,line,path,vertical,radial,label,mono,paint,blend }
 }

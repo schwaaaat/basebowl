@@ -13,7 +13,7 @@ export function renderRaid(c:CanvasRenderingContext2D, normalized:number, w:numb
   c.save()
   c.scale(w/360,h/270)
   c.lineCap = c.lineJoin = 'round'
-  const {transform,box,oval,line,path,vertical,radial,label,mono}=broadcastArt(c)
+  const {transform,box,oval,line,path,vertical,radial,label,mono,paint,blend}=broadcastArt(c)
 
   function turban() {
     // Sculpted cloth coils and a brass pin brooch.
