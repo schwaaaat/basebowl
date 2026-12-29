@@ -1224,8 +1224,8 @@ export function buildStadium(
     parts.add(0x273755,side*.106,-.31,.074,.17,.23,.32)
     parts.add(0xfff4d8,side*.106,-.405,.16,.18,.064,.27)
   }
-  const features = inst(crowdCount)
   parts.add(0x361c24,0,.412,.203,.087,.055,.029)
+  const features = inst(crowdCount)
   parts.add(0xffffff,0,.276,0,.38,.14,.36)
   parts.add(0xfff4cd,0,.222,.148,.39,.04,.29)
   const hats = inst(crowdCount)

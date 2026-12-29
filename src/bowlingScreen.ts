@@ -144,15 +144,16 @@ const CRT_CSS = `
 }
 @media(max-width:850px){
   .dbl-crt{
-    top:94px;
+    top:calc(114px + max(10px,env(safe-area-inset-top)));
     left:50%;
     right:auto;
-    width:min(240px,60vw,28vh);
+    width:min(240px,60vw,calc(49dvh - 130px));
     transform:translateX(-50%) scale(.9);
   }
   .dbl-crt.on{
     transform:translateX(-50%) scale(1);
   }
+  #game:has(.dbl-crt.on) :is(#status,#impact){visibility:hidden}
   .dbl-crt-shell{
     padding:7px 7px 6px;
     border-radius:13px;
