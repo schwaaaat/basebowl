@@ -34,20 +34,32 @@ function makeBat(reg:ArtRegistry, low:boolean) {
   bat.castShadow = !low
   bat.name = 'Barrel'
   bat.rotation.order = 'YXZ'
+  // Pre-allocated luminous sweet-spot impact flash sleeve (shown briefly on squared/clean-exit contact)
+  const flashMat = reg.mat(new T.MeshBasicMaterial({
+    color:0xfff6b8,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending,
+  }))
+  const barrelFlash = new T.Mesh(
+    reg.geo(new T.CylinderGeometry(radius*1.26,radius*1.04,.46,low ? 8 : 14,1,true)),
+    flashMat,
+  )
+  barrelFlash.position.y = sweet-.04
+  barrelFlash.visible = false
+  bat.add(barrelFlash)
   let prior = 0
   function flex(bend:number) {
-    if (prior === bend) return
-    prior = bend
-    for (let i=0;i<position.count;i++) position.setX(i,rest.getX(i)-bend*bendAt(rest.getY(i)))
+    const snapped = Math.abs(bend) < 1e-4 ? 0 : bend
+    if (prior === snapped) return
+    prior = snapped
+    for (let i=0;i<position.count;i++) position.setX(i,rest.getX(i)-snapped*bendAt(rest.getY(i)))
     position.needsUpdate = true
     geometry.computeVertexNormals()
   }
-  return {bat,flex}
+  return {bat,flex,barrelFlash,flashMat}
 }
 
 export function createBatterActor(rig:HumanoidRig, reg:ArtRegistry, low:boolean) {
   const {root,body,head,leftLeg,rightLeg,leftArm,rightArm} = rig
-  const {bat,flex} = makeBat(reg,low)
+  const {bat,flex,barrelFlash,flashMat} = makeBat(reg,low)
   root.add(bat)
   const hands = new T.Vector3(), axis = new T.Vector3(), palm = new T.Vector3()
   const hip = new T.Vector3(0,.84,0)
@@ -55,7 +67,7 @@ export function createBatterActor(rig:HumanoidRig, reg:ArtRegistry, low:boolean)
   const normal = new T.Vector3()
   const barrel = new T.Vector3()
   const invBody = new T.Quaternion()
-  let press = 0, tilt = 0, mass = 0, yaw = 0
+  let press = 0, tilt = 0, mass = 0, yaw = 0, hitClean = false, hitQuality = 0
   const plant = new T.Vector3()
 
   function hold(arm:T.Group, distance:number) {
@@ -78,16 +90,18 @@ export function createBatterActor(rig:HumanoidRig, reg:ArtRegistry, low:boolean)
   // The live ball can be almost two metres early or late. Solve for a tangent
   // to the bowed barrel, in stance space, on the event tick. Keep that plant
   // through the finish even as the ball leaves at full speed.
-  function strike(ball:Vec, weight:BallWeight, power:number, quality:number) {
+  function strike(ball:Vec, weight:BallWeight, power:number, quality:number, cleanExit = false) {
     mass = (weight-8)/8
-    press = (.58+.42*mass)*power*(.55+.45*quality)
+    hitClean = cleanExit
+    hitQuality = quality
+    press = (.58+.42*mass)*power*(.55+.45*quality)*(cleanExit ? 1.18 : 1)
     yaw = Math.atan2(-ball.z,1.38)
     const bend = .19*press
     const slope = 2*bend*(sweet-.36)/.92**2
     const gap = (BALL_RADIUS+radius-.009)/Math.hypot(1,slope)
     pose(.42,0,0,.115,0)
     hands.set(0,1.36,.51).applyQuaternion(body.quaternion).add(body.position)
-    tilt = Math.acos((ball.y-hands.y)/(sweet-grip+slope*gap))
+    tilt = Math.acos(clamp((ball.y-hands.y)/(sweet-grip+slope*gap),-1,1))
     normal.set(-1,-slope*Math.cos(tilt),-slope*Math.sin(tilt)).multiplyScalar(gap)
     plant.set(-bend*bendAt(sweet),0,(sweet-grip)*Math.sin(tilt)).add(hands).sub(normal)
     plant.y = 0
@@ -147,6 +161,18 @@ export function createBatterActor(rig:HumanoidRig, reg:ArtRegistry, low:boolean)
     axis.set(0,1,0).applyQuaternion(bat.quaternion)
     bat.position.copy(hands).addScaledVector(axis,-grip)
     flex(lag)
+    // Crisp luminous barrel flash on contact (blazing gold-white on squared/cleanExit, cool silver flash on standard hits)
+    const flashDur = hitClean ? .16 : .10
+    const showFlash = hit && swing && elapsed < flashDur
+    barrelFlash.visible = showFlash
+    if (showFlash) {
+      const fFade = 1 - elapsed / flashDur
+      const hot = hitClean || hitQuality >= .72
+      flashMat.color.setHex(hitClean ? 0xffffff : hot ? 0xffe46b : 0xd6eeff)
+      flashMat.opacity = fFade * fFade * (hitClean ? .95 : hot ? .74 : .45)
+      const s = 1 + (1 - fFade) * (hitClean ? .55 : .24)
+      barrelFlash.scale.set(s, 1, s)
+    }
     hold(leftArm,.085)
     hold(rightArm,-.085)
     barrel.set(-lag*bendAt(sweet),sweet,0)
@@ -156,6 +182,9 @@ export function createBatterActor(rig:HumanoidRig, reg:ArtRegistry, low:boolean)
 
   function release() {
     bat.visible = false
+    barrelFlash.visible = false
+    hitClean = false
+    hitQuality = 0
     leftArm.scale.y = rightArm.scale.y = 1
     body.position.x = body.position.z = 0
     body.rotation.order = 'XYZ'

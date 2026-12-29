@@ -12,10 +12,22 @@ function joint(mesh:T.Mesh, pivot:number, ankle=false) {
   const position = mesh.geometry.getAttribute('position') as T.BufferAttribute
   const normal = mesh.geometry.getAttribute('normal') as T.BufferAttribute
   const p = position.clone(), n = normal.clone()
+  if (ankle) {
+    // Pick out the two rows of cleat teeth in the rim light as the heel lifts.
+    const tint = mesh.geometry.getAttribute('color')
+    const brass = new T.Color(0xe2a148)
+    for (let i=0;i<p.count;i++) {
+      if (p.getY(i)<-.821) tint.setXYZ(i,brass.r,brass.g,brass.b)
+    }
+  }
   position.setUsage(T.DynamicDrawUsage)
   normal.setUsage(T.DynamicDrawUsage)
   const weights = Float32Array.from({length:p.count},(_,i)=>smoothstep(-p.getY(i),pivot-.045,pivot+.075))
+  let lastBend = NaN, lastRoll = NaN
   return (bend:number,roll=0) => {
+    if (Math.abs(bend-lastBend) < 1e-4 && Math.abs(roll-lastRoll) < 1e-4) return
+    lastBend = bend
+    lastRoll = roll
     const c = Math.cos(bend), s = Math.sin(bend)
     const ca = Math.cos(roll), sa = Math.sin(roll)
     for (let i=0;i<p.count;i++) {
@@ -59,10 +71,10 @@ export function createRunnerActor(rig:HumanoidRig, scuff:Scuff) {
     const dash = frame.dashTick == null ? 0 : smoothstep(frame.tick-frame.dashTick,0,48)
     const effort = Math.max(dash,1-smoothstep(left,30,96))
     const diving = age >= 0
-    const fly = Math.min(perfect ? .128 : .093,Math.max(1/HZ,age+left/HZ))
+    const fly = Math.min(perfect ? .122 : .093,Math.max(1/HZ,age+left/HZ))
     const reach = diving ? smoothstep(age,0,fly) : 0
     const slide = Math.max(0,age-fly)
-    const bounce = Math.sin(slide*49)*Math.exp(-slide*14)
+    const bounce = Math.sin(slide*52)*Math.exp(-slide*15)
     const arc = Math.sin(Math.PI*reach)
     const strideLength = 2.48+.85*dash
     const previous = stride
@@ -79,7 +91,7 @@ export function createRunnerActor(rig:HumanoidRig, scuff:Scuff) {
     body.position.y += lerp(hipHeight,.285+.042*bounce,reach)+arc*(perfect ? .23 : .115)
     // At arrival the forward glove, not the runner's heels, reaches the white bag.
     body.position.z -= 1.21*reach
-    head.rotation.set(-pitch*.56-.08*bounce,-.19*pump*(1-reach),-roll)
+    head.rotation.set(-pitch*(.56+.32*reach)-.08*bounce,lerp(-.19*pump,.24,reach),-roll)
     shadow.position.z = -.98*reach
     shadow.scale.set(1-.23*arc,1+reach,1)
 

@@ -3,7 +3,11 @@ import type { BallWeight, Vec } from './contracts'
 import type { ArtRegistry, ParkTextures } from '../art/textures'
 
 const CHEVRON_COUNT = 6
-const STREAK_COUNT = 28
+const STREAK_COUNT = 44
+const FIREWORK_COUNT_HIGH = 168
+const FIREWORK_COUNT_LOW = 72
+const COMIC_STAR_COUNT = 12
+const DIZZY_STAR_COUNT = 4
 
 type Streak = {
   active: boolean
@@ -19,6 +23,36 @@ type Streak = {
   color: number
 }
 
+type FireworkSpark = {
+  active: boolean
+  x: number
+  y: number
+  z: number
+  vx: number
+  vy: number
+  vz: number
+  age: number
+  life: number
+  size: number
+  color: number
+  phase: number
+}
+
+type ComicStar = {
+  active: boolean
+  x: number
+  y: number
+  z: number
+  vx: number
+  vy: number
+  vz: number
+  age: number
+  life: number
+  spin: number
+  size: number
+  color: number
+}
+
 export type ParkEffects = {
   triggerContact: (
     pos: Vec,
@@ -26,9 +60,14 @@ export type ParkEffects = {
     power: number,
     quality: number,
     weight: BallWeight,
+    cleanExit?: boolean,
   ) => void
   triggerPinBurst: (pos: Vec, vel: Vec | undefined, heavy: boolean) => void
   triggerRackCrash: (pos: Vec, vel: Vec | undefined, weight: BallWeight) => void
+  triggerCorpseHit: (pos: Vec) => void
+  triggerFielderHit: (pos: Vec, dir: Vec) => void
+  triggerFireworks: (x: number, y: number, z: number, paletteIdx?: number) => void
+  updateFielderStars: (visible: boolean, x: number, y: number, z: number, age: number) => void
   updateSwingArc: (
     visible: boolean,
     batterX: number,
@@ -37,6 +76,7 @@ export type ParkEffects = {
     lockedPower: number | null,
     contactQuality: number,
     weight: BallWeight,
+    cleanExit?: boolean,
   ) => void
   updateRunnerChevrons: (
     visible: boolean,
@@ -64,6 +104,7 @@ export type ParkEffects = {
     weight: BallWeight,
     isHomer: boolean,
     combo: number,
+    cleanExit?: boolean,
   ) => void
   step: (dt: number) => void
   reset: () => void
@@ -130,6 +171,21 @@ function createStarburstGeometry(reg: ArtRegistry): T.BufferGeometry {
   return reg.geo(new T.ShapeGeometry(shape))
 }
 
+function createFiveStarGeometry(reg: ArtRegistry): T.BufferGeometry {
+  const shape = new T.Shape()
+  const spikes = 5
+  for (let i = 0; i < spikes * 2; i++) {
+    const r = i % 2 === 0 ? 1.0 : 0.42
+    const a = (i / (spikes * 2)) * Math.PI * 2 - Math.PI * 0.5
+    const x = Math.cos(a) * r
+    const y = Math.sin(a) * r
+    if (i === 0) shape.moveTo(x, y)
+    else shape.lineTo(x, y)
+  }
+  shape.closePath()
+  return reg.geo(new T.ShapeGeometry(shape))
+}
+
 function createSpeedChevronGeometry(reg: ArtRegistry): T.BufferGeometry {
   const s = new T.Shape()
   s.moveTo(0, 0.38)
@@ -154,12 +210,12 @@ export function createParkEffects(
   const tmpQuat = new T.Quaternion()
   const zAxis = new T.Vector3(0, 0, 1)
 
-  // 1. Dynamic 3D Swept Bat Swing Crescent (replaces static flat ring)
+  // 1. Crisp 3-Layer Luminous Swept Bat-Swing Motion Smear Arc
   const swingGroup = new T.Group()
   swingGroup.visible = false
   const outerArcMat = reg.mat(
     new T.MeshBasicMaterial({
-      color: 0xffe47a,
+      color: 0xd8ecff,
       vertexColors: true,
       transparent: true,
       opacity: 0,
@@ -179,16 +235,32 @@ export function createParkEffects(
       blending: T.AdditiveBlending,
     }),
   )
+  const leadArcMat = reg.mat(
+    new T.MeshBasicMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0,
+      side: T.DoubleSide,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+  )
   const outerArc = new T.Mesh(
-    createCrescentArcGeometry(reg, 1.04, 1.56, low ? 12 : 24, 1.82),
+    createCrescentArcGeometry(reg, 0.88, 1.58, low ? 14 : 26, 2.04),
     outerArcMat,
   )
   const innerArc = new T.Mesh(
-    createCrescentArcGeometry(reg, 1.47, 1.56, low ? 10 : 20, 1.82),
+    createCrescentArcGeometry(reg, 1.36, 1.58, low ? 12 : 22, 2.04),
     innerArcMat,
   )
-  innerArc.position.y = 0.02
-  swingGroup.add(outerArc, innerArc)
+  const leadArc = new T.Mesh(
+    createCrescentArcGeometry(reg, 1.50, 1.60, low ? 10 : 20, 1.96),
+    leadArcMat,
+  )
+  innerArc.position.y = 0.018
+  leadArc.position.y = 0.036
+  swingGroup.add(outerArc, innerArc, leadArc)
   swingGroup.renderOrder = 6
   scene.add(swingGroup)
 
@@ -265,7 +337,7 @@ export function createParkEffects(
   scene.add(rackRing)
 
   // 5. Kinetic Velocity Streaks Pool (1 instanced draw call for contact splinters & pin explosions)
-  const streakCount = low ? 14 : STREAK_COUNT
+  const streakCount = low ? 20 : STREAK_COUNT
   const streaks: Streak[] = Array.from({ length: streakCount }, () => ({
     active: false,
     x: 0,
@@ -280,12 +352,12 @@ export function createParkEffects(
     color: 0xffffff,
   }))
   const streakMesh = new T.InstancedMesh(
-    reg.geo(new T.BoxGeometry(0.055, 0.055, 1.0)),
+    reg.geo(new T.BoxGeometry(0.042, 0.042, 1.0)),
     reg.mat(
       new T.MeshBasicMaterial({
         color: 0xffffff,
         transparent: true,
-        opacity: 0.92,
+        opacity: 0.94,
         depthWrite: false,
         blending: T.AdditiveBlending,
       }),
@@ -297,6 +369,108 @@ export function createParkEffects(
   streakMesh.visible = false
   streakMesh.renderOrder = 7
   scene.add(streakMesh)
+
+  // 5b. Cartoon 5-Point Impact Stars Pool (corpse ricochets & fielder knockouts, 1 draw call)
+  const fiveStarGeo = createFiveStarGeometry(reg)
+  const comicStars: ComicStar[] = Array.from({ length: COMIC_STAR_COUNT }, () => ({
+    active: false,
+    x: 0,
+    y: -10,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    age: 1,
+    life: 0.35,
+    spin: 1,
+    size: 0.2,
+    color: 0xffe44d,
+  }))
+  const comicStarMesh = new T.InstancedMesh(
+    fiveStarGeo,
+    reg.mat(
+      new T.MeshBasicMaterial({
+        color: 0xffffff,
+        side: T.DoubleSide,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+      }),
+    ),
+    COMIC_STAR_COUNT,
+  )
+  comicStarMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  comicStarMesh.frustumCulled = false
+  comicStarMesh.visible = false
+  comicStarMesh.renderOrder = 8
+  scene.add(comicStarMesh)
+
+  // 5c. Orbiting Comic Dizzy Stars Halo (above knocked-out fielder's head)
+  const dizzyGroup = new T.Group()
+  dizzyGroup.visible = false
+  dizzyGroup.renderOrder = 8
+  const dizzyMatGold = reg.mat(
+    new T.MeshBasicMaterial({
+      color: 0xffe44d,
+      side: T.DoubleSide,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+    }),
+  )
+  const dizzyMatWhite = reg.mat(
+    new T.MeshBasicMaterial({
+      color: 0xfff9cc,
+      side: T.DoubleSide,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+    }),
+  )
+  const dizzyStars: T.Mesh[] = []
+  for (let i = 0; i < DIZZY_STAR_COUNT; i++) {
+    const m = new T.Mesh(fiveStarGeo, i % 2 === 0 ? dizzyMatGold : dizzyMatWhite)
+    m.scale.setScalar(0.16)
+    dizzyGroup.add(m)
+    dizzyStars.push(m)
+  }
+  scene.add(dizzyGroup)
+
+  // 5d. Celebratory Multi-Color Night-Sky Fireworks Pool (1 instanced draw call)
+  const fireworkCount = low ? FIREWORK_COUNT_LOW : FIREWORK_COUNT_HIGH
+  const fireworks: FireworkSpark[] = Array.from({ length: fireworkCount }, () => ({
+    active: false,
+    x: 0,
+    y: -50,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    age: 2,
+    life: 1.2,
+    size: 0.25,
+    color: 0xffe44d,
+    phase: 0,
+  }))
+  const fireworkMesh = new T.InstancedMesh(
+    reg.geo(new T.OctahedronGeometry(0.24, 0)),
+    reg.mat(
+      new T.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.96,
+        depthWrite: false,
+        blending: T.AdditiveBlending,
+      }),
+    ),
+    fireworkCount,
+  )
+  fireworkMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  fireworkMesh.frustumCulled = false
+  fireworkMesh.visible = false
+  fireworkMesh.renderOrder = 7
+  scene.add(fireworkMesh)
+  let fireworkCursor = 0
 
   // Opaque slivers tumble independently of the luminous streaks. A torn,
   // pointed prism gives each chip a broad face and a thin dark edge.
@@ -368,13 +542,30 @@ export function createParkEffects(
   ballShell.renderOrder = 6
   scene.add(ballShell)
 
+  // Blazing white-gold inner core aura for clean-exit homers
+  const cometCoreMat = reg.mat(
+    new T.MeshBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+  )
+  const cometCore = new T.Mesh(reg.geo(new T.SphereGeometry(0.56, low ? 10 : 16, low ? 8 : 12)), cometCoreMat)
+  cometCore.visible = false
+  cometCore.renderOrder = 7
+  scene.add(cometCore)
+
   // Animation state
   let contactAge = 999
   let contactScale = 1
+  let contactClean = false
   const contactDir = new T.Vector3(0, 0, -1)
   const contactOrigin = new T.Vector3()
   let rackAge = 999
   let rackScale = 1
+  let cometSparkCooldown = 0
   let randSeed = 9187
 
   const nextRand = () => {
@@ -417,10 +608,50 @@ export function createParkEffects(
     }
   }
 
-  const triggerContact: ParkEffects['triggerContact'] = (pos, vel, power, quality, weight) => {
+  const spawnComicStars = (
+    x: number,
+    y: number,
+    z: number,
+    count: number,
+    speed: number,
+    colorA: number,
+    colorB: number,
+  ) => {
+    let made = 0
+    for (let i = 0; i < COMIC_STAR_COUNT && made < count; i++) {
+      const st = comicStars[i]
+      if (st.active) continue
+      const ang = (made / Math.max(1, count)) * Math.PI * 2 + nextRand() * 0.7
+      const spd = speed * (0.65 + nextRand() * 0.6)
+      st.active = true
+      st.x = x
+      st.y = y
+      st.z = z
+      st.vx = Math.cos(ang) * spd
+      st.vy = 2.6 + nextRand() * 2.8
+      st.vz = Math.sin(ang) * spd
+      st.age = 0
+      st.life = 0.34 + nextRand() * 0.16
+      st.spin = (made % 2 === 0 ? 1 : -1) * (9 + nextRand() * 6)
+      st.size = 0.19 + nextRand() * 0.11
+      st.color = made % 2 === 0 ? colorA : colorB
+      made++
+    }
+  }
+
+  const triggerContact: ParkEffects['triggerContact'] = (
+    pos,
+    vel,
+    power,
+    quality,
+    weight,
+    cleanExit = false,
+  ) => {
     contactAge = 0
+    contactClean = cleanExit
     const heavyBonus = weight === 16 ? 1.25 : weight === 8 ? 0.92 : 1.0
-    const energy = clamp(power * (0.55 + quality * 0.55) * heavyBonus, 0.5, 1.85)
+    const cleanBoost = cleanExit ? 1.55 : 1.0
+    const energy = clamp(power * (0.55 + quality * 0.55) * heavyBonus * cleanBoost, 0.5, cleanExit ? 2.5 : 1.85)
     contactScale = energy
     contactOrigin.set(pos.x, pos.y, pos.z)
 
@@ -439,25 +670,38 @@ export function createParkEffects(
     launchRing2.quaternion.copy(tmpQuat)
     launchRing2.visible = true
 
-    const primaryHex =
-      weight === 16 ? 0xff6437 : weight === 8 ? 0xffcf5b : quality >= 0.7 ? 0xffe45c : 0xfff3c4
-    const accentHex = weight === 16 ? 0xff4c24 : quality >= 0.7 ? 0xffffff : 0xffbe55
-    launchRingMat.color.setHex(0xfffbe0)
+    const primaryHex = cleanExit
+      ? 0xffe45c
+      : weight === 16
+        ? 0xff6437
+        : weight === 8
+          ? 0xffcf5b
+          : quality >= 0.7
+            ? 0xffe45c
+            : 0xd8ecff
+    const accentHex = cleanExit
+      ? 0xffffff
+      : weight === 16
+        ? 0xff4c24
+        : quality >= 0.7
+          ? 0xffffff
+          : 0xffe296
+    launchRingMat.color.setHex(cleanExit ? 0xffffff : 0xfffbe0)
     launchRing2Mat.color.setHex(primaryHex)
-    starMat.color.setHex(quality >= 0.7 ? 0xfffbe0 : primaryHex)
+    starMat.color.setHex(cleanExit ? 0xffffff : quality >= 0.7 ? 0xfffbe0 : primaryHex)
 
     starGroup.position.copy(contactOrigin)
     starGroup.rotation.set(nextRand() * 2, nextRand() * 2, nextRand() * 2)
     starGroup.visible = true
 
-    if (power >= .93 && quality >= .78) {
+    if (cleanExit || (power >= .93 && quality >= .78)) {
       chipAge = 0
       for (let i=0;i<chips.length;i++) {
         const chip = chips[i]
         const side = (i%2 ? -1 : 1)*(2+nextRand()*5)
         const forward = nextRand()*6-2
         chip.v.set(-contactDir.z*side+contactDir.x*forward,1+nextRand()*4,
-          contactDir.x*side+contactDir.z*forward).multiplyScalar(heavyBonus)
+          contactDir.x*side+contactDir.z*forward).multiplyScalar(heavyBonus*(cleanExit ? 1.25 : 1))
         chip.p.copy(contactOrigin).addScaledVector(chip.v,.028)
         chip.spin = side*(3+nextRand()*4)
         chip.angle = nextRand()*Math.PI
@@ -471,14 +715,14 @@ export function createParkEffects(
       contactOrigin.x,
       contactOrigin.y,
       contactOrigin.z,
-      low ? 5 : quality >= 0.7 ? 12 : 8,
-      7.2 * energy,
-      contactDir.x * 8.5,
-      contactDir.y * 5.0,
-      contactDir.z * 8.5,
+      low ? (cleanExit ? 10 : 5) : cleanExit ? 20 : quality >= 0.7 ? 12 : 8,
+      (cleanExit ? 10.5 : 7.2) * energy,
+      contactDir.x * (cleanExit ? 11.5 : 8.5),
+      contactDir.y * (cleanExit ? 7.5 : 5.0),
+      contactDir.z * (cleanExit ? 11.5 : 8.5),
       primaryHex,
       accentHex,
-      1.15 * heavyBonus,
+      (cleanExit ? 1.55 : 1.15) * heavyBonus,
     )
   }
 
@@ -511,19 +755,94 @@ export function createParkEffects(
   }
 
   const triggerPinBurst: ParkEffects['triggerPinBurst'] = (pos, vel, heavy) => {
+    const spd = vel ? Math.hypot(vel.x, vel.y, vel.z) : 0
+    const violent = heavy || spd > 7.5
     spawnStreaks(
       pos.x,
       Math.max(0.35, pos.y),
       pos.z,
-      low ? 2 : heavy ? 4 : 3,
-      heavy ? 6.4 : 4.8,
-      (vel?.x ?? 0) * 0.45,
-      1.4,
-      (vel?.z ?? 0) * 0.45,
-      0xfff6dc,
-      0xe63946,
-      heavy ? 0.95 : 0.72,
+      low ? (violent ? 4 : 2) : violent ? 7 : 4,
+      violent ? 8.4 : 5.2,
+      (vel?.x ?? 0) * 0.52,
+      violent ? 2.1 : 1.4,
+      (vel?.z ?? 0) * 0.52,
+      violent ? 0xffffff : 0xfff6dc,
+      violent ? 0xffe45c : 0xe63946,
+      violent ? 1.22 : 0.78,
     )
+  }
+
+  const triggerCorpseHit: ParkEffects['triggerCorpseHit'] = (pos) => {
+    const y = Math.max(0.32, pos.y)
+    spawnComicStars(pos.x, y, pos.z, low ? 4 : 6, 3.8, 0xffe44d, 0xffffff)
+    spawnStreaks(pos.x, y, pos.z, low ? 5 : 9, 6.4, 0, 2.2, 0, 0xffe45c, 0xffa042, 0.95)
+  }
+
+  const triggerFielderHit: ParkEffects['triggerFielderHit'] = (pos, dir) => {
+    const y = Math.max(0.85, pos.y)
+    spawnComicStars(pos.x, y, pos.z, low ? 5 : 7, 4.4, 0xffe44d, 0xff623b)
+    spawnStreaks(
+      pos.x,
+      y,
+      pos.z,
+      low ? 7 : 13,
+      8.2,
+      dir.x * 5.2,
+      2.6,
+      dir.z * 5.2,
+      0xfff6c4,
+      0xff5935,
+      1.2,
+    )
+  }
+
+  const FIREWORK_PALETTES: readonly [number, number, number][] = [
+    [0xffe44d, 0xffffff, 0xffaa2b],
+    [0x35e8ff, 0x4dff9e, 0xffffff],
+    [0xff3864, 0xffae24, 0xfff2a6],
+    [0xc44dff, 0xff52b8, 0x70f8ff],
+  ]
+
+  const triggerFireworks: ParkEffects['triggerFireworks'] = (x, y, z, paletteIdx = 0) => {
+    const pal = FIREWORK_PALETTES[((paletteIdx % FIREWORK_PALETTES.length) + FIREWORK_PALETTES.length) % FIREWORK_PALETTES.length]
+    const burstSize = low ? 22 : 42
+    for (let i = 0; i < burstSize; i++) {
+      const f = fireworks[fireworkCursor]
+      fireworkCursor = (fireworkCursor + 1) % fireworkCount
+      // Uniform-ish spherical shell distribution for authentic aerial starbursts
+      const u = nextRand() * 2 - 1
+      const theta = nextRand() * Math.PI * 2
+      const rad = Math.sqrt(Math.max(0, 1 - u * u))
+      const speed = 7.5 + nextRand() * 8.5
+      f.active = true
+      f.x = x
+      f.y = y
+      f.z = z
+      f.vx = rad * Math.cos(theta) * speed
+      f.vy = u * speed * 0.92 + 2.2
+      f.vz = rad * Math.sin(theta) * speed * 0.72
+      f.age = 0
+      f.life = 0.85 + nextRand() * 0.55
+      f.size = 0.85 + nextRand() * 0.85
+      f.color = pal[i % pal.length]
+      f.phase = nextRand() * Math.PI * 2
+    }
+  }
+
+  const updateFielderStars: ParkEffects['updateFielderStars'] = (visible, x, y, z, age) => {
+    dizzyGroup.visible = visible
+    if (!visible) return
+    dizzyGroup.position.set(x, y, z)
+    dizzyGroup.rotation.set(0.18 * Math.sin(age * 2.4), 0, 0.14 * Math.cos(age * 2.1))
+    const orbitR = 0.44
+    for (let i = 0; i < DIZZY_STAR_COUNT; i++) {
+      const a = age * 4.6 + (i / DIZZY_STAR_COUNT) * Math.PI * 2
+      const m = dizzyStars[i]
+      m.position.set(Math.cos(a) * orbitR, Math.sin(a * 2) * 0.06, Math.sin(a) * orbitR * 0.76)
+      m.rotation.set(-0.35, -a + Math.PI * 0.5, age * 5.2 + i)
+      const pulse = 0.145 + 0.03 * Math.sin(age * 8 + i * 1.5)
+      m.scale.setScalar(pulse)
+    }
   }
 
   const updateSwingArc: ParkEffects['updateSwingArc'] = (
@@ -534,32 +853,51 @@ export function createParkEffects(
     lockedPower,
     contactQuality,
     weight,
+    cleanExit = false,
   ) => {
-    if (!visible || swingAge < 0 || swingAge > 0.22) {
+    const dur = cleanExit ? 0.24 : 0.20
+    if (!visible || swingAge < 0 || swingAge > dur) {
       swingGroup.visible = false
       return
     }
-    const t = clamp(swingAge / 0.22, 0, 1)
+    const t = clamp(swingAge / dur, 0, 1)
     const pwr = lockedPower ?? 0.65
-    const full = pwr >= 0.95 || contactQuality >= 0.75
+    const hit = contactAge < .3
+    const squared = cleanExit || (hit && (contactQuality >= 0.72 || pwr >= 0.95))
 
     swingGroup.visible = true
-    // Start at the actual early/late contact point, then wrap up the front shoulder.
-    const hit = contactAge < .3
+    // Start at the actual early/late contact point, then whip cleanly through the hitting zone.
     const angle = hit ? Math.atan2(batterZ-contactOrigin.z,contactOrigin.x-batterX) : -1.8
-    const sweep = T.MathUtils.smoothstep(swingAge,0,hit ? .089+.052*(weight-8)/8 : .16)
-    swingGroup.position.set(batterX,.49+sweep*1.17,batterZ)
-    swingGroup.rotation.set(.12,angle-.91+sweep*2.31,-.12,'YXZ')
-    const arcScale = 1-.26*sweep
+    const sweep = T.MathUtils.smoothstep(swingAge,0,hit ? .082+.046*(weight-8)/8 : .145)
+    swingGroup.position.set(batterX,.52+sweep*1.14,batterZ)
+    swingGroup.rotation.set(.11,angle-.94+sweep*2.38,-.11,'YXZ')
+    const arcScale = (cleanExit ? 1.14 : squared ? 1.05 : 0.98) * (1 - 0.22 * sweep)
     swingGroup.scale.set(arcScale, 1, arcScale)
 
-    const fade = Math.pow(1 - t, 1.3)
-    outerArcMat.color.setHex(
-      weight === 16 && full ? 0xff9b36 : full ? 0xffe052 : pwr >= 0.7 ? 0xffca64 : 0x8ef2ff,
-    )
-    outerArcMat.opacity = fade * (0.25 + pwr * 0.22)
-    innerArcMat.color.setHex(0xffffff)
-    innerArcMat.opacity = fade * (full ? 0.62 : 0.4)
+    const fade = Math.pow(1 - t, 1.45)
+    if (cleanExit) {
+      outerArcMat.color.setHex(0xffe04a)
+      innerArcMat.color.setHex(0xfff7c4)
+      leadArcMat.color.setHex(0xffffff)
+      outerArcMat.opacity = fade * 0.72
+      innerArcMat.opacity = fade * 0.92
+      leadArcMat.opacity = fade * 0.98
+    } else if (squared) {
+      outerArcMat.color.setHex(weight === 16 ? 0xff9b36 : 0xffe45c)
+      innerArcMat.color.setHex(0xfff8d2)
+      leadArcMat.color.setHex(0xffffff)
+      outerArcMat.opacity = fade * 0.56
+      innerArcMat.opacity = fade * 0.80
+      leadArcMat.opacity = fade * 0.92
+    } else {
+      // Crisp cool-silver smear on normal swings
+      outerArcMat.color.setHex(0xc8e4ff)
+      innerArcMat.color.setHex(0xebf6ff)
+      leadArcMat.color.setHex(0xffffff)
+      outerArcMat.opacity = fade * (hit ? 0.40 : 0.28)
+      innerArcMat.opacity = fade * (hit ? 0.58 : 0.42)
+      leadArcMat.opacity = fade * (hit ? 0.74 : 0.56)
+    }
   }
 
   const updateRunnerChevrons: ParkEffects['updateRunnerChevrons'] = (
@@ -634,34 +972,66 @@ export function createParkEffects(
     weight,
     isHomer,
     combo,
+    cleanExit = false,
   ) => {
     if (!visible || !ballVel) {
       ballShell.visible = false
+      cometCore.visible = false
       return
     }
     const speed = Math.hypot(ballVel.x, ballVel.y, ballVel.z)
-    if (speed < 11) {
+    if (speed < (cleanExit ? 6 : 11)) {
       ballShell.visible = false
+      cometCore.visible = false
       return
     }
     ballShell.visible = true
     ballShell.position.set(ballPos.x, ballPos.y, ballPos.z)
     tmpDir.set(ballVel.x, ballVel.y, ballVel.z).normalize()
     ballShell.quaternion.setFromUnitVectors(zAxis, tmpDir)
-    const intensity = clamp((speed - 11) / 22, 0.15, 1)
-    const stretch = 0.8 + intensity * 0.85
-    const girth = weight === 16 ? 1.18 : weight === 8 ? 0.9 : 1.0
+    const intensity = clamp((speed - 11) / 22, 0.2, 1)
+    const stretch = (0.8 + intensity * 0.85) * (cleanExit ? 1.52 : 1.0)
+    const girth = (weight === 16 ? 1.18 : weight === 8 ? 0.9 : 1.0) * (cleanExit ? 1.24 : 1.0)
     ballShell.scale.set(girth, girth, stretch)
-    if (isHomer) {
-      shellMat.color.setHex(combo >= 2 ? 0xff4568 : combo === 1 ? 0xffd54a : 0x52ff9e)
-      shellMat.opacity = 0.58 + Math.min(0.32, combo * 0.12)
+    if (cleanExit) {
+      shellMat.color.setHex(0xfff5b8)
+      shellMat.opacity = 0.86
+      cometCore.visible = true
+      cometCore.position.set(ballPos.x, ballPos.y, ballPos.z)
+      const pulse = 1.02 + 0.14 * Math.sin(cometSparkCooldown * 40)
+      cometCore.scale.setScalar(pulse)
+      cometCoreMat.color.setHex(0xfff9d6)
+      cometCoreMat.opacity = 0.52
+      if (cometSparkCooldown <= 0) {
+        cometSparkCooldown = low ? 0.055 : 0.028
+        spawnStreaks(
+          ballPos.x,
+          ballPos.y,
+          ballPos.z,
+          low ? 1 : 2,
+          2.6,
+          -tmpDir.x * 5.2,
+          -tmpDir.y * 3.5,
+          -tmpDir.z * 5.2,
+          0xffffff,
+          0xffe44d,
+          1.25,
+        )
+      }
     } else {
-      shellMat.color.setHex(weight === 16 ? 0xff5935 : weight === 8 ? 0xffd053 : 0x4ef5ac)
-      shellMat.opacity = 0.15 + intensity * 0.29
+      cometCore.visible = false
+      if (isHomer) {
+        shellMat.color.setHex(combo >= 2 ? 0xff4568 : combo === 1 ? 0xffd54a : 0x52ff9e)
+        shellMat.opacity = 0.58 + Math.min(0.32, combo * 0.12)
+      } else {
+        shellMat.color.setHex(weight === 16 ? 0xff5935 : weight === 8 ? 0xffd053 : 0x4ef5ac)
+        shellMat.opacity = 0.15 + intensity * 0.29
+      }
     }
   }
 
   const step: ParkEffects['step'] = (dt) => {
+    if (cometSparkCooldown > 0) cometSparkCooldown -= dt
     wood.visible = chipAge < .86
     if (wood.visible) {
       chipAge += dt
@@ -687,37 +1057,38 @@ export function createParkEffects(
       wood.instanceMatrix.needsUpdate = true
     }
     // Contact concussive rings + starburst (pops bold right on frame 0 so the hit-stop freeze frame is explosive!)
-    if (contactAge < 0.38) {
+    const contactDur = contactClean ? 0.44 : 0.38
+    if (contactAge < contactDur) {
       contactAge += dt
-      const t = clamp(contactAge / 0.30, 0, 1)
+      const t = clamp(contactAge / (contactClean ? 0.36 : 0.30), 0, 1)
       const ease = 1 - Math.pow(1 - t, 3)
 
       launchRing.visible = t < 1
       if (launchRing.visible) {
-        launchRing.position.copy(contactOrigin).addScaledVector(contactDir, 0.18 + ease * 1.45)
-        const s = (0.95 + ease * 1.95) * contactScale
+        launchRing.position.copy(contactOrigin).addScaledVector(contactDir, 0.18 + ease * (contactClean ? 2.1 : 1.45))
+        const s = (0.95 + ease * (contactClean ? 2.65 : 1.95)) * contactScale
         launchRing.scale.set(s, s, 1)
-        launchRingMat.opacity = (1 - t) * 0.96
+        launchRingMat.opacity = (1 - t) * (contactClean ? 1.0 : 0.96)
       }
 
-      const t2 = clamp((contactAge - 0.02) / 0.32, 0, 1)
+      const t2 = clamp((contactAge - 0.02) / (contactClean ? 0.38 : 0.32), 0, 1)
       launchRing2.visible = t2 > 0 && t2 < 1
       if (launchRing2.visible) {
         const ease2 = 1 - Math.pow(1 - t2, 2.4)
-        launchRing2.position.copy(contactOrigin).addScaledVector(contactDir, 0.35 + ease2 * 2.15)
-        const s2 = (0.75 + ease2 * 2.35) * contactScale
+        launchRing2.position.copy(contactOrigin).addScaledVector(contactDir, 0.35 + ease2 * (contactClean ? 2.9 : 2.15))
+        const s2 = (0.75 + ease2 * (contactClean ? 3.2 : 2.35)) * contactScale
         launchRing2.scale.set(s2, s2, 1)
-        launchRing2Mat.opacity = (1 - t2) * 0.84
+        launchRing2Mat.opacity = (1 - t2) * (contactClean ? 0.95 : 0.84)
       }
 
-      const ts = clamp(contactAge / 0.16, 0, 1)
+      const ts = clamp(contactAge / (contactClean ? 0.22 : 0.16), 0, 1)
       starGroup.visible = ts < 1
       if (starGroup.visible) {
         // Immediate bold burst on contact frame 0, swelling slightly then snapping out
-        const ss = (.38 + Math.sin(ts * Math.PI) * .41) * (1 - ts * .45) * contactScale
+        const ss = ((contactClean ? 0.62 : 0.38) + Math.sin(ts * Math.PI) * (contactClean ? 0.62 : 0.41)) * (1 - ts * .42) * contactScale
         starGroup.scale.setScalar(ss)
-        starGroup.rotation.z += dt * 12
-        starMat.opacity = (1 - ts) * .69
+        starGroup.rotation.z += dt * (contactClean ? 16 : 12)
+        starMat.opacity = (1 - ts) * (contactClean ? 0.96 : 0.69)
       }
     } else {
       launchRing.visible = launchRing2.visible = starGroup.visible = false
@@ -769,6 +1140,70 @@ export function createParkEffects(
       streakMesh.instanceMatrix.needsUpdate = true
       if (streakMesh.instanceColor) streakMesh.instanceColor.needsUpdate = true
     }
+
+    // Cartoon 5-point impact stars
+    let starsActive = 0
+    for (let i = 0; i < COMIC_STAR_COUNT; i++) {
+      const st = comicStars[i]
+      if (!st.active) continue
+      st.age += dt
+      if (st.age >= st.life) {
+        st.active = false
+        continue
+      }
+      st.vy -= 11 * dt
+      st.x += st.vx * dt
+      st.y = Math.max(0.08, st.y + st.vy * dt)
+      st.z += st.vz * dt
+      const remain = 1 - st.age / st.life
+      const s = st.size * (0.45 + Math.sin(Math.min(1, st.age / 0.08) * Math.PI * 0.5) * 0.85) * remain
+      dummy.position.set(st.x, st.y, st.z)
+      dummy.rotation.set(-0.28, st.age * st.spin * 0.5, st.age * st.spin)
+      dummy.scale.setScalar(Math.max(0.001, s))
+      dummy.updateMatrix()
+      comicStarMesh.setMatrixAt(starsActive, dummy.matrix)
+      comicStarMesh.setColorAt(starsActive++, tmpCol.setHex(st.color))
+    }
+    comicStarMesh.count = starsActive
+    comicStarMesh.visible = starsActive > 0
+    if (starsActive > 0) {
+      comicStarMesh.instanceMatrix.needsUpdate = true
+      if (comicStarMesh.instanceColor) comicStarMesh.instanceColor.needsUpdate = true
+    }
+
+    // Multi-color celebratory night-sky fireworks
+    let fwActive = 0
+    const drag = Math.exp(-dt * 1.85)
+    for (let i = 0; i < fireworkCount; i++) {
+      const f = fireworks[i]
+      if (!f.active) continue
+      f.age += dt
+      if (f.age >= f.life) {
+        f.active = false
+        continue
+      }
+      f.vx *= drag
+      f.vz *= drag
+      f.vy = f.vy * drag - 6.8 * dt
+      f.x += f.vx * dt
+      f.y = Math.max(0.5, f.y + f.vy * dt)
+      f.z += f.vz * dt
+      const remain = 1 - f.age / f.life
+      const twinkle = 0.65 + 0.35 * Math.sin(f.age * 28 + f.phase)
+      const s = Math.max(0.001, f.size * remain * twinkle)
+      dummy.position.set(f.x, f.y, f.z)
+      dummy.rotation.set(f.age * 5, f.age * 7, 0)
+      dummy.scale.set(s, s * 1.45, s)
+      dummy.updateMatrix()
+      fireworkMesh.setMatrixAt(fwActive, dummy.matrix)
+      fireworkMesh.setColorAt(fwActive++, tmpCol.setHex(f.color))
+    }
+    fireworkMesh.count = fwActive
+    fireworkMesh.visible = fwActive > 0
+    if (fwActive > 0) {
+      fireworkMesh.instanceMatrix.needsUpdate = true
+      if (fireworkMesh.instanceColor) fireworkMesh.instanceColor.needsUpdate = true
+    }
   }
 
   const reset: ParkEffects['reset'] = () => {
@@ -776,22 +1211,37 @@ export function createParkEffects(
     wood.visible = false
     randSeed = 9187
     contactAge = 999
+    contactClean = false
     rackAge = 999
+    cometSparkCooldown = 0
     swingGroup.visible = false
     launchRing.visible = launchRing2.visible = starGroup.visible = false
     rackRing.visible = false
     chevronMesh.visible = false
     spareRing.visible = false
     ballShell.visible = false
+    cometCore.visible = false
+    dizzyGroup.visible = false
     streakMesh.visible = false
     streakMesh.count = 0
     for (let i = 0; i < streakCount; i++) streaks[i].active = false
+    comicStarMesh.visible = false
+    comicStarMesh.count = 0
+    for (let i = 0; i < COMIC_STAR_COUNT; i++) comicStars[i].active = false
+    fireworkMesh.visible = false
+    fireworkMesh.count = 0
+    fireworkCursor = 0
+    for (let i = 0; i < fireworkCount; i++) fireworks[i].active = false
   }
 
   return {
     triggerContact,
     triggerPinBurst,
     triggerRackCrash,
+    triggerCorpseHit,
+    triggerFielderHit,
+    triggerFireworks,
+    updateFielderStars,
     updateSwingArc,
     updateRunnerChevrons,
     updateSpareBallMarker,
