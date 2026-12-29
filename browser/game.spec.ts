@@ -174,6 +174,49 @@ test(clip+' plays through STRIKE and next pitch cuts the broadcast short',async(
 })
 }
 
+test('new whiff shorts wait for the ruling, honor reduced motion and rotate across quiet turns',async({page})=>{
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await open(page,true,1)
+  const tv=page.locator('.dbl-crt.on')
+  let first=''
+  for(let i=0;i<4;i++){
+    if(i){
+      await page.reload()
+      await expect(page.locator('#swing')).toBeEnabled()
+      await advance(page,32)
+    }
+    await page.mouse.move(180,380)
+    await page.mouse.down()
+    await advance(page,atTick(119.5))
+    await page.mouse.up()
+    await page.evaluate(()=>{
+      for(let i=0;i<300;i++){
+        if(document.querySelector('.dbl-crt.on'))throw Error('TV during live play')
+        if(document.querySelector<HTMLElement>('#game')!.dataset.mode==='result')return
+        window.framesBy(40)
+      }
+      throw Error('No verdict')
+    })
+    await advance(page,800)
+    await expect(tv).toHaveCount(0)
+    await advance(page,550)
+    if(i===1||i===2)await expect(tv).toHaveCount(0)
+    else{
+      await expect(tv).toHaveAttribute('data-clip','short')
+      const title=await tv.getAttribute('data-episode')
+      expect(title).toBeTruthy()
+      if(i===0)first=title!
+      else expect(title).not.toEqual(first)
+      const still=await tv.locator('canvas').evaluate(c=>c.toDataURL())
+      await advance(page,480)
+      expect(await tv.locator('canvas').evaluate(c=>c.toDataURL())).toEqual(still)
+      await page.keyboard.press('Enter')
+      await expect(tv).toHaveCount(0)
+    }
+  }
+  expect(errors).toEqual([])
+})
+
 test('the alley TV waits for the last pin, cancels on advance and lets the homer play out',async({page})=>{
   await page.setViewportSize({width:390,height:844})
   const tv=page.locator('.dbl-crt.on')
