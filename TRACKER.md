@@ -178,3 +178,15 @@ Addressed Justin's post-Pass-7 playtest feedback directly on `main`:
   - Live spare out rate (`seed 1001..1080`, 563 races): **73% → 42%** overall (**1B: 64% → 24%**, **2B: 80% → 48%**, **3B: 78% → 56%**).
   - By leave size: 1-pin **60%**, 2-pin **91% → 60%**, 3–4 pins **73% → 32%**, 5+ pins **57% → 27%**.
   - Shift reward preserved: hitting **into** the shift is **74% out** vs **32% out** hitting away from it; 1B clutch dives now rescue **33%** of close outs.
+
+## Gameplay sprint · 2026-12-29
+
+Integrated on main through `688889d`. The build opens from `dist/index.html` offline with the rest of dist beside it. A saved copy is in `.local/Basebowl-688889d.zip`.
+
+- Lead added Rack Rush, same-device Duel, repeatable Practice, controller input, campaign progression, release feedback and a timed sprint before the final dive. Start from Play and use the mode button, or open `?mode=rush`, `?mode=duel` or `?mode=practice`.
+- Codex 1 (Astra 6.3, `0529e25`) reframed contact and the last-pin race and extended the Canvas fallback. Codex 2 (Astra 6.3, `8b5e955`) tuned live contact and measured paired swings. Gemini Neon (`c6ca516`) rebuilt park feedback and aligned lane lights to the release tick. Lead reconciled the glancing edges across the two renderers and HUD.
+- Claude Opus 5.6 (`6613b63`) delivered seven Long Ninth situations and revised the original eight for the current controls. The original save IDs remain. Spare Me replaces the split-dependent goal. Grok 4.7 at Extra High (`8dc5eaa`) added synthesized action cues and broadcast calls. No separate Heavy model was listed.
+- In 2,352 simulated swings per build across 24 pitches, full-power clears within a tick of rack center rose from 136/216 to 157/216. Quick swings remained at 89/216. Reproduce with `node --import tsx tests/engine-curve.ts 1001 30` and compare with `8188f48`.
+- With 95% power and sprinting 65 ticks after rack contact, 13/59 sampled outs at second and 3/70 at third turned safe. The sample used seeds 1001–1024, offsets ±6, ±4, ±3, ±2 and zero from rack center. These are deterministic examples, not human win rates. Reproduce specific reversals in `tests/sprint.test.ts` or open `?seed=1002`, lock the arrows and release at center, then tap on Sprint.
+- Final production build passed. Unit tests passed 243/243 including the original legacy replay digest. Chrome passed 36/36 including a sprint reversal and replay, mobile layouts, touch, practice, campaign, gamepad simulation, complete Rack Rush and Duel rematch. A real-time 1280×800 Chrome sample on GTX 980 Ti averaged 58.5 fps during active pitch and flight over 685 frame intervals, p95 17.1 ms, zero page or console errors.
+- Visual evidence in `.local/sprint-sheet.jpg`. Physical phones, physical controllers, Firefox, Safari, human listening and longer human playtests remain unverified.
