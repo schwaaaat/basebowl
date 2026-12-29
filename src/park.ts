@@ -30,6 +30,7 @@ import {
 import { ArtRegistry, createParkTextures, tabWidth, timingColors, timingStops, type ParkTextures } from '../art/textures'
 import { createFieldIdentity } from './parkIdentity'
 import { createParkEffects } from './parkEffects'
+import { ARROW_PLATEAU_TICKS, ARROW_TARGET_Z, computeReleaseVisual, type ReleaseVisual } from './laneTiming'
 
 type LaneMesh = T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>
 
@@ -554,7 +555,7 @@ export function createPark(low: boolean): Park {
     mesh.renderOrder = order
     return mesh
   }
-  const TARGET_Z = -5.05
+  const TARGET_Z = ARROW_TARGET_Z
   // A fixed line and ring mark the spot. A second ring closes on them with the ball.
   const targetBar = laneInk(lanePlane,.041,4)
   targetBar.position.z = TARGET_Z
@@ -594,22 +595,28 @@ export function createPark(low: boolean): Park {
   rackGlow.visible = fenceGlow.visible = false
   scene.add(rackGlow,fenceGlow)
 
-  /** Runs after lane.update, which sets the shared geometry for this ball position. */
-  const dressLane = (z:number,power:number|null,pulse:number,dt:number) => {
+  /** Runs after lane.update, synchronizing Step 1 arrows to current tick and Step 2 plate/fan/rack targets to f.tick + 1 - contactTick. */
+  const dressLane = (rv:ReleaseVisual,power:number|null,pulse:number,dt:number) => {
     rackGlow.visible = fenceGlow.visible = false
     currentAimStrip = null
     if (!lane.hud.visible) return
-    // Without a lock the plate still lights once the arrows are behind the ball.
-    const aiming = power !== null || z > -4.1
+    // Without a lock the plate still lights once the arrows are behind the current tick.
+    const aiming = power !== null || rv.arrowDelta > 12
     aimGlow += ((aiming ? 1 : 0)-aimGlow)*(1-Math.exp(-dt*24))
     if (aiming && aimGlow > .985) aimGlow = 1
-    const crossing = z >= timingStops[0] && z <= timingStops[5]
-    let strip = 0
-    while (strip < 4 && z > timingStops[strip+1]) strip++
+    const crossing = rv.inWindow
+    const strip = rv.strip
     const color = timingColors[strip]
     if (crossing && aimGlow > .3) currentAimStrip = strip
 
     bandMesh.material.opacity = .22+.78*aimGlow
+    hotMesh.visible = crossing
+    if (crossing) {
+      const start = timingStops[strip], end = timingStops[strip+1]
+      hotMesh.position.z = (start+end)/2
+      hotMesh.scale.set(2.39,1,end-start)
+      hotMesh.material.color.setHex(color)
+    }
     hotMesh.material.opacity = .92*aimGlow
     edgeMesh.visible = false
     tabs.material.opacity = .22+.78*aimGlow
@@ -620,9 +627,9 @@ export function createPark(low: boolean): Park {
       tabHot.scale.set(tabWidth+.02,1,Math.min(.86,end-start+.1))
       tabHot.material.color.setHex(color).lerp(auraWhite,.25+.25*pulse)
     }
-    laserCore.visible = laserGlow.visible = laserTip.visible = aimGlow > .3 && z < 2.1
+    laserCore.visible = laserGlow.visible = laserTip.visible = aimGlow > .3 && rv.plateZ < 2.1
     if (laserCore.visible) {
-      laserCore.position.z = laserGlow.position.z = laserTip.position.z = z
+      laserCore.position.z = laserGlow.position.z = laserTip.position.z = rv.plateZ
       // A dark edge keeps the white line sharp over the pale plate and the bright bands.
       laserCore.scale.set(2.62,1,.07)
       laserGlow.scale.set(2.62,1,.17)
@@ -631,20 +638,34 @@ export function createPark(low: boolean): Park {
       laserTip.material.color.copy(auraWhite)
     }
 
-    // The fan turns with the ball. It stays faint until a release would actually connect.
-    fanGroup.visible = fanGroup.visible && aimGlow > .3
-    tagMesh.visible = tagMesh.visible && fanGroup.visible
-    const certainty = crossing ? 1 : .38
-    for (let i=0;i<fanMeshes.length;i++) fanMeshes[i].material.opacity = fanInk[i]*certainty*aimGlow
-    tagMesh.material.opacity = crossing ? 1 : .5
+    // The fan aims along the exact launch angle for releasing on f.tick + 1 (-18/0/+18 racks, -9/+9 HR).
+    const showFan = aimGlow > .3 && rv.releaseOffset >= -68 && rv.releaseOffset <= 24
+    fanGroup.visible = showFan
+    if (showFan) {
+      fanGroup.rotation.y = rv.fanYaw
+      const range = Math.min(1,.41/Math.max(.01,Math.abs(Math.sin(rv.fanYaw))))
+      fanGroup.scale.z = range
+      tagMesh.visible = !!textures.timing
+      if (tagMesh.visible) {
+        tagMesh.position.set(-Math.sin(rv.fanYaw)*7.1*range,.062,-Math.cos(rv.fanYaw)*7.1*range)
+      }
+      const certainty = crossing ? 1 : .38
+      for (let i=0;i<fanMeshes.length;i++) {
+        fanMeshes[i].material.color.setHex(color)
+        fanMeshes[i].material.opacity = fanInk[i]*certainty*aimGlow
+      }
+      tagMesh.material.opacity = crossing ? 1 : .5
+    } else {
+      tagMesh.visible = false
+    }
     if (crossing && aimGlow > .3) {
-      if (strip%2) {
+      if (rv.isHomerGap) {
         fenceGlow.visible = true
         fenceGlow.rotation.y = (strip === 1 ? 1 : -1)*Math.PI/8
         fenceGlow.material.opacity = .5+.2*pulse
         fenceGlow.material.color.setHex(0xffe45c)
-      } else {
-        const c = centers[2-strip/2]
+      } else if (rv.targetBase !== null) {
+        const c = centers[rv.targetBase-1]
         rackGlow.visible = true
         rackGlow.position.set(c.x,.06,c.z)
         rackGlow.rotation.y = Math.atan2(c.x,c.z)
@@ -653,14 +674,14 @@ export function createPark(low: boolean): Park {
       }
     }
 
-    // Step 1. Seven clear arrows, then a white flash when the lock would be perfect.
-    const distance = Math.abs(z-TARGET_Z)
-    const sweet = 1-T.MathUtils.smoothstep(distance,.2,.42)
+    // Step 1. Seven clear arrows locked to the current tick (exact ±4 tick 100% plateau).
+    const arrowDist = Math.abs(rv.arrowDelta)
+    const sweet = 1-T.MathUtils.smoothstep(arrowDist,ARROW_PLATEAU_TICKS,ARROW_PLATEAU_TICKS+4)
     const rest = 1-aimGlow
     arrowMesh.material.color.setScalar(power === null ? 1+1.7*rest*(1-sweet) : 1).multiplyScalar(1-.62*aimGlow)
     outlineMesh.material.opacity = 1-.55*aimGlow
     bloomMesh.material.opacity *= .15+.85*rest
-    const show = rest*T.MathUtils.smoothstep(z,-13.4,-11)
+    const show = rest*T.MathUtils.smoothstep(rv.arrowZ,-13.4,-11)
     targetBar.visible = targetRing.visible = closingRing.visible = show > .02
     if (show > .02) {
       targetBar.scale.set(2.4,1,.07+.09*sweet)
@@ -668,10 +689,11 @@ export function createPark(low: boolean): Park {
       targetBar.material.opacity = show*(.62+.38*sweet)
       targetRing.material.color.copy(targetBar.material.color)
       targetRing.material.opacity = show*(.5+.5*sweet)
-      closingRing.scale.setScalar(.62+Math.min(1.5,distance*.3)+(z > TARGET_Z ? distance*.2 : 0))
+      const outside = Math.max(0,arrowDist-ARROW_PLATEAU_TICKS)
+      closingRing.scale.setScalar(.62+Math.min(1.5,outside*.036)+(rv.arrowDelta > ARROW_PLATEAU_TICKS ? outside*.02 : 0))
       closingRing.material.color.copy(targetBar.material.color)
-      // Once the moment has gone the ring opens and fades instead of asking again.
-      closingRing.material.opacity = show*(z > TARGET_Z ? 1-T.MathUtils.smoothstep(distance,.25,.9) : 1)
+      // Once the current-tick plateau has passed the ring opens and fades instead of asking again.
+      closingRing.material.opacity = show*(rv.arrowDelta > ARROW_PLATEAU_TICKS ? 1-T.MathUtils.smoothstep(rv.arrowDelta,ARROW_PLATEAU_TICKS,ARROW_PLATEAU_TICKS+10) : 1)
     }
   }
   const auraGold = new T.Color(0xffbf16)
@@ -792,8 +814,9 @@ export function createPark(low: boolean): Park {
     if (batting) {
       setPitchPreview(null)
       if (prevTick<=0) {
-        lane.update(ballMesh.position.z,true,false)
-        dressLane(ballMesh.position.z,null,0,0)
+        const rv0 = computeReleaseVisual(0, CONTACT)
+        lane.update(rv0.hudZ,true,false)
+        dressLane(rv0,null,0,0)
       }
     }
     else rackGlow.visible = fenceGlow.visible = lane.hud.visible = cueGroup.visible = ballHalo.visible = curve.visible = false
@@ -1985,6 +2008,7 @@ export function createPark(low: boolean): Park {
     prevBallZ = targetBallZ
 
     // --- 5. Home-Plate Release Cue, Timing Window, Inside Danger & Lean Arc ---
+    const rv = computeReleaseVisual(frame.tick, frame.contactTick)
     const runnerDistFromHome = Math.hypot(frame.runner.x, frame.runner.z)
     const isPitchIncoming = batting && !lane.guide.visible &&
       !hasContact &&
@@ -1992,7 +2016,8 @@ export function createPark(low: boolean): Park {
       !frame.play &&
       runnerDistFromHome < 0.3 &&
       frame.ball.z > -15.5 &&
-      frame.ball.z < 1.9 &&
+      frame.ball.z < 2.25 &&
+      rv.releaseOffset <= 26 &&
       Math.abs(frame.ball.x) < 2.2
 
     const lean = clamp(frame.lean, 0, 1)
@@ -2000,8 +2025,9 @@ export function createPark(low: boolean): Park {
     const insideAlert = frame.inside && frame.tick >= 42 && !frame.play && !hasContact
 
     const locked = lockedPower !== null
-    lane.update(targetBallZ,isPitchIncoming,locked)
-    dressLane(targetBallZ,lockedPower,pulse,dt)
+    const laneHudZ = locked && rv.releaseOffset < -30 ? Math.max(ARROW_TARGET_Z, rv.hudZ) : rv.hudZ
+    lane.update(laneHudZ,isPitchIncoming,locked)
+    dressLane(rv,lockedPower,pulse,dt)
     cueGroup.visible = ballHalo.visible = isPitchIncoming
     if (isPitchIncoming) {
       ballHalo.position.set(targetBallX,.061,targetBallZ)
