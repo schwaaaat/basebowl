@@ -1,4 +1,4 @@
-import {extractionSeconds,extractionTitle} from './extraction'
+import {extractionSeconds,extractionTitle,extractionOff} from './extraction'
 import { RAID_MS, renderRaid } from './raid'
 import { FLIGHT_MS, renderFlight } from './flight'
 import { EPISODE_MS, episodes, type Episode } from './channel'
@@ -2102,8 +2102,8 @@ export function renderBowlingFrame(
   ctx.save()
   ctx.clearRect(0, 0, w, h)
 
-  // Retro CRT horizontal white-line power-off zap at end of clip (t > 0.915)
-  const offStart = 0.915
+  // Keep the speaker on screen through the last line and title.
+  const offStart = opts?.episode?.sound==='chopper' ? extractionOff/extractionSeconds : .915
   if (nt >= offStart) {
     const z = (nt - offStart) / (1 - offStart)
     ctx.fillStyle = '#04060a'

@@ -3,7 +3,7 @@ import {lot, dark, white, gold, mint, red, sin, cos, sat, ease} from './backlot'
 // A cabinet game played absolutely straight until we pull back to the coin slot.
 export const extraction=[{title:'REGIME CHANGE',cue:'out',sound:'chopper'}] as const
 
-export const extractionSeconds=30, speechStart=10, extractionTitle=28.6
+export const extractionSeconds=30, speechStart=10, extractionTitle=28.6, extractionOff=29.65
 // RMS of regime.mp3 at 24 fps, quantized to 0..15 for muted playback and seeking.
 const speechLevels=
   '0dedccfeda2588611fdca33ccca337fa7fbadcde75fdda99500e702fb1ae989fc9727cff703dfeb108fee79f6afcb718'+

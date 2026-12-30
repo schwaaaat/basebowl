@@ -1,6 +1,6 @@
 // Original synthesized Channel 07 sound effects, shared by live and offline
 // playback. Each sound has a preparation, an impact and a title sting.
-import {speechStart,extractionTitle} from './extraction'
+import {speechStart,extractionTitle,extractionOff} from './extraction'
 import {newsreel} from './newsreel'
 import {nature} from './nature'
 import {strikeChorus} from './strikeChorus'
@@ -353,7 +353,7 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
       knock(5.43,143,.22);ring(5.73,1154,.12)
       break
     case 'chopper':{
-      title=extractionTitle;off=29.65
+      title=extractionTitle;off=extractionOff
       function rotor(start:number,duration:number,level:number){
         bed(start,duration,142,325,level*.55)
         for(let i=0;i<duration*12;i++){

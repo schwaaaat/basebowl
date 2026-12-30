@@ -176,7 +176,7 @@ function start(i:number,at=0,run=true,remember=true){
 function toggle(){
   if(running)pause()
   else if(finished)start(index)
-  else start(index,time>=.9?0:time,true,false)
+  else start(index,time>=.9&&items[index].sound!=='chopper'?0:time,true,false)
 }
 const forward=()=>{const next=following();start(next<0?0:next)}
 function backward(){
