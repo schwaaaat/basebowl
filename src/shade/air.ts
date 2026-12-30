@@ -1,4 +1,5 @@
 import * as T from 'three'
+import type {Frame} from '../contracts'
 
 // One closed, tapered volume per live bank. Draw the entry surface only.
 // Integrate dust along the eye ray inside the cone, fading out before it
@@ -39,7 +40,7 @@ export function shaftMaterial(){
           accum+=mix(vec3(1.,.88,.66),vec3(.35,.7,1.),smoothstep(.06,.48,t))
             *edge*edge*fade*dust;
         }
-        gl_FragColor=vec4(accum*.052,1.);
+        gl_FragColor=vec4(accum*.096,1.);
       }
     `,
   })
@@ -47,12 +48,13 @@ export function shaftMaterial(){
 
 // Sample two cloud strata in world direction. Stars stay fixed above the
 // clouds as the lens climbs through the upper deck on a home run.
-export function nightSky(scene:T.Scene,cloud:T.Data3DTexture){
+export function nightSky(scene:T.Scene,cloud:T.Data3DTexture,fire:T.Color){
   const dome=scene.children.find(o=>o instanceof T.Mesh && o.material.map?.name==='Night sky')
   if(!(dome instanceof T.Mesh))return
   const time={value:0}
+  const flare={value:0},exit=new T.Vector3()
   dome.material.onBeforeCompile=(shader:T.WebGLProgramParametersWithUniforms)=>{
-    Object.assign(shader.uniforms,{cloud:{value:cloud},time})
+    Object.assign(shader.uniforms,{cloud:{value:cloud},time,fire:{value:fire},flare,exitDir:{value:exit}})
     shader.vertexShader=`
       varying vec3 sky;
       void main(){
@@ -64,6 +66,8 @@ export function nightSky(scene:T.Scene,cloud:T.Data3DTexture){
       varying vec3 sky;
       uniform highp sampler3D cloud;
       uniform float time;
+      uniform vec3 fire,exitDir;
+      uniform float flare;
       float haze(vec3 q){return texture(cloud,q/32.).r;}
       void main(){
         vec3 d=normalize(sky-cameraPosition);
@@ -77,10 +81,21 @@ export function nightSky(scene:T.Scene,cloud:T.Data3DTexture){
         float seed=haze(floor(star)+.5);
         float glint=1.-smoothstep(.01,.165,length(fract(star)-.5));
         rgb+=vec3(.78,.92,1.)*glint*smoothstep(.69,1.,seed)*(1.-bank)*.92;
+        float r=length(d-exitDir);
+        float arc=exp(-abs(r-.27)*36.);
+        rgb+=fire*flare*(exp(-r*6.)+.32*arc)*(.07+.44*bank*cirrus);
         gl_FragColor=vec4(rgb,1.);
         #include <colorspace_fragment>
       }
     `
   }
-  return {draw(seconds:number){time.value=seconds}}
+  return {
+    draw(seconds:number,f:Frame,camera:T.Camera){
+      time.value=seconds
+      const distance=Math.hypot(f.ball.x,f.ball.z)
+      flare.value=f.cleanExit && !f.lightHit
+        ? T.MathUtils.smoothstep(distance,12,36)*(1-T.MathUtils.smoothstep(distance,54,88)) : 0
+      exit.copy(f.ball).sub(camera.position).normalize()
+    }
+  }
 }

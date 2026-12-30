@@ -3,6 +3,7 @@ import {maplePass} from './maple'
 import {liveResin} from './shade/resin'
 import {broadcast} from './shade/broadcast'
 import {nightSky} from './shade/air'
+import {comet} from './shade/comet'
 import {strike, closeRace} from './impact'
 import { center,CONTACT,type BallWeight,type Base,type BoardState,type Frame,type Inning,type Park,type PitcherLook,type PitchPreview,type Stakes } from './contracts'
 import { sampleLaneCurve } from './swipe'
@@ -24,7 +25,8 @@ export function createView(host:HTMLElement){
   let previewWeight:BallWeight|undefined,boardWeight:BallWeight=12
   const grade=low?undefined:broadcast(renderer,park.scene,reduced)
   const maple=resin && grade && maplePass(renderer,park.scene,resin.banks,grade.sweep,grade.tension)
-  const sky=resin && nightSky(park.scene,resin.volume)
+  const tail=low?undefined:comet(park.scene,reduced)
+  const sky=resin && tail && nightSky(park.scene,resin.volume,tail.color)
   let seconds=0
   window.addEventListener('pagehide',e=>{
     if(e.persisted)return
@@ -32,6 +34,7 @@ export function createView(host:HTMLElement){
     maple?.dispose()
     resin?.dispose()
     grade?.dispose()
+    tail?.dispose()
     park.dispose()
     renderer.dispose()
   })
@@ -180,6 +183,8 @@ export function createView(host:HTMLElement){
               target.set(b.x+(v?.x??0)*lead,Math.max(4,b.y+(v?.y??0)*lead),b.z+(v?.z??0)*lead)
               const soar=T.MathUtils.smoothstep(Math.hypot(b.x,b.z),12,56)
               position.set(T.MathUtils.lerp(-2.4,b.x*.16,soar),T.MathUtils.lerp(4.2,6.6,soar),T.MathUtils.lerp(6.8,-4.5,soar))
+              // See the side of the arc instead of looking up its tail.
+              if(!reduced)position.x-=Math.sign(b.x||1)*soar*9
             }
           } else {
             // Lead by roughly one smoothing interval. Follow the arc before the fence ruling.
@@ -289,8 +294,11 @@ export function createView(host:HTMLElement){
       else slow=Math.max(0,slow-1)
       if(slow>24 && scale>.71){scale=Math.max(.7,scale*.82);resize();slow=0}
       if(f.play)park.aftermath(f,aftermath+=dt)
-      resin?.draw(f,previewWeight??f.weight??boardWeight)
-      sky?.draw(reduced?0:seconds+=dt)
+      const weight=previewWeight??f.weight??boardWeight
+      resin?.draw(f,weight)
+      tail?.draw(f,camera,weight)
+      if(!reduced)seconds+=dt
+      sky?.draw(seconds,f,camera)
       maple?.draw(f,camera)
       if(grade)grade.draw(camera,dt,drain)
       else {
