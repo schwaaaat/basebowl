@@ -246,7 +246,7 @@ Completed across three parallel `high`-effort specialists (`09762ac5` Codex 2 As
 - [x] Run `npm run build` for the game, then `npx vite build --config vite.channel.ts` to make the standalone `dist/channel.html` player. Open it locally and select Director's Cut to isolate the specials. The player supports seeking, looping, mute and the arrow keys.
 - [x] Verified all 173 entries in Chrome, including video export and a separate offline sound render. Five focused game browser tests cover ruling timing, skip, original specials, reduced motion and rotation. The player was checked at 1280×820, 390×844 and 844×390. Physical phones and every individual ruling in a live match remain unverified.
 
-## Sprint 14 · Real pitchers and full games · in progress 2026-12-29
+## Sprint 14 · Real pitchers and full games · 2026-12-30
 
 Claude Opus 5.6 is lead. Integration happens on `dbl/lead` (G:/AgenticCoding/Worktrees/1q3j0qf1/dbl-lead), because a separate Codex session is adding Channel 07 shorts directly on main. Brief: `team/sprint14.md`. Shared base: `3a8ad8a`.
 
@@ -258,4 +258,16 @@ Claude Opus 5.6 is lead. Integration happens on `dbl/lead` (G:/AgenticCoding/Wor
 | 200396dd | grok / grok-4.7 xhigh (no model named Heavy is listed) | dbl/extra-sound | Pitch tells, tension, broadcast copy |
 | c8551df2 | lead | dbl/lead | Bullpen, full game, wiring, HUD, settings, browser tests |
 
-Resume: check each branch log, merge into dbl/lead one at a time (engine, park, shaders, sound) with unit tests after each, then build, run the browser specs split by file, rerun `tests/human-curve.ts` at levels 0, 2 and 4, and merge to main once the Channel 07 session is idle.
+**Shipped.** Five pitcher levels with speeds, breaks and corners, plus a cap in Settings. Moving timing bands with a bright core that marks what reaches the rack. Popups, late dodges, comebackers, pitcher deaths, grudges and beanballs. Full Game of 3, 6 or 9 innings with line score, extras, walk-offs, forfeits and a ten-run mercy rule. Visitors who learn repeated pitches. Resin, plate and heat shaders in the park. Tells, tension and fanfares.
+
+**Verification, 2026-12-30.** 304 unit tests over 29 files and 51 browser tests pass. The mercy rule and side changes were played on the GPU at 1280×800 and 390×844 with a stepped clock. Earlier real-clock runs held 60 fps (p99 16.8 ms over 95 s) and 205 presented-frame pitches ran without an error. Simulated batting for a regular player with 30 ms timing error: about 6.2 runs an inning against Rookies, 2.8 against Pros and 1.1 against Legends.
+
+**Found late.** A frame-perfect bot scored 75 in one half-inning, so the game never changed sides. That is why the mercy rule exists. The side-change call named the half that had just ended. Bowl looked disabled in a Full Game.
+
+**Not verified.** Physical phones, Safari and Firefox, sound by ear, and difficulty with human players.
+
+**Agents.** Both Codex accounts reached their usage limits. Their finished work is merged, except Codex 1's review of the merged shaders, which the lead did from screenshots instead. Neon and Grok finished.
+
+**Channel 07.** Ice Breaker is now the orca pod Justin asked for, and Second Bowler rewinds the pin. Session 6565d03c stopped before starting "FULL AUTOMATION" and still holds an older Ice Breaker plan with pin swimmers. Do not redo Ice Breaker from it. Session 1cdbc32e (Grok, started by Justin) owns the untracked `src/athome.mp3`, `src/dogtalk.mp3` and `src/smooth.mp3` on main.
+
+Resume: nothing is half done on `dbl/lead`. After `npm run build`, run `npx vite build --config vite.channel.ts`, because the main build empties `dist` and removes `channel.html`.

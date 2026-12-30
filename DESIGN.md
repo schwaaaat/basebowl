@@ -14,6 +14,15 @@ One swing sets a bowling puzzle for the defense. The runner is the clock. A 7–
 - A hit by pitch kills the batter and awards first posthumously. Advance only forced runners on this award. Use a cap, silence and deadpan commentary. A deceased runner can score on a later hit but cannot steal. No gore.
 - Reset the racks between plays. Keep the last result visible until the player is ready. A runner dive is optional. No mandatory input after contact.
 
+## Pitchers and full games
+
+- A pitcher has a name, a level, a repertoire and a temper. Better arms throw faster, break more and work the corners. The player can cap the level.
+- Timing follows the ball. Bands sit where this pitch arrives, so the same release is right for one pitch and wrong for the next. Paint only what reaches the rack.
+- Homers cost at least 91% power near a diamond. Too much power in the wrong place pops up.
+- One homer is baseball. Two by the same batter is personal, and a killing settles it. Warn before a pitch thrown at the batter, and let a late, brave dodge win.
+- Comebackers knock pitchers down and sometimes kill them. No gore. The reliever is introduced as though nothing happened.
+- A full game alternates halves. Every side always gets its turn: ten runs with the lead ends the half.
+
 ## What to prove
 
 Test a weak clip and a hard clip separately. Check side versus head-on returns to the same split. Compare singles, doubles and triples by actual runs per attempt, including retrieval time. Watch for reliable one-pin farming, intentional death farming and long waits. Treat earlier disc simulations as hypotheses. Do not assign conversion probabilities from them.
