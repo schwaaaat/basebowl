@@ -489,9 +489,10 @@ async function start(){
     if(scout.firstElementChild!.textContent!==positioning)scout.firstElementChild!.textContent=positioning
     if(scout.lastElementChild!.textContent!==read)scout.lastElementChild!.textContent=read
   }
-  function needleX(tick:number,ct=CONTACT){
-    const t=tick+1-ct
-    return Math.min(99,t<-27?2+10*tick/Math.max(1,ct-27):50+t*38/27)
+  function needleX(tick:number,ct=CONTACT,plate?:Frame['plate']){
+    const t=effectiveOffset(tick+1-ct,plate)
+    const enter=ct+(plate?plate.shift-27*plate.scale:-27)
+    return Math.min(99,t<-27?2+10*Math.max(0,tick)/Math.max(1,enter):50+t*38/27)
   }
   const lift=SIDE/2
   document.querySelectorAll<HTMLElement>('.lift').forEach((el,i)=>{
@@ -515,7 +516,7 @@ async function start(){
     const offset=tick-CONTACT
     const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE)))
     const zone=Math.abs(offset)>WINDOW?(offset<0?'Early':'Late')
-      :Math.abs(Math.abs(offset)-lift)<=(pockets?1.5:0)?'HR gap':['3rd','2nd','1st'][lane+1]
+      :Math.abs(Math.abs(offset)-lift)<=(pockets?2:1)?'HR gap':['3rd','2nd','1st'][lane+1]
     label.textContent='Last '+Math.round(tick)+' · '+zone
   }
   function shouldCoastReplay(f:Frame){
@@ -1110,13 +1111,11 @@ async function start(){
     input.hook=side
     $('#swing span').textContent=side?(side<0?'↶ Hook left':'Hook right ↷'):'Release to swing!'
   }
-  // What is on screen is a couple of frames old by the time a press arrives, and touch is slower than a key.
-  // Swings are judged on the picture, so a swing that looks perfect is.
-  let holding=false, touch=false, beat=16.7
-  const fixedLag=setting('lag',-1)
-  const pictureLag=()=>fixedLag>=0?fixedLag:Math.max(1,Math.min(6,Math.round((1.75*beat+(touch?30:10))*HZ*PITCH_RATE/1000+.7)))
-  window.addEventListener('pointerdown',e=>{touch=e.pointerType==='touch'},{capture:true})
-  window.addEventListener('keydown',()=>{touch=false},{capture:true})
+  // Judge swings strictly at the exact bar position the player released on (0 tick offset by default,
+  // matching the original house feel). Optional `localStorage dbl.lag` still overrides if set.
+  let holding=false
+  const fixedLag=setting('lag',0)
+  const pictureLag=()=>Math.max(0,Math.min(6,Math.round(fixedLag)))
   /** Where a swing right now would meet the ball, in effective ticks. */
   const reach=()=>effectiveOffset(sim.frame.tick+1-(input.lag??0)-(sim.frame.contactTick??CONTACT),sim.frame.plate)
   function letFly(){
@@ -1403,7 +1402,7 @@ async function start(){
   function meter(f:Frame){
     const ct=f.contactTick??CONTACT
     scouting(f)
-    $('#needle').style.left=needleX(f.tick,ct)+'%'
+    $('#needle').style.left=needleX(f.tick,ct,f.plate)+'%'
     powerBar.style.width=Math.round(Math.max(0,Math.min(1,input.power??f.lean))*100)+'%'
     const zone=computeReleaseVisual(f.tick,ct,f.plate).targetBase
     if(zone)meterEl.dataset.zone=String(zone)
@@ -1649,7 +1648,7 @@ async function start(){
       if(!state.over)$('#ruling').textContent=pachinkoCall(combo,e.section??104,deadFans.size,seed+combo)
       if(f.play){
         const tel=formatSwingTelemetry({
-          releaseTick:input.releaseTick===null?null:evenTick(f,input.releaseTick),expectedContactTick:f.contactTick,
+          releaseTick:input.releaseTick===null?null:evenTick(f,releasedAt()!),expectedContactTick:f.contactTick,
           powerTick:evenLock(),contactTick,lean:f.lean,quality:contactQuality,
           exitSpeed,play:f.play,powerLocked:input.powerTick!==undefined?input.power:undefined,
           weight:currentWeight(),fanHits:combo,
@@ -1667,7 +1666,6 @@ async function start(){
     if(!document.hidden)playPad()
     const dt=Math.max(0,Math.min(.1,(now-previous)/1000))
     previous=now
-    if(dt)beat+=.04*(Math.min(34,dt*1000)-beat)
     if(field.clientWidth!==lastW || field.clientHeight!==lastH){
       lastW=field.clientWidth;lastH=field.clientHeight;needsRedraw=true
     }

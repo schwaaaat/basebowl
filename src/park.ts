@@ -390,7 +390,7 @@ function createLineScoreSurface(reg: ArtRegistry): {
 /** Draws the 5 plate bands with bright saturated rack pocket cores and dimmed edge tones when frame.plate.pockets is present. */
 function createPocketBandSurface(reg: ArtRegistry): {
   texture?: T.CanvasTexture
-  draw: (pockets: readonly [number, number, number]) => void
+  draw: (pockets: readonly [number, number, number], diamond?: number) => void
 } {
   if (typeof document === 'undefined') return { draw: () => {} }
   const canvas = document.createElement('canvas')
@@ -411,13 +411,15 @@ function createPocketBandSurface(reg: ArtRegistry): {
   ]
   let lastKey = ''
 
-  const draw = (pockets: readonly [number, number, number]): void => {
+  const draw = (pockets: readonly [number, number, number], diamond?: number): void => {
     const p0 = clamp(pockets[0], 0.25, 7)
     const p1 = clamp(pockets[1], 0.25, 7)
     const p2 = clamp(pockets[2], 0.25, 7)
-    const key = `${Math.round(p0 * 50)}:${Math.round(p1 * 50)}:${Math.round(p2 * 50)}`
+    const dKey = diamond ?? 0
+    const key = `${Math.round(p0 * 50)}:${Math.round(p1 * 50)}:${Math.round(p2 * 50)}:${dKey}`
     if (key === lastKey) return
     lastKey = key
+    const shapePlate = diamond ? { shift: 0, scale: 1, diamond } : undefined
 
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.save()
@@ -449,8 +451,8 @@ function createPocketBandSurface(reg: ArtRegistry): {
       const pocket = ps[pIdx]
 
       // Exact local Z edges for [center - pocket, center + pocket]
-      const rawLo = plateZForReleaseOffset(centerTick - pocket)
-      const rawHi = plateZForReleaseOffset(centerTick + pocket)
+      const rawLo = plateZForReleaseOffset(centerTick - pocket, shapePlate)
+      const rawHi = plateZForReleaseOffset(centerTick + pocket, shapePlate)
       const zLo = clamp(Math.min(rawLo, rawHi), start + 0.025, end - 0.025)
       const zHi = clamp(Math.max(rawLo, rawHi), start + 0.025, end - 0.025)
       const coreH = Math.max(0.06, zHi - zLo)
@@ -1113,7 +1115,7 @@ export function createPark(low: boolean): Park {
     const ct = contactTickOpt ?? CONTACT
     const revealEnd = Math.max(44, Math.min(rv.arrowTick - 6, ct - 48))
     const reveal = plate && frameTick > 0 ? T.MathUtils.smootherstep(frameTick, 18, revealEnd) : 0
-    const goalShiftZ = plate ? clamp(plate.shift * (14 / CONTACT), -2.4, 2.4) * reveal : 0
+    const goalShiftZ = plate ? clamp(plate.shift * (14 / ct), -2.4, 2.4) * reveal : 0
     const goalScaleZ = plate ? T.MathUtils.lerp(1, clamp(plate.scale, 0.45, 1.55), reveal) : 1
     if (dt > 0 && frameTick > 0) {
       const k = 1 - Math.exp(-dt * 18)
@@ -1141,7 +1143,7 @@ export function createPark(low: boolean): Park {
     const pockets = plate?.pockets
     const showPockets = Boolean(pockets && pocketBands.texture && frameTick > 0 && reveal > 0.08)
     if (showPockets && pockets && pocketBands.texture) {
-      pocketBands.draw(pockets)
+      pocketBands.draw(pockets, plate?.diamond)
       if (bandMesh.material.map !== pocketBands.texture) {
         bandMesh.material.map = pocketBands.texture
         bandMesh.material.needsUpdate = true
@@ -1161,8 +1163,9 @@ export function createPark(low: boolean): Park {
     hotMesh.visible = crossing
     if (crossing) {
       if (pocketHalf !== null && inPocket) {
-        const rawLo = plateZForReleaseOffset(rackCenter - pocketHalf)
-        const rawHi = plateZForReleaseOffset(rackCenter + pocketHalf)
+        const shapePlate = plate?.diamond ? { shift: 0, scale: 1, diamond: plate.diamond } : undefined
+        const rawLo = plateZForReleaseOffset(rackCenter - pocketHalf, shapePlate)
+        const rawHi = plateZForReleaseOffset(rackCenter + pocketHalf, shapePlate)
         const pStart = mapZ(clamp(Math.min(rawLo, rawHi), timingStops[strip] + 0.02, timingStops[strip + 1] - 0.02))
         const pEnd = mapZ(clamp(Math.max(rawLo, rawHi), timingStops[strip] + 0.02, timingStops[strip + 1] - 0.02))
         hotMesh.position.z = (pStart + pEnd) * 0.5
