@@ -2145,7 +2145,9 @@ export function renderBowlingFrame(
       ep.draw(ctx,nt)
       ctx.restore()
       const feature=ep.duration>EPISODE_MS
-      const appear=clamp((nt-(ep.duration===12000?.809:feature?.755:.63))*ep.duration/300,0,1)
+      // The choir draws its own illuminated word in sync with the vowel.
+      const onset=ep.duration===12000 ? .809 : feature ? .755 : .63
+      const appear=ep.sound==='choir'?0:clamp((nt-onset)*ep.duration/300,0,1)
       if(appear>0){
         ctx.font='italic 900 64px Impact, "Arial Black", sans-serif'
         const ratio=Math.min(1,282/ctx.measureText(ep.title).width)

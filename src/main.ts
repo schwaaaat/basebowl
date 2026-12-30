@@ -20,6 +20,7 @@ import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
 import { createAudio } from './audio'
 import raidTrack from './raid.mp3?inline'
+import './wildlifeAudio'
 import flightTrack from './flight.mp3?inline'
 import { createBowlingScreen, sideBySide, type BowlingClip } from './bowlingScreen'
 import { schedule, type Cue } from './channel'
@@ -166,6 +167,7 @@ async function start(){
       const episode=schedule(cue,visit)
       save(key,visit+1)
       if(episode)return crt.play('short',{episode,seed,count})
+      if(cue==='suite')return
       if(cue==='miss'||cue==='whiff'||cue==='safe')return
     }
     crt.play(cue,{seed,count:cue==='lightOut'?outLights().size:count,subtitle:cue==='split'?splitLabel+' · DAD KEPT THE HOUSE'
@@ -633,6 +635,7 @@ async function start(){
     clipAge=0
     const leave=sim.frame.pins.filter(p=>p.base===sim.frame.base && !p.down).map(p=>p.id)
     pendingClip=play.result==='homer' && sim.frame.cleanExit?'cleanExit'
+      :returnTick && leaveAtThrow.length===2 && leave.length===1 && leaveAtThrow.includes(leave[0])?'suite'
       :fielderKnocked && ['safe','clear','miss'].includes(play.result)?'fielderDown'
       :sideBySide(leaveAtThrow) || sideBySide(leave)?'twin'
       :box.turkeys>prevTurkeys?'turkey'

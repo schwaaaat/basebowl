@@ -11,9 +11,12 @@ import {plunder,renderPlunder} from './plunder'
 import {tabloid,renderTabloid} from './tabloid'
 import {premieres,renderPremiere} from './premieres'
 import {extraction,renderExtraction} from './extraction'
+import {lateShow,renderLateShow} from './lateShow'
+import {newsreel,renderNewsreel} from './newsreel'
+import {nature,renderNature} from './nature'
 import type {Foley} from './foley'
 
-export type Cue = 'clear'|'foul'|'death'|'homer'|'out'|'safe'|'split'|'dive'|'turkey'|'cleanExit'|'fielderDown'|'miss'|'whiff'
+export type Cue = 'clear'|'foul'|'death'|'homer'|'out'|'safe'|'split'|'dive'|'turkey'|'cleanExit'|'fielderDown'|'miss'|'whiff'|'suite'
 type Story = {title:string,cue:Cue,sound:Foley}
 export type Episode = Story & {series:string,duration:number,draw:(c:CanvasRenderingContext2D,t:number)=>void}
 export const EPISODE_MS=4000
@@ -39,6 +42,11 @@ const shows=[
 // row should still change the art direction and type of joke.
 export const episodes=pack("Director's Cut",premieres,renderPremiere,8000)
 episodes.push(...pack('Late Show',extraction,renderExtraction,12000))
+episodes.push(...pack('Late Show',lateShow,renderLateShow,8000))
+episodes.push(...pack('Lost Tapes',newsreel,renderNewsreel,10000).map(ep=>
+  ep.sound==='motorcade'?{...ep,duration:14000}:ep))
+episodes.push(...pack('Lost Tapes',nature,renderNature,10000).map(ep=>
+  ({...ep,duration:ep.sound==='migration'?16000:12000})))
 for(let i=0;i<Math.max(...shows.map(p=>p.length));i++){
   for(const group of shows)if(group[i])episodes.push(group[i])
 }
@@ -48,6 +56,7 @@ for(let i=0;i<Math.max(...shows.map(p=>p.length));i++){
 export function schedule(cue:Cue,visit:number){
   const choices=episodes.filter(e=>e.cue===cue)
   if(!choices.length)return
+  if(cue==='suite')return choices[0]
   if(cue==='safe'||cue==='miss'||cue==='whiff'){
     if(visit%3!==0)return
     return choices[Math.floor(visit/3)%choices.length]

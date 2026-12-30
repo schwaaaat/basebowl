@@ -174,6 +174,24 @@ test(clip+' plays through STRIKE and next pitch cuts the broadcast short',async(
 })
 }
 
+test('a two-pin return that leaves one standing gets the hotel short after the verdict',async({page})=>{
+  await open(page,true,6)
+  await page.mouse.move(180,380)
+  await page.mouse.down()
+  await advance(page,atTick(162.5))
+  await page.mouse.up()
+  await page.evaluate(()=>{
+    for(let i=0;i<480;i++){
+      if(document.querySelector('.dbl-crt.on'))return
+      window.framesBy(40)
+    }
+  })
+  await expect(page.locator('#game')).toHaveAttribute('data-mode','result')
+  await expect(page.locator('.dbl-crt.on')).toHaveAttribute('data-episode','ROOM SERVICE')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.dbl-crt.on')).toHaveCount(0)
+})
+
 test('a home run premiere survives the short cutoff and is skippable during the title',async({page})=>{
   await open(page,true)
   await page.evaluate(()=>localStorage.setItem('dbl.tv.homer','1'))
