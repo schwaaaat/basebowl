@@ -6,7 +6,7 @@ import { COURSE, freshDuel, freshRush, multiplier, rounds, scoreShot, scoreTurn,
 import { CAMPAIGN } from './campaign'
 import { nextChallenge } from './challenges'
 import { armFor,callPitch,clampLevel,lookOf,mph,noGrudge,rageAt,relief,remember,scoutingReport,STUFF_NAME,VISITORS } from './bullpen'
-import { afterPitch,batting,fielding,finishGame,lineScore,newMatch,nextHalf,openHalf,playerBats,readRecord,record as recordHalf,settle,tension,total,type Change,type Length,type Match } from './match'
+import { afterPitch,batting,fielding,finishGame,lineScore,mercy,newMatch,nextHalf,openHalf,playerBats,readRecord,record as recordHalf,settle,spared,tension,total,type Change,type Length,type Match } from './match'
 import { controller,feedbackMotor } from './pad'
 import { strike,closeRace,finishCamera } from './impact'
 import { ARROW_PLATEAU_TICKS, computeReleaseVisual, effectiveOffset } from './laneTiming'
@@ -25,7 +25,7 @@ import flightTrack from './flight.mp3?inline'
 import { createBowlingScreen, sideBySide, type BowlingClip } from './bowlingScreen'
 import { schedule, type Cue } from './channel'
 import { BUILD_VERSION } from './version'
-import { battingCall,beanCall,dodgeCall,extraInnings,gameOver,pitcherAngry,pitcherDownCall,pitchCall,pitcherIntro,pitcherObituary,pitchingChange,PITCHER_NAMES,popupCall,sideChange,walkoffCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,lightShatterCall,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
+import { battingCall,beanKill,dodgeCall,extraInnings,gameOver,pitcherAngry,pitcherDownCall,pitchCall,pitcherIntro,pitcherObituary,pitchingChange,PITCHER_NAMES,popupCall,sideChange,mercyCall,walkoffCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,lightShatterCall,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
 import { dailySeed,loadCareer,recordInning,saveCareer } from './stats'
 import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,HOMER_POWER,plainRead,plannedCall,formatWeightBadge } from './hud'
 
@@ -338,7 +338,9 @@ async function start(){
   function renderBox(){
     boxEl.hidden=!state.over || !!challenge || !!duel
     if(match && state.over){
-      highlight.hidden=!formatReelSummary(reel)
+      const top=formatReelSummary(reel)
+      highlight.hidden=!top
+      if(top){highlight.textContent=top.badge+' · '+top.title;highlight.title=top.caption}
       boxEl.innerHTML=lineHtml(match)
       return
     }
@@ -500,12 +502,14 @@ async function start(){
     view.setBrokenLights(outLights())
     showPitcher()
   }
-  /** Fold runs into the game. True when that ends it. */
+  /** Fold runs into the game. True when that ends the game or the half. */
   function scoreGame(hits=0){
     if(!match || match.over)return false
     match=settle(recordHalf(match,state,hits),state)
-    if(!match.over)return false
+    const stopped=mercy(match,state)
+    if(!match.over && !stopped)return false
     state={...state,over:true}
+    if(stopped)return true
     gameRecord=finishGame(gameRecord,match)
     try{localStorage.setItem('dbl.games',JSON.stringify(gameRecord))}catch{}
     audio.fanfare?.(match.reason==='walkoff'?'walkoff':match.won?'gamewon':'gamelost')
@@ -577,7 +581,7 @@ async function start(){
     state=apply(state,play)
     if(arcade())state={...state,over:!!shot?.done}
     judgePitcher(play)
-    const decided=scoreGame(['safe','clear','homer'].includes(play.result)?1:0)
+    scoreGame(['safe','clear','homer'].includes(play.result)?1:0)
     const dived=Boolean(sim.frame.dive)
     const diveSaved=dived && sim.frame.dive?.quality==='perfect' && play.result==='safe'
     box=recordPlay(box,beforeState,play,state,{bailed:Boolean(input.bailTick),dived,diveSaved})
@@ -626,7 +630,7 @@ async function start(){
     const deadScorer=beforeState.bases.find(id=>id!==null && beforeState.deaths.includes(id) && !state.bases.includes(id))
     if(deadMoved)audio.fanfare?.('drag')
     if(box.turkeys>prevTurkeys){audio.fanfare?.('turkey');punch('Turkey!')}
-    if(match && state.over && !decided)audio.fanfare?.('sidechange')
+    if(match && state.over && !match.over)audio.fanfare?.('sidechange')
     else if(swap)audio.fanfare?.('pitchingchange')
     const prevShift=nextShift
     nextShift=chooseShift(box.history,state)
@@ -649,7 +653,7 @@ async function start(){
       ? 'Strikeout' : play.dodged ? 'Ball. Dodged!' : play.caught ? 'Popped up' : play.result==='homer' && sim.frame.cleanExit ? 'Out of the park!' : headlines[play.result]
     change('result')
     game.dataset.tone=play.result==='death'?'death':state.outs>beforeState.outs?(pitching?'win':'out'):['safe','clear','homer'].includes(play.result)?(pitching?'out':'win'):'neutral'
-    $('#headline').textContent=match?.over?gameHeadline(match):match&&state.over?'Side retired':state.over?'Inning over • '+state.runs+(state.runs===1?' run':' runs'):title+(runs?' +'+runs:'')
+    $('#headline').textContent=match?.over?gameHeadline(match):match&&state.over?(spared(match,state)?'Mercy rule':'Side retired'):state.over?'Inning over • '+state.runs+(state.runs===1?' run':' runs'):title+(runs?' +'+runs:'')
     const outMargin=play.result==='out' && sim.frame.arrivalTick?(sim.frame.arrivalTick-play.tick)/HZ:Infinity
     let line=pitching
       ? pitchModeCall(play.result,input.pitch?.weight??delivery.weight,input.pitch?.spin??0,seed)
@@ -671,7 +675,7 @@ async function start(){
       else if(play.result==='out' && outMargin<=.15)line=closeFinishCall(false,outMargin,seed)
     }
     const beaned=!pitching && play.result==='death' && plan?.bean
-    if(beaned)line=beanCall(beforeState.batter,seed)
+    if(beaned)line=beanKill(arm().name,beforeState.batter,seed)
     if(play.dodged)line=dodgeCall(true,seed)
     if(play.caught)line=popupCall(seed)
     const hurt=sim.frame.pitcherDown
@@ -680,7 +684,7 @@ async function start(){
     if(swap?.kind==='killed')line=pitcherObituary(swap.out.name,swap.out.number,1+Math.floor(swap.out.number/3),seed)
     else if(swap)line=pitchingChange(swap.out.name,swap.in.name,false,seed)
     else if(!pitching && play.result==='homer' && rage()>=.3)line=pitcherAngry(arm().name,beforeState.batter,(match?fielding(match).grudge:pen.grudge).homers[beforeState.batter]??1,seed)
-    $('#ruling').textContent=match?.over?gameRuling(match):match&&state.over?sideChange(match.half,match.inning,total(match.away),total(match.home),seed):state.over?title+' — '+inningSummary(state.runs,state.outs,state.deaths.length,seed):line
+    $('#ruling').textContent=match?.over?gameRuling(match):match&&spared(match,state)?mercyCall(state.runs,seed):match&&state.over?sideChange(nextHalf(match).half,nextHalf(match).inning,total(match.away),total(match.home),seed):state.over?title+' — '+inningSummary(state.runs,state.outs,state.deaths.length,seed):line
     const tel=formatSwingTelemetry({
       releaseTick:input.releaseTick===null?null:evenTick(sim.frame,input.releaseTick),expectedContactTick:sim.frame.contactTick,
       powerTick:evenLock(),contactTick,lean:sim.frame.lean,quality:contactQuality,
@@ -710,7 +714,7 @@ async function start(){
     }
     if(hurt)$('#coaching').textContent=hurt.fatal?'Comebacker · Pitcher killed':'Comebacker · Pitcher down'
     if(swap)$('#coaching').textContent+=' · Now pitching '+swap.in.name+', '+LEVELS[swap.in.level]
-    if(pitching)$('#coaching').textContent=title+' · '+(state.runs-beforeState.runs)+' runs allowed'+(match&&seen>=.6&&contactTick?' · They have seen that pitch':'')
+    if(pitching)$('#coaching').textContent=title+' · '+(state.runs-beforeState.runs)+(state.runs-beforeState.runs===1?' run':' runs')+' allowed'+(match&&seen>=.6&&contactTick?' · They have seen that pitch':'')
     if(shot){
       $('#headline').textContent=shot.done?'Rack Rush · '+shot.next.points+' pts':title+' · +'+shot.points
       if(duel&&shot.done)$('#headline').textContent=winner(duel)+' · '+duel.players.map(p=>p.points).join('–')
@@ -783,6 +787,7 @@ async function start(){
   function setRole(){
     const role=match?'game':duel?'duel':rush?'rush':practice?'practice':pitching?'pitch':challenge?'challenges':'bat'
     game.dataset.role=role
+    game.dataset.side=pitching?'pitch':'bat'
     modes.textContent=match?'Game':duel?'Duel':rush?'Rush':practice?'Drill':challenge?'Clutch':pitching?'Pitch':'Bat'
     view.setPlayMode(pitching?'pitch':'bat')
     view.setDeadFans(fallenFans())
@@ -1475,11 +1480,12 @@ async function start(){
     if(returnTick)return t-returnTick>165?4:1.1
     return 1.65
   }
-  /** A fan or a floodlight just decided the game. */
+  /** A fan or a floodlight just decided the game, or brought on the mercy rule. */
   function announceEnd(){
     if(!match)return
-    $('#headline').textContent=gameHeadline(match)
-    $('#ruling').textContent=gameRuling(match)
+    if(!match.over)audio.fanfare?.('sidechange')
+    $('#headline').textContent=match.over?gameHeadline(match):'Mercy rule'
+    $('#ruling').textContent=match.over?gameRuling(match):mercyCall(state.runs,seed)
     change('result');renderBox()
   }
   function coast(f:Frame){

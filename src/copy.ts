@@ -1678,6 +1678,23 @@ export function sideChange(half: 'top' | 'bottom', inning: number, awayRuns: num
   ], seed)
 }
 
+/** Ten runs with the lead: the league ends the half-inning. */
+export function mercyCall(runs: number, seed: number): string {
+  const n = Math.max(0, runs | 0)
+  return pick([
+    `The league stops the half at ${n} runs and calls it mercy.`,
+    `Mercy is granted after ${n} runs. Nobody asked for it in writing.`,
+    `${n} runs is enough. The other side is entitled to a turn.`,
+    `The scorer is out of room at ${n} runs. Sides will change.`,
+    `The half is closed at ${n} runs for the good of the fielders.`,
+    `The mercy rule applies at ${n} runs. It does not apply to pitchers.`,
+    `At ${n} runs the league recognises the point has been made.`,
+    `The half ends on ${n} runs. Three outs are waived as unlikely.`,
+    `Officials end the half after ${n} runs and offer no comment.`,
+    `${n} runs are entered and the bats are asked to sit down.`,
+  ], seed)
+}
+
 export function walkoffCall(runs: number, seed: number): string {
   const n = Math.max(0, runs | 0)
   const tally = n === 1 ? 'one run' : `${n} runs`

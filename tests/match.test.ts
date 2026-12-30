@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { armFor, callPitch, noGrudge, rageAt, relief, remember } from '../src/bullpen'
-import { afterPitch, batting, finishGame, newMatch, nextHalf, openHalf, playerBats, readRecord, record, settle, tension, total, type Match } from '../src/match'
+import { afterPitch, batting, finishGame, mercy, newMatch, nextHalf, openHalf, playerBats, readRecord, record, settle, spared, tension, total, type Match } from '../src/match'
 import { apply, fresh } from '../src/rules'
 import type { Inning, Level, Play } from '../src/contracts'
 
@@ -94,6 +94,25 @@ test('home bats last, skips a half it does not need, and can walk it off',()=>{
   assert.equal(half(ahead,...three).m.reason,'score','no bottom half when already ahead')
 })
 
+test('ten runs with the lead ends a half, a side that is behind bats on, and nobody loses a turn',()=>{
+  const s=(runs:number):Inning=>({...fresh(),runs,batter:6})
+  const top=newMatch(1,1,3,4,names)
+  assert.equal(mercy(record(top,s(9),0),s(9)),false)
+  assert.equal(mercy(record(top,s(10),0),s(10)),true)
+  const stopped={...s(10),over:true},m=settle(record(top,stopped,0),stopped)
+  assert.equal(m.over,false)
+  assert.equal(spared(m,stopped),true)
+  assert.equal(spared(m,{...stopped,outs:3}),false)
+  assert.equal(m.away.batter,6)
+  // Home trails by 14, so ten runs is only the start of a comeback.
+  const bottom={...nextHalf(m),away:{...m.away,runs:[14]}}
+  assert.equal(mercy(record(bottom,s(12),0),s(12)),false)
+  assert.equal(mercy(record(bottom,s(14),0),s(14)),false)
+  assert.equal(mercy(record(bottom,s(15),0),s(15)),true)
+  // In the last inning going ahead is a walk-off, never a mercy.
+  const last=settle(record({...bottom,inning:3},s(15),0),s(15))
+  assert.deepEqual([last.over,last.reason,mercy(last,s(15))],[true,'walkoff',false])
+})
 test('the dead stay dead and the order carries on between innings',()=>{
   let m=newMatch(1,1,3,4,names)
   const {m:after,s}=half(m,{result:'death',down:0,tick:1},...three)

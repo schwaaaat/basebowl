@@ -48,7 +48,7 @@ export function openHalf(m:Match):Inning{
 
 /** The order picks up after the man who made the last out. */
 function onDeck(s:Inning){
-  if(!s.over)return s.batter
+  if(s.outs<3)return s.batter
   for(let i=1;i<=FALLEN;i++){const id=(s.batter+i-1)%FALLEN+1;if(!s.deaths.includes(id))return id}
   return s.batter
 }
@@ -71,6 +71,12 @@ export function afterPitch(m:Match,batter:number,play:Play,facts:{runs:number,be
   const arm=armFor(m.seed+(key==='home'?5000:0),armIndex,key==='home'?2:staffLevel(m.level,armIndex,cap),names)
   return {match:{...m,[key]:{...t,arm,armIndex,grudge:noGrudge(),lost:t.lost+Number(kind==='killed')}},change:{kind,out:t.arm,in:arm}}
 }
+
+export const MERCY=10
+/** Ten runs with the lead ends the half, so both sides always get their turn. A side that is behind may keep going. */
+export const mercy=(m:Match,s:Inning)=>!m.over && !s.over && s.runs>=MERCY && total(batting(m))>total(fielding(m))
+/** The half was stopped by the league rather than by three outs. */
+export const spared=(m:Match,s:Inning)=>!m.over && s.over && s.outs<3
 
 /** Call after every play. Ends the game the moment it is decided, including mid-inning. */
 export function settle(m:Match,s:Inning):Match{

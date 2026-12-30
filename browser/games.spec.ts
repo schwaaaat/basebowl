@@ -55,6 +55,10 @@ async function onePitch(page:Page,key:'Space'|'Enter'){
   await advance(page,6500)
 }
 const button=(page:Page)=>page.locator('#pitch-btn span')
+const overlap=(page:Page,a:string,b:string)=>page.evaluate(([a,b])=>{
+  const [p,q]=[a,b].map(s=>document.querySelector(s!)!.getBoundingClientRect()) as [DOMRect,DOMRect]
+  return p.width>0 && q.width>0 && p.left<q.right && q.left<p.right && p.top<q.bottom && q.top<p.bottom
+},[a,b])
 
 test('a full game switches sides, keeps a line score and records the result',async({page})=>{
   test.setTimeout(120000)
@@ -72,6 +76,7 @@ test('a full game switches sides, keeps a line score and records the result',asy
     const label=await button(page).textContent()
     if(label==='New game')break
     expect(label).toBe(top?'Batter up':'Take the field')
+    if(await page.locator('#headline').textContent()==='Side retired')await expect(page.locator('#ruling')).toContainText(top?/bottom/i:/top/i)
     // The scoreboard and the line score must agree.
     const sums=await page.locator('.line .sum').allTextContents()
     expect(sums).toEqual([await page.locator('#best').textContent(),await page.locator('#runs').textContent()])
@@ -121,7 +126,13 @@ for(const size of [{width:1280,height:800},{width:390,height:844},{width:844,hei
   test(`setup and line score fit at ${size.width}×${size.height}`,async({page})=>{
     await page.setViewportSize(size)
     await open(page,'?mode=game',{'dbl.gameLength':'9'})
+    // Bowling is the only thing to do here, so it must look like it.
+    await expect(page.locator('#swing')).toHaveCSS('background-color','rgb(255, 219, 65)')
+    expect(await overlap(page,'#status','#scout')).toBe(false)
+    await onePitch(page,'Space')
+    expect(await overlap(page,'#status','#scout')).toBe(false)
     for(let n=0;n<70 && !(await page.locator('.line').isVisible());n++)await onePitch(page,'Space')
+    for(const b of await page.locator('#verdict button:visible').all())expect((await b.textContent())!.trim()).not.toBe('')
     for(const s of ['.line','#pitch-btn','#board'])await expect(page.locator(s)).toBeInViewport({ratio:.99})
     const clip=await page.evaluate(()=>{
       const t=document.querySelector('.line')!.getBoundingClientRect(),v=document.querySelector('#verdict')!.getBoundingClientRect()

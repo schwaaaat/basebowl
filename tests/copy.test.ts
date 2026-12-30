@@ -36,6 +36,7 @@ import {
   sideChange,
   splitCall,
   streakCall,
+  mercyCall,
   walkoffCall,
   weightCall,
 } from '../src/copy'
@@ -224,6 +225,7 @@ test('sprint copy stays one phone-width sentence and seeded', () => {
     checkLine(popupCall(seed), 'popup')
     checkLine(sideChange('top', 3, 2, 1, seed), 'side top')
     checkLine(sideChange('bottom', 11, 4, 4, seed), 'side bottom')
+    checkLine(mercyCall(12, seed), 'mercy')
     checkLine(walkoffCall(2, seed), 'walkoff')
     checkLine(extraInnings(10, seed), 'extras')
     checkLine(gameOver(true, 6, 5, 2, seed), 'won')
@@ -252,6 +254,7 @@ test('sprint copy pools keep variety and never repeat the previous seed', () => 
   poolVariety(seeds.map(seed => pitchingChange('J. Harrow', 'C. Voss', true, seed)), 12, 'change fatal')
   poolVariety(seeds.map(seed => pitchingChange('J. Harrow', 'C. Voss', false, seed)), 12, 'change')
   poolVariety(seeds.map(seed => sideChange('bottom', 8, 3, 5, seed)), 12, 'sideChange')
+  poolVariety(seeds.map(seed => mercyCall(12, seed)), 8, 'mercy')
   poolVariety(seeds.map(seed => walkoffCall(1, seed)), 8, 'walkoff')
   poolVariety(seeds.map(seed => extraInnings(12, seed)), 8, 'extras')
   poolVariety(seeds.map(seed => gameOver(true, 5, 4, 1, seed)), 12, 'game won')
