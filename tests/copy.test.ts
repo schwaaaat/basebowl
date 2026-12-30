@@ -10,6 +10,7 @@ import {afterPitch, fielding, newMatch, nextHalf, openHalf, playerBats, record a
 import {
   battingCall,
   beanCall,
+  beanKill,
   closeFinishCall,
   diveCall,
   dodgeCall,
@@ -217,6 +218,7 @@ test('sprint copy stays one phone-width sentence and seeded', () => {
       assert.equal(sentenceCount(obit), 1, obit)
     }
     checkLine(beanCall(4, seed), 'bean')
+    checkLine(beanKill('H. Sipe', 5, seed), 'bean kill')
     checkLine(dodgeCall(true, seed), 'brave dodge')
     checkLine(dodgeCall(false, seed), 'early dodge')
     checkLine(popupCall(seed), 'popup')
@@ -227,7 +229,7 @@ test('sprint copy stays one phone-width sentence and seeded', () => {
     checkLine(gameOver(true, 6, 5, 2, seed), 'won')
     checkLine(gameOver(false, 2, 7, 3, seed), 'lost')
     for (const line of [
-      beanCall(4, seed), dodgeCall(true, seed), dodgeCall(false, seed), popupCall(seed),
+      beanCall(4, seed), beanKill('H. Sipe', 5, seed), dodgeCall(true, seed), dodgeCall(false, seed), popupCall(seed),
       sideChange('top', 3, 2, 1, seed), walkoffCall(2, seed), extraInnings(10, seed),
       gameOver(true, 6, 5, 2, seed), gameOver(false, 2, 7, 3, seed),
     ]) assert.equal(sentenceCount(line), 1, line)
@@ -240,6 +242,7 @@ test('sprint copy pools keep variety and never repeat the previous seed', () => 
   poolVariety(seeds.map(seed => pitcherIntro('R. Dunleavy', 18, 2, seed)), 12, 'pitcherIntro')
   poolVariety(seeds.map(seed => pitcherAngry('T. Pell', 7, 4, seed)), 12, 'pitcherAngry')
   poolVariety(seeds.map(seed => beanCall(9, seed)), 8, 'beanCall')
+  poolVariety(seeds.map(seed => beanKill('H. Sipe', 5, seed)), 12, 'beanKill')
   poolVariety(seeds.map(seed => dodgeCall(true, seed)), 12, 'dodge brave')
   poolVariety(seeds.map(seed => dodgeCall(false, seed)), 12, 'dodge early')
   poolVariety(seeds.map(seed => popupCall(seed)), 8, 'popup')
@@ -273,6 +276,8 @@ test('new calls keep the facts the booth is reading', () => {
   assert.match(pitcherIntro('B. Rennick', 7, 1, 2), /07|7/)
   assert.match(pitcherAngry('C. Lapp', 12, 5, 3), /12/)
   assert.match(beanCall(8, 1), /08|8/)
+  assert.match(beanKill('H. Sipe', 5, 0), /H\. Sipe/)
+  assert.match(beanKill('H. Sipe', 5, 0), /#05/)
   assert.notEqual(dodgeCall(true, 0), dodgeCall(false, 0))
   assert.match(popupCall(2), /pop|sky|high|rack|out/i)
   assert.match(pitcherDownCall('A. Lentz', true, 0), /deceased|death|fatal|cap/i)
@@ -284,6 +289,27 @@ test('new calls keep the facts the booth is reading', () => {
   assert.match(extraInnings(10, 0), /10th|extra/i)
   assert.match(gameOver(true, 4, 3, 2, 0), /won|win|victory/i)
   assert.match(gameOver(false, 4, 3, 2, 0), /lost|loss|defeat/i)
+})
+
+test('beanKill is a past-tense ruling for a deliberate fatal beanball', () => {
+  const lines = Array.from({length: 16}, (_, seed) => beanKill('H. Sipe', 5, seed))
+  assert.ok(new Set(lines).size >= 12, `beanKill variety ${new Set(lines).size}`)
+  for (const name of PITCHER_NAMES) {
+    for (let seed = 0; seed < 16; seed++) {
+      const line = beanKill(name, 5, seed)
+      checkLine(line, `beanKill ${name}`)
+      assert.ok(line.length < 80, `beanKill is ${line.length} chars: ${line}`)
+      assert.equal(sentenceCount(line), 1, line)
+      assert.equal(line, beanKill(name, 5, seed))
+      assert.match(line, new RegExp(name.replace('.', '\\.')))
+      assert.match(line, /#05/)
+      assert.match(line, /homer|home run|count|book|kept|marked|watching|forgotten/i)
+      assert.match(line, /meant|deliberate|on purpose|aimed|aiming|no accident|threw at|keeping count|kept/i)
+      assert.match(line, /deceased|fatal|did not leave/i)
+      assert.doesNotMatch(line, /bail remains|still allows|a bail|is aimed|remains available/i)
+      assert.doesNotMatch(line, /blood|gore|skull|brain|splatter|wound|corpse/i)
+    }
+  }
 })
 
 function extraRepeats(lines: string[]) {
