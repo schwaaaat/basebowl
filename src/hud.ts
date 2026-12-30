@@ -79,6 +79,7 @@ export const HOMER_POWER=.91
 export function plannedCall({offset,power=1,result,popup}:{offset:number,power?:number,result:Play['result'],popup?:boolean}):string|undefined{
   const side=offset<0?-1:1, toHomer=offset-side*SIDE/2
   if(popup) return 'Popped up · Release a touch '+(toHomer>0?'sooner':'later')+' for ◆ HR'
+  if(result==='death') return 'Inside pitch · Wait for it, then dodge'
   const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE))), error=offset-lane*SIDE, base=(2-lane)+'B'
   if(result==='foul') return 'Foul · '+(error<0?'Ahead of '+base+' · Hold longer':'Behind '+base+' · Release sooner')
   if(result!=='miss') return

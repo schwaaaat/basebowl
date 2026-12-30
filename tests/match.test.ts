@@ -136,7 +136,8 @@ test('a full power swing near a diamond is read against the diamond, and only a 
   assert.equal(plannedCall({offset:9,power:.8,result:'miss'}),'Fly ball short · ◆ needs 91% power')
   assert.equal(plannedCall({offset:-4.3,power:.8,result:'miss'}),'Wide of 2B · Hold a touch longer')
   assert.equal(plannedCall({offset:21,power:1,result:'foul'}),'Foul · Behind 1B · Release sooner')
-  for(const result of ['safe','out','homer','whiff','death','taken','clear'] as const)assert.equal(plannedCall({offset:0,result}),undefined)
+  assert.equal(plannedCall({offset:0,result:'death'}),'Inside pitch · Wait for it, then dodge')
+  for(const result of ['safe','out','homer','whiff','taken','clear'] as const)assert.equal(plannedCall({offset:0,result}),undefined)
 })
 
 test('the card never blames power at full power or calls a rackless swing dead center on a homer',async()=>{
