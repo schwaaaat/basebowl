@@ -55,7 +55,11 @@ export type PitchPlan = {
  * `effective = (releaseTick - contactTick - shift) / scale`, then use the usual -18, -9, 0, 9, 18.
  * Inside pitches must be met early and outside ones late. Heat narrows the bands.
  */
-export type Plate = {shift:number,scale:number}
+export type Plate = {
+  shift:number,scale:number,
+  /** Half width, in effective ticks, of the part of the 3B, 2B and 1B bands that really reaches the rack. */
+  pockets?:readonly [number,number,number],
+}
 export type PitcherDown = {tick:number,pos:Vec,dir:Vec,/** Killed, not just knocked down. */fatal:boolean}
 export type Dodge = {tick:number,quality:'early'|'brave'}
 export type FanHit = {seat:number,section:number,tier:number,pos:Vec,tick:number,combo:number}
