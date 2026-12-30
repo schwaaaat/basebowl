@@ -20,7 +20,7 @@ const fragmentShader=`
     vec2 hot=(screen-mound.xy)*stretch*mound.z;
     float air=heat*exp(-dot(hot,hot));
     float shimmer=sin(hot.y*26.-time*6.+2.*sin(hot.x*7.+time*4.));
-    uv.x+=motion*shimmer*air*.003/aspect;
+    uv.x+=motion*shimmer*air*.0018/aspect;
     vec2 edge=2.*screen-1.;
     float fringe=smoothstep(.79,1.,max(abs(edge.x),abs(edge.y)));
     vec2 prism=.003*edge*fringe*pulse+.001*lens*shell;
@@ -98,9 +98,11 @@ export function broadcast(renderer:T.WebGLRenderer,scene:T.Scene,reduced:boolean
       target.setSize(size.x,size.y)
       camera.updateMatrixWorld()
       const depth=-ndc.copy(mound).applyMatrix4(camera.matrixWorldInverse).z
-      ndc.copy(mound).project(camera)
-      uniforms.mound.value.set(depth>0?.5+.5*ndc.x:-10,.5+.5*ndc.y,
-        Math.max(1,depth*.72*Math.tan(camera.fov*Math.PI/360)))
+      if(depth>.1){
+        ndc.copy(mound).project(camera)
+        uniforms.mound.value.set(.5+.5*ndc.x,.5+.5*ndc.y,
+          Math.max(1,depth*1.29*Math.tan(camera.fov*Math.PI/360)))
+      }else uniforms.mound.value.set(-10,0,1)
       if(!reduced)uniforms.time.value+=dt
       uniforms.shade.value=tension.value*(.29+.055*Math.sin(uniforms.time.value*1.62))
       uniforms.drain.value=drain

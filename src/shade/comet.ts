@@ -54,11 +54,11 @@ export function comet(scene:T.Scene,reduced:boolean){
   let length=0,head=0
   return {
     color,
-    draw(f:Frame,camera:T.Camera,weight:BallWeight){
+    draw(f:Frame,camera:T.Camera,weight:BallWeight,airborne:boolean){
       const tick=f.coastTick??f.tick
       color.setHex(colors[weight])
       ribbon.visible=false
-      if(f.base || f.ball.y<1 || f.lightHit || f.fanHits?.length || tick<path[head].tick){
+      if(!airborne || f.base || f.ball.y<1 || f.lightHit || f.fanHits?.length || tick<path[head].tick){
         length=0
         return
       }

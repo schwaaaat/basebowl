@@ -141,7 +141,7 @@ export function createView(host:HTMLElement){
       // before the first warning or timing input and hold it steady.
       if(!reduced && !behind && !travel && f.tick<44){
         const rise=T.MathUtils.smootherstep(f.tick,0,44)
-        const lowX=narrow?-1.8:-2.36
+        const lowX=narrow?-3.35:-2.36
         position.lerpVectors(offset.set(lowX,2.52,narrow?8.1:6.1),position,rise)
         target.lerpVectors(offset.set(.35,.91,-7.5),target,rise)
       }
@@ -184,7 +184,7 @@ export function createView(host:HTMLElement){
               const soar=T.MathUtils.smoothstep(Math.hypot(b.x,b.z),12,56)
               position.set(T.MathUtils.lerp(-2.4,b.x*.16,soar),T.MathUtils.lerp(4.2,6.6,soar),T.MathUtils.lerp(6.8,-4.5,soar))
               // See the side of the arc instead of looking up its tail.
-              if(!reduced)position.x-=Math.sign(b.x||1)*soar*9
+              if(!reduced)position.x-=Math.sign(b.x||1)*T.MathUtils.smoothstep(Math.hypot(b.x,b.z),10,42)*15
             }
           } else {
             // Lead by roughly one smoothing interval. Follow the arc before the fence ruling.
@@ -296,7 +296,7 @@ export function createView(host:HTMLElement){
       if(f.play)park.aftermath(f,aftermath+=dt)
       const weight=previewWeight??f.weight??boardWeight
       resin?.draw(f,weight)
-      tail?.draw(f,camera,weight)
+      tail?.draw(f,camera,weight,loft && travel)
       if(!reduced)seconds+=dt
       sky?.draw(seconds,f,camera)
       maple?.draw(f,camera)

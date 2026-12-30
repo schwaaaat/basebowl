@@ -296,7 +296,7 @@ export function buildNightStadiumExtras(
 
   // Volumetric hazy floodlight rays sweeping softly down into the ballpark night air
   const shaftGeo = low ? createVolumetricShaftGeometry(reg, true)
-    : reg.geo(new T.CylinderGeometry(3,12,1,18,1,false))
+    : reg.geo(new T.CylinderGeometry(3,8,1,18,1,false))
   const haze=low?undefined:reg.mat(shaftMaterial())
   const still=typeof matchMedia!=='undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
   const shafts = new T.InstancedMesh<T.BufferGeometry,T.Material>(

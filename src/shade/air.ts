@@ -13,9 +13,11 @@ export function shaftMaterial(){
       void main(){
         mat4 tower=modelMatrix*instanceMatrix;
         source=(tower*vec4(0.,20.9,.45,1.)).xyz;
-        axis=mat3(tower)*vec3(0.,-19.8,36.5);
+        // Cross-light the opposite half of the diamond. Looking straight
+        // into a radial beam would flatten it into the halo on the bank.
+        axis=mat3(tower)*vec3(-sign(source.x)*14.,-19.8,36.5);
         vec3 up=normalize(axis);
-        vec3 right=normalize(tower[0].xyz);
+        vec3 right=normalize(cross(vec3(0.,1.,0.),up));
         vec3 across=cross(up,right);
         entry=source+axis*(.5-position.y)+right*position.x+across*position.z;
         gl_Position=projectionMatrix*viewMatrix*vec4(entry,1.);
@@ -32,7 +34,7 @@ export function shaftMaterial(){
           vec3 p=entry-source+ray*(.8+2.6*float(i));
           float t=dot(p,line);
           vec3 q=p-t*axis;
-          float width=3.+9.*clamp(t,0.,1.);
+          float width=3.+5.*clamp(t,0.,1.);
           float edge=clamp(1.-dot(q,q)/(width*width),0.,1.);
           float fade=smoothstep(0.,.055,t)*(1.-smoothstep(.03,.93,t));
           float dust=.79+.15*sin(p.y*2.2+sin(p.x+time*.34)+p.z*.58+time*.44)
