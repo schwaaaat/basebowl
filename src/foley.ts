@@ -8,7 +8,7 @@ import {partyCallStart} from './features'
 import {strikeChorus} from './strikeChorus'
 export const effects=[...matinee.map(e=>e.sound),'vest','crossing','pond','terminal','automation','crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue',...newsreel.map(e=>e.sound),...nature.map(e=>e.sound)] as const
 export type Foley = typeof effects[number]
-type VoiceCue='vault'|'migration'|'chopper'|'vest'|'strike'
+type VoiceCue='flock'|'smile'|'toss'|'heads'|'again'|'customs'|'mission'|'wait'|'vault'|'migration'|'chopper'|'vest'|'strike'
 const narration:Partial<Record<VoiceCue,string>>={}
 export function setNarration(kind:VoiceCue,data:string){narration[kind]=data}
 
@@ -169,6 +169,63 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
       voice(4.85,1.61,185,134,.084,'sawtooth')
       knock(8.25,172,.75);voice(8.25,.53,3860,101,.74)
       bed(8.55,3.9,3180,1670,.21);payoff(true)
+      break
+    case 'banquet':
+      bed(.15,4.8,1290,2600,.12)
+      for(let j=0;j<10;j++)voice(.36+j*.39,.15,430,842,.067,'sine')
+      for(let j=0;j<4;j++)ring(5.6+j*.18,1044+j*173,.074)
+      knock(7.08,230);ring(9.31,1950,.066);payoff()
+      break
+    case 'portrait':
+      say('smile',.72);knock(4.45,470)
+      for(let i=0;i<4;i++)voice(5+i*.76,.13,1150,1150,.084,'sine')
+      boom(8.25);payoff()
+      break
+    case 'penguins':
+      say('flock',1.45);bed(.1,7.92,220,482,.125)
+      bed(6.94,2.85,313,2570,.37)
+      knock(8.84,105,.63);payoff()
+      break
+    case 'asteroid':
+      bed(.06,3.2,73,241,.28)
+      for(let i=0;i<5;i++)voice(.27+i*.55,.19,513,548,.095,'triangle')
+      say('mission',3.6);crowd(6.31)
+      voice(7.16,1.09,1151,57,.34,'triangle')
+      boom(8.25);payoff()
+      break
+    case 'sale':
+      bed(.06,5.42,313,611,.13)
+      ring(5.55,680,.12);bed(5.7,3.9,162,566,.36)
+      for(let j=0;j<32;j++)knock(6.35+j*.094,78+41*Math.sin(j*8),.06)
+      payoff()
+      break
+    case 'coin':
+      say('toss',.17);ring(1.19,1890,.11)
+      say('heads',2.95);knock(4.71,367)
+      say('again',5.78);ring(7.02,1750,.11)
+      knock(8.25,104,.7);payoff(true)
+      break
+    case 'elevator':
+      ring(.23,720,.12);bed(.25,1.62,143,309,.22)
+      say('wait',1.96)
+      for(let j=0;j<8;j++)knock(3.96+j*.24,578,.18)
+      bed(6.91,1.43,568,159,.27)
+      knock(8.26,133,.62);payoff(true)
+      break
+    case 'chair':
+      bed(.02,7.7,62,92,.17)
+      knock(2.43,134);knock(8.21,212,.51)
+      for(let i=0;i<13;i++)voice(8.26+i*.074,.15,1820,114,.15,'sawtooth')
+      voice(9.23,.29,378,37,.22,'triangle');payoff(true)
+      break
+    case 'suitcase':
+      say('customs',.6)
+      for(const s of [2.43,5.53]){
+        knock(s,417);voice(s+.11,.78,556,163,.14,'triangle')
+        ring(s+1.06,901,.082)
+      }
+      knock(8.24,130,.67);voice(8.25,.6,2910,134,.83)
+      payoff(true)
       break
     case 'vest':
     case 'crossing':
