@@ -293,15 +293,6 @@ export function renderNature(c:CanvasRenderingContext2D,index:number,n:number){
       c.save();c.globalAlpha=.24;pod();c.restore()
       path(`M50 ${crest+26} Q180 ${crest-22} 310 ${crest+26}`,null,'#37bfd2aa',9)
     }
-    // Pin swimmers slip between the orcas and disappear beneath the sheet.
-    for(const j of [-1.5,-.5,.5,1.5]){
-      const y=lead+Math.abs(j)*9+22
-      transform(180+j*47,y,.49,.09*sin(t*13+j))
-      c.globalAlpha=.9-.68*ease((205-y)/24)
-      pin(0,0,1,'angry')
-      for(const d of [-1,1])oval(12*d,8+5*sin(t*22+d),8,16,'#183652','#70e6dc',2)
-      end()
-    }
     // They regroup off to the left. The next wave comes from there.
     if(t>5.3)for(let j=0;j<5;j++)swimmer(402+j*43-560*sat((t-5.3)/1.05),226+5*sin(t*4+j),.62,-Math.PI/2+.05*sin(t*5+j),t*15+j*.5)
     for(let j=0;j<7;j++)splash(62+j*39,166-7*(j%2),spray(4.5+j*.025,.55),.36)
