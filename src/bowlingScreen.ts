@@ -2145,7 +2145,7 @@ export function renderBowlingFrame(
       ep.draw(ctx,nt)
       ctx.restore()
       const feature=ep.duration>EPISODE_MS
-      const appear=clamp((nt-(feature?.755:.63))/(feature?.038:.073),0,1)
+      const appear=clamp((nt-(ep.duration===12000?.809:feature?.755:.63))*ep.duration/300,0,1)
       if(appear>0){
         ctx.font='italic 900 64px Impact, "Arial Black", sans-serif'
         const ratio=Math.min(1,282/ctx.measureText(ep.title).width)

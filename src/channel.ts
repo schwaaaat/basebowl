@@ -10,6 +10,7 @@ import {jungle,renderJungle} from './jungle'
 import {plunder,renderPlunder} from './plunder'
 import {tabloid,renderTabloid} from './tabloid'
 import {premieres,renderPremiere} from './premieres'
+import {extraction,renderExtraction} from './extraction'
 import type {Foley} from './foley'
 
 export type Cue = 'clear'|'foul'|'death'|'homer'|'out'|'safe'|'split'|'dive'|'turkey'|'cleanExit'|'fielderDown'|'miss'|'whiff'
@@ -37,6 +38,7 @@ const shows=[
 // Interleave the production units. Seeing the same ruling several times in a
 // row should still change the art direction and type of joke.
 export const episodes=pack("Director's Cut",premieres,renderPremiere,8000)
+episodes.push(...pack('Late Show',extraction,renderExtraction,12000))
 for(let i=0;i<Math.max(...shows.map(p=>p.length));i++){
   for(const group of shows)if(group[i])episodes.push(group[i])
 }

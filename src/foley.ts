@@ -1,6 +1,6 @@
 // Original synthesized Channel 07 sound effects, shared by live and offline
 // playback. Each sound has a preparation, an impact and a title sting.
-export const effects=['crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix'] as const
+export const effects=['crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper'] as const
 export type Foley = typeof effects[number]
 
 export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,offset=0){
@@ -87,6 +87,34 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
     }
   }
   switch(kind){
+    case 'chopper':{
+      title=9.73;off=10.99
+      function rotor(start:number,duration:number,level:number){
+        bed(start,duration,142,325,level*.55)
+        for(let i=0;i<duration*12;i++){
+          const s=start+i/12
+          voice(s,.132,92+i*.44,46,level*(i%2?.31:.53),'triangle')
+          voice(s,.103,520,167,level*.62)
+        }
+      }
+      rotor(.03,2.23,.6)
+      rotor(2.27,1.35,.21)
+      for(let j=0;j<8;j++)voice(2.46+j*.134,.105,338+j*124,421+j*149,.11,'square')
+      voice(2.69,.95,135,1328,.094,'sawtooth',.85)
+      knock(3.66,132,.63)
+      bed(3.68,.87,2600,120,.39)
+      for(let j=0;j<13;j++)voice(3.7+j*.091,.19,2016-j*78,331+j*47,.19,'triangle')
+      for(let j=0;j<7;j++)voice(4.52+j*.117,.19,121+j*53,594-j*34,.11,'sine')
+      voice(4.88,.94,740,145,.066,'sawtooth')
+      knock(5.86,253);ring(5.92,768,.16)
+      voice(6.18,1.23,74,357,.08,'sawtooth',.27)
+      rotor(6.31,1.16,.34)
+      rotor(7.49,1.31,.64)
+      voice(7.7,.99,157,520,.45,'noise',.64)
+      knock(9.24,253,.22)
+      ring(9.48,1540,.18);ring(9.58,2293,.13)
+      break
+    }
     case 'proposal':
       title=6.06;off=7.33
       crowd(.14)
