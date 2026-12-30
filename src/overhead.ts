@@ -1,4 +1,4 @@
-import {BASES,FENCE,center,type BoardState,type Frame,type Inning,type PitchPreview} from './contracts'
+import {BASES,FENCE,center,type BoardState,type Frame,type Inning,type PitcherLook,type PitchPreview,type Stakes} from './contracts'
 import {timingColors,timingStops} from '../art/textures'
 import {computeReleaseVisual,ARROW_PLATEAU_TICKS} from './laneTiming'
 import {allBleacherSeats} from './bleachers'
@@ -279,6 +279,8 @@ export function overhead(canvas:HTMLCanvasElement){
     setBrokenLights(_lights:ReadonlySet<number>){},
     setInning(next:Inning){inning=next},
     setBoard(_board:BoardState){},
+    setPitcher(_look:PitcherLook){},
+    setStakes(_stakes:Stakes){},
     update:follow.update,
     draw
   }

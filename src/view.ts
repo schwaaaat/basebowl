@@ -4,7 +4,7 @@ import {liveResin} from './shade/resin'
 import {broadcast} from './shade/broadcast'
 import {nightSky} from './shade/air'
 import {strike, closeRace} from './impact'
-import { center,CONTACT,type BallWeight,type Base,type BoardState,type Frame,type Inning,type Park,type PitchPreview } from './contracts'
+import { center,CONTACT,type BallWeight,type Base,type BoardState,type Frame,type Inning,type Park,type PitcherLook,type PitchPreview,type Stakes } from './contracts'
 import { sampleLaneCurve } from './swipe'
 import { createPark } from './park'
 import { followPlay, overhead } from './overhead'
@@ -23,7 +23,7 @@ export function createView(host:HTMLElement){
   const resin=low?undefined:liveResin(park.scene,reduced)
   let previewWeight:BallWeight|undefined,boardWeight:BallWeight=12
   const grade=low?undefined:broadcast(renderer,park.scene,reduced)
-  const maple=resin && maplePass(renderer,park.scene,resin.banks,grade?.sweep)
+  const maple=resin && grade && maplePass(renderer,park.scene,resin.banks,grade.sweep,grade.tension)
   const sky=resin && nightSky(park.scene,resin.volume)
   let seconds=0
   window.addEventListener('pagehide',e=>{
@@ -60,7 +60,15 @@ export function createView(host:HTMLElement){
   const offset=new T.Vector3()
   let force=0, direction=0, reviewAngle=false, jolt=0, sprintFov=0
   const recoil=new T.Vector3()
+  let downTick=-1,downAge=1
   return {
+    setStakes(stakes:Stakes){
+      park.setStakes?.(stakes)
+      grade?.stakes(stakes)
+    },
+    setPitcher(look:PitcherLook){
+      park.setPitcher?.(look)
+    },
     setPlayMode(mode:'bat'|'pitch'){
       pitching=mode==='pitch'
       park.setPlayMode?.(mode)
@@ -88,6 +96,11 @@ export function createView(host:HTMLElement){
     update(f:Frame){
       follow.update(f)
       grade?.update(f)
+      if(!f.tick){downTick=-1;downAge=1}
+      if(f.pitcherDown && f.pitcherDown.tick!==downTick){
+        downTick=f.pitcherDown.tick
+        downAge=0
+      }
       if(f.tick===0){force=0;jolt=0;sprintFov=0;lastTick=-1;aftermath=fovKick=push=0;loft=false}
       const contact=f.events.find(e=>e.kind==='contact')
       if(contact){
@@ -207,6 +220,16 @@ export function createView(host:HTMLElement){
           position.copy(target).addScaledVector(offset,Math.max(11,5.7/camera.aspect))
         }
       }
+      const beat=1-T.MathUtils.smoothstep(downAge,.09,.58)
+      const drain=beat*(f.pitcherDown?.fatal?.87:.58)
+      downAge+=dt
+      // A small pull back buys space for the fallen pitcher. Limit the
+      // glance to half a metre and release it before framing a rack.
+      const glance=!reduced && !review && !f.base ? beat : 0
+      if(glance && f.pitcherDown){
+        offset.copy(f.pitcherDown.pos).sub(target).clampLength(0,.5)
+        target.addScaledVector(offset,glance)
+      }
       // Pitch mode cuts across the diamond on the hit, avoiding a 180-degree
       // orbit through the action. Otherwise keep the optical axis continuous.
       const cut=reviewAngle!==review || pitching && travel && lastTick<=follow.contactTick
@@ -256,7 +279,7 @@ export function createView(host:HTMLElement){
       sprintFov+=(sprinting-sprintFov)*(1-Math.exp(-Math.min(dt,.08)*(sprinting?12:5)))
       if(Math.abs(sprintFov-sprinting)<.004)sprintFov=sprinting
       fovKick=Math.abs(fovKick)>.02?fovKick*Math.exp(-Math.min(dt,.08)*11):0
-      const fov=baseFov+fovKick-push*2.6+sprintFov*3.8
+      const fov=baseFov+fovKick-push*2.6+sprintFov*3.8+glance*2.2
       if(camera.fov!==fov){
         camera.fov=fov
         camera.updateProjectionMatrix()
@@ -269,8 +292,11 @@ export function createView(host:HTMLElement){
       resin?.draw(f,previewWeight??f.weight??boardWeight)
       sky?.draw(reduced?0:seconds+=dt)
       maple?.draw(f,camera)
-      if(grade)grade.draw(camera,dt)
-      else renderer.render(park.scene,camera)
+      if(grade)grade.draw(camera,dt,drain)
+      else {
+        canvas.style.filter=drain?`grayscale(${drain})`:''
+        renderer.render(park.scene,camera)
+      }
     }
   }
 }
