@@ -1381,6 +1381,7 @@ export const PITCHER_NAMES = [
   'M. Ullman',
 ] as const
 
+/** Seeds step through these in order, so there have to be more of them than a long game has pitches. */
 export function pitchCall(stuff: Stuff, level: Level, seed: number): string {
   const pitch = STUFF_NAME[stuff] ?? 'offering'
   const grade = levelName(level)
@@ -1445,6 +1446,17 @@ export function pitchCall(stuff: Stuff, level: Level, seed: number): string {
     `The card is marked ${pitch}.`,
     `${grade} pitcher, ${pitch}, entered in order.`,
     `The pitch is a ${pitch} at ${grade} grade.`,
+    `The radar and the book agree on a ${pitch}.`,
+    `The windup promised a ${pitch} and was good for it.`,
+    `A ${pitch} has been served to the plate.`,
+    `The ${grade} arm is not sorry about the ${pitch}.`,
+    `One ${pitch}, delivered to the address on file.`,
+    `The ${grade} pitcher regards the ${pitch} as settled.`,
+    `Our records will show a ${pitch}.`,
+    `A ${pitch} arrived without an appointment.`,
+    `The ${grade} office has released a ${pitch}.`,
+    `That was a ${pitch}, for those keeping the book.`,
+    `The ${pitch} met every requirement at ${grade} grade.`,
   ], seed)
 }
 
