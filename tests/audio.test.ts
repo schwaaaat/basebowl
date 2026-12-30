@@ -215,6 +215,7 @@ test('muted events stay silent and unmuted events schedule voices', () => {
     audio.mute(false)
     audio.event(event('pitch', {weight: 12}))
     audio.event(event('contact', {power: 0.95, quality: 0.92, weight: 12}))
+    audio.sync(frame({tick: 40, ball: {x: 0, y: 0.8, z: -16}}))
     assert.ok(mock.rec.oscillators.length + mock.rec.bursts.length > before)
   } finally {
     audio.dispose()
@@ -260,6 +261,7 @@ test('live cues stay distinct: pitch, lock, contact, pin, spare, ruling', () => 
       mock.rec.oscillators.length = 0
       mock.rec.bursts.length = 0
       audio.event(e)
+      if (e.kind === 'contact') audio.sync(frame({tick: 40, ball: {x: 0, y: 0.8, z: -16}}))
       prints.set(e.kind, fingerprint(mock.rec))
       assert.ok(mock.rec.oscillators.length + mock.rec.bursts.length > 0, `${e.kind} scheduled no voice`)
     }
@@ -328,6 +330,7 @@ test('timing ticks stay quieter than contact and do not fire after the lock', ()
     const ticks = mock.rec.oscillators.length
     mock.rec.oscillators.length = 0
     audio.event(event('contact', {power: 0.99, quality: 0.95, weight: 12}))
+    audio.sync(frame({tick: 40, ball: {x: 0, y: 0.8, z: -16}}))
     const contact = mock.rec.oscillators.length
     assert.ok(contact > ticks, 'contact should be denser than an approach tick')
     audio.event(event('powerLock', {power: 1}))
@@ -566,6 +569,79 @@ test('real pitches click on the arrow and off-speed balls sound late before they
   }
 })
 
+test('solid, glancing and popped-up bats stay distinct on real contact frames', () => {
+  const mock = installAudioMock()
+  const prints = new Map<string, string>()
+  const cases = [
+    {name: 'solid', delta: 0, power: 0.8},
+    {name: 'glance', delta: 5, power: 0.8},
+    {name: 'popup', delta: 6, power: 1},
+  ] as const
+  try {
+    for (const item of cases) {
+      mock.rec.oscillators.length = 0
+      mock.rec.bursts.length = 0
+      const audio = createAudio()
+      audio.unlock()
+      const plan = planFor('fastball', 2)
+      const probe = createSimulation(2001, decisions, {weight: 12, plan})
+      const arrow = probe.frame.arrowTick ?? 0
+      const contactTick = probe.frame.contactTick ?? 180
+      probe.dispose()
+      const input = {
+        seed: 2001, weight: 12 as const, plan, holdTick: 0,
+        releaseTick: contactTick + item.delta,
+        powerTick: arrow,
+        power: item.power,
+      }
+      const sim = createSimulation(2001, decisions, input)
+      try {
+        let frameNow = sim.frame
+        let contactEvent: GameEvent | undefined
+        audio.event(event('pitch', {weight: 12, tick: 1}))
+        while (!frameNow.play && frameNow.tick < contactTick + 20) {
+          frameNow = sim.step(input)
+          mock.rec.oscillators.length = 0
+          mock.rec.bursts.length = 0
+          for (const e of frameNow.events) {
+            if (e.kind === 'contact') contactEvent = e
+            audio.event(e)
+          }
+          audio.sync(frameNow)
+          if (contactEvent) break
+        }
+        assert.ok(contactEvent, `${item.name} never made contact`)
+        assert.equal('popup' in contactEvent!, false, 'contact event still has no popup field')
+        assert.equal(typeof contactEvent!.quality, 'number')
+        if (item.name === 'popup') {
+          assert.equal(frameNow.popup, true)
+          assert.ok(mock.rec.oscillators.some(o => o.freq === 920), 'popup bat should tock high')
+          assert.equal(mock.rec.oscillators.some(o => o.freq === 70 || o.freq === 74), false, 'popup bat should not crack like a solid drive')
+        }
+        if (item.name === 'glance') {
+          assert.equal(!!frameNow.popup, false)
+          assert.ok((contactEvent!.quality ?? 1) < 0.45, `glance quality ${contactEvent!.quality}`)
+          assert.ok(mock.rec.oscillators.some(o => o.freq === 124), 'glance bat should stay dull and low')
+        }
+        if (item.name === 'solid') {
+          assert.equal(!!frameNow.popup, false)
+          assert.ok((contactEvent!.quality ?? 0) >= 0.85, `solid quality ${contactEvent!.quality}`)
+          assert.ok(mock.rec.oscillators.some(o => o.type === 'sine' && o.freq <= 98), 'solid bat should keep a low crack')
+        }
+        prints.set(item.name, fingerprint(mock.rec))
+      } finally {
+        sim.dispose()
+        audio.dispose()
+      }
+    }
+    assert.notEqual(prints.get('solid'), prints.get('glance'))
+    assert.notEqual(prints.get('solid'), prints.get('popup'))
+    assert.notEqual(prints.get('glance'), prints.get('popup'))
+  } finally {
+    mock.disposeTimers()
+  }
+})
+
 test('setStakes eases tension into heartbeat and feet', () => {
   const mock = installAudioMock()
   const audio = createAudio()
@@ -756,6 +832,7 @@ test('chrome offline renders keep peaks under .8 and tells match the flight', {t
         }
         clock.now = 1.02
         audio.event({kind: 'contact', tick: 120, power: 0.98, quality: 0.95, weight: 16})
+        audio.sync(blank(120, {weight: 16, ball: {x: 0, y: 0.8, z: -16}}))
         clock.now = 1.08
         audio.event({kind: 'homer', tick: 124})
         clock.now = 1.2
@@ -786,6 +863,7 @@ test('chrome offline renders keep peaks under .8 and tells match the flight', {t
         audio.event({kind: 'pitch', tick: 1, weight: 16})
         clock.now = 0.2
         audio.event({kind: 'contact', tick: 40, power: 1, quality: 1, weight: 16})
+        audio.sync(blank(40, {weight: 16, ball: {x: 0, y: 0.8, z: -16}}))
         clock.now = 0.28
         audio.mute(true)
         clock.now = 0.4
@@ -800,6 +878,7 @@ test('chrome offline renders keep peaks under .8 and tells match the flight', {t
         audio.pause(true)
         clock.now = 0.3
         audio.event({kind: 'contact', tick: 40, power: 1, quality: 1, weight: 16})
+        audio.sync(blank(40, {weight: 16, ball: {x: 0, y: 0.8, z: -16}}))
       })
       peaks.pause = peakOf(paused.buf, 0.22, 0.8)
 

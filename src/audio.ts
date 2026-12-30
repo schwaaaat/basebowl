@@ -72,6 +72,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
   let lastFootTick = -999
   let stallQuiet = false
   let fatalNoted = false
+  let pendingContact: {power: number, quality: number, weight: BallWeight, cleanExit: boolean} | null = null
   const timers = new Set<number>()
   let beds: {
     tell: GainNode
@@ -366,6 +367,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     applyMaster()
     applyCrowd()
     if (muted) {
+      pendingContact = null
       applyRoll(0, false)
       cutRaceTension()
       hushBeds()
@@ -377,6 +379,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     if (!bus) return
     const t = bus.ctx.currentTime
     if (paused) {
+      pendingContact = null
       applyRoll(0, false)
       cutRaceTension()
       hushBeds()
@@ -573,6 +576,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     if (glance) {
       tone(next, t, heavy ? 118 : light ? 196 : 154, 'triangle', 0.045 + 0.02 * p, 0.003, 0.05)
       burst(next, t, 0.035 + 0.02 * p, 0.028, 980, 0.7, 'lowpass')
+      burst(next, t, 0.04, 0.04, 420, 0.55, 'lowpass')
       return
     }
     const ash = 0.07 + 0.09 * q * p
@@ -622,8 +626,9 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
       tone(next, t, heavy ? 92 : light ? 168 : 124, 'triangle', 0.16 + 0.08 * p, 0.004, 0.09)
       tone(next, t, heavy ? 148 : 210, 'sine', 0.07, 0.005, 0.07)
       burst(next, t, 0.12 + 0.06 * p, 0.07, 260, 0.55, 'lowpass')
-      burst(next, t, 0.05, 0.04, 720, 0.7)
-      weightTimbre(next, t, weight, 0.45)
+      burst(next, t, 0.07, 0.05, 480, 0.5, 'lowpass')
+      burst(next, t, 0.03, 0.03, 720, 0.7, 'lowpass')
+      weightTimbre(next, t, weight, 0.28)
       materialContact(next, t, p, q, weight, true, false)
       return
     }
@@ -993,7 +998,33 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     lastHeartTick = -999
     lastFootTick = -999
     fatalNoted = false
+    pendingContact = null
     pitchPlan = null
+  }
+
+  function popupBat(next: Bus, t: number, power = 0.7, weight: BallWeight = ballWeight) {
+    const p = Math.min(1, Math.max(0.18, power))
+    const heavy = weight === 16
+    const light = weight === 8
+    tone(next, t, light ? 1040 : heavy ? 760 : 920, 'triangle', 0.11 + 0.05 * p, 0.0014, 0.045)
+    tone(next, t, light ? 2080 : heavy ? 1480 : 1840, 'sine', 0.05 + 0.03 * p, 0.001, 0.022)
+    burst(next, t, 0.09 + 0.04 * p, 0.028, light ? 1680 : 1420, 2.6, 'bandpass', undefined, 0.0014)
+    burst(next, t + 0.012, 0.05, 0.05, 640, 1.1, 'bandpass')
+  }
+
+  function playPending(popup: boolean) {
+    if (!pendingContact) return
+    const held = pendingContact
+    pendingContact = null
+    const next = ready()
+    if (!next) return
+    const t = next.ctx.currentTime
+    if (popup) {
+      popupBat(next, t, held.power, held.weight)
+      return
+    }
+    if (held.cleanExit) smashPing(next, t)
+    else contact(next, t, held.power, held.quality, held.weight)
   }
 
   function markResult() {
@@ -1064,7 +1095,9 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
       if (heavy) tone(next, t, 42, 'sine', 0.12, 0.004, 0.16)
       return
     }
+    if (e.kind === 'death') pendingContact = null
     if (silenced && e.kind !== 'death') return
+    if (e.kind !== 'contact' && e.kind !== 'popup') playPending(false)
 
     switch (e.kind) {
       case 'swing':
@@ -1085,8 +1118,12 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
         contacted = true
         pitching = false
         applyRoll(0, false)
-        if (e.cleanExit) smashPing(next, t)
-        else contact(next, t, power, quality, asWeight(e.weight) ?? ballWeight)
+        pendingContact = {
+          power,
+          quality,
+          weight: asWeight(e.weight) ?? ballWeight,
+          cleanExit: !!e.cleanExit,
+        }
         break
       case 'fielderHit':
         fielderKO(next, t)
@@ -1105,6 +1142,8 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
         pitching = false
         applyRoll(0, false)
         hushBeds()
+        if (pendingContact) playPending(true)
+        else popupBat(next, t, power, asWeight(e.weight) ?? ballWeight)
         popupCue(next, t)
         break
       case 'catch':
@@ -1553,6 +1592,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
   function sync(frame: Frame) {
     const next = bus
     if (!next) return
+    playPending(!!frame.popup)
     takeWeight(frame.weight)
     if (frame.tick < lastTick || frame.tick <= 1) {
       if (frame.tick <= 1) resetPitch()
@@ -1711,6 +1751,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     tensionNow = 0
     rageNow = 0
     stallQuiet = false
+    pendingContact = null
   }
 
   function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail' | 'smashPing' | 'raid' | 'flight' | 'sidechange' | 'pitchingchange' | 'walkoff' | 'gamewon' | 'gamelost' | 'extras' | Foley) {
