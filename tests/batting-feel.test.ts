@@ -72,6 +72,22 @@ test('good timing clears the rack and the whole painted diamond leaves the yard'
   }
 })
 
+test('a dead-on swing is a strike and three ticks off is a gamble',()=>{
+  const plan = pitch(2), ct = contactTickFor(12,plan.speed), plate = swing(3001,plan,1,()=>true).plate
+  const strikes = (off:number)=>{
+    let clear = 0, all = 0
+    for(let i=0;i<20;i++) for(const lane of [-18,0,18]) for(const side of off?[-1,1]:[0]){
+      const at = releaseTickFor(ct,lane+side*off,plate)
+      clear += Number(swing(9001+i*137,plan,at).play!.result==='clear')
+      all++
+    }
+    return clear/all
+  }
+  const dead = strikes(0), off = strikes(3)
+  assert.ok(dead>=.85,`dead on: ${dead.toFixed(2)}`)
+  assert.ok(off>=.3 && off<=.62,`three ticks off: ${off.toFixed(2)}`)
+})
+
 test('drives to second flatten the pitcher now and then, and rarely for good',()=>{
   let hits = 0, fatal = 0
   const plan = pitch(1), ct = contactTickFor(12,plan.speed)

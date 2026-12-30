@@ -160,7 +160,7 @@ export const DIAMOND = 2
  * Where a drive meets each rack, in radians off the head pin: third, second, first. Dead on the head pin splits
  * the rack, so good timing finds the pocket beside it. An early or late swing slides off it by up to `early` or `late`.
  */
-const POCKET = [{at:.010,early:.019,late:.022},{at:-.009,early:.011,late:.024},{at:.006,early:.018,late:.015}] as const
+const POCKET = [{at:.010,early:.034,late:.044},{at:-.009,early:.022,late:.048},{at:.006,early:.036,late:.030}] as const
 
 function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:PitchZone|undefined, batting:boolean,
                     playerPitch:boolean, legacyLock:boolean, hook?:Swing['hook'], lag=0){
@@ -197,8 +197,8 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
   const aim = frame.plan && !own ? rawError*Math.PI/(4*SIDE)
     : gap ? (batAngle(CONTACT+offset)-lane*Math.PI/4)*(.55+.05*Math.abs(error))
     : edge ? Math.sign(error)*Math.atan2(2,distance(frame.ball,target)+.82)
-    // The middle of a band is forgiving and only its edges leave pins.
-    : own ? pocket.at+(error<0?-pocket.early:pocket.late)*Math.min(1,Math.abs(error)/SQUARE)**1.7
+    // Dead center finds the pocket. Every tick off it slides a little further along the rack.
+    : own ? pocket.at+(error<0?-pocket.early:pocket.late)*Math.min(1,Math.abs(error)/SQUARE)**1.1
     : error*(lane===0?.0045:offset>SIDE?.0035:.0065)
   // A loaded swing through the barrel adds up to 2.4 m/s and holds the
   // same lateral spread at the distant rack. Quick swings keep their drive.

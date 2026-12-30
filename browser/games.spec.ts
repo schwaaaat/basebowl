@@ -272,8 +272,19 @@ test('broken floodlights come back on by themselves',async({page})=>{
   expect(broke).toBe(true)
   expect(await dark()).toBe(true)
   // Pitches watched go by are enough. Nobody has to open the menu.
-  for(let n=0;n<26 && await dark();n++)await onePitch(page,'Enter')
+  let said=false
+  for(let n=0;n<26 && await dark();n++){
+    await advance(page,400)
+    await page.keyboard.press('Enter')
+    said||=/lights back on/i.test((await page.locator('#impact').textContent())??'')
+    await page.evaluate(()=>{
+      const el=document.querySelector<HTMLElement>('#game')!
+      for(let n=0;n<4000 && el.dataset.mode!=='result';n++)(window as unknown as Hand).framesBy(40)
+    })
+    await advance(page,6500)
+  }
   expect(await dark()).toBe(false)
+  expect(said).toBe(true)
 })
 
 test('the cap limits who you face, saves, and trims the opponent list',async({page})=>{

@@ -1078,6 +1078,7 @@ async function start(){
     view.update(sim.frame)
     change('ready')
     syncJumbotron(relit&&'LIGHTS BACK ON',relit)
+    if(relit)punch('Lights back on!')
     return true
   }
   function begin(deliverOnly=false,bowl?:PitchDelivery):boolean{
@@ -1149,6 +1150,7 @@ async function start(){
     view.update(sim.frame)
     if(!pitching)meter(sim.frame)
     syncJumbotron(relit&&'LIGHTS BACK ON',relit)
+    if(relit && !pitching)punch('Lights back on!')
     relit=undefined
     return true
   }
