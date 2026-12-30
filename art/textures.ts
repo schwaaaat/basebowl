@@ -763,7 +763,9 @@ function createNightSky(reg: ArtRegistry, low: boolean) {
     ctx.ellipse(x, y, cw, ch, 0, 0, Math.PI * 2)
     ctx.fill()
   }
-  return finishCanvasTexture(reg, canvas, 1, 1, true, 2)
+  const texture=finishCanvasTexture(reg, canvas, 1, 1, true, 2)
+  texture.name='Night sky'
+  return texture
 }
 
 /** Deep forest night-lit padded outfield wall with illuminated vintage Dead Ball League ad boards & uplight wash. */

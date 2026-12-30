@@ -120,6 +120,7 @@ export function liveResin(scene:T.Scene,reduced:boolean){
     shader.fragmentShader=fragment
   }
   return {
+    banks,volume,
     lights(ids:ReadonlySet<number>){banks.forEach((b,i)=>b.w=ids.has(i)?0:1)},
     draw(f:Frame,weight:BallWeight){
       uniforms.pounds.value=weight
