@@ -24,9 +24,9 @@ import flightTrack from './flight.mp3?inline'
 import { createBowlingScreen, sideBySide, type BowlingClip } from './bowlingScreen'
 import { schedule, type Cue } from './channel'
 import { BUILD_VERSION } from './version'
-import { battingCall,beanCall,dodgeCall,extraInnings,gameOver,pitcherAngry,pitcherDownCall,pitcherIntro,pitchingChange,PITCHER_NAMES,popupCall,sideChange,walkoffCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,lightShatterCall,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
+import { battingCall,beanCall,dodgeCall,extraInnings,gameOver,pitcherAngry,pitcherDownCall,pitchCall,pitcherIntro,pitcherObituary,pitchingChange,PITCHER_NAMES,popupCall,sideChange,walkoffCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,lightShatterCall,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
 import { dailySeed,loadCareer,recordInning,saveCareer } from './stats'
-import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,formatWeightBadge } from './hud'
+import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,plainRead,formatWeightBadge } from './hud'
 
 const $ = <T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!
 const game=$('#game'), dialog=$<HTMLDialogElement>('dialog'), swing=$<HTMLButtonElement>('#swing')
@@ -665,7 +665,9 @@ async function start(){
     if(play.caught)line=popupCall(seed)
     const hurt=sim.frame.pitcherDown
     if(hurt && !hurt.fatal)line=pitcherDownCall(swap?.out.name??arm().name,false,seed)
-    if(swap)line=pitchingChange(swap.out.name,swap.in.name,swap.kind==='killed',seed)
+    if(plan && !play.dodged && (play.result==='whiff'||play.result==='taken'&&!input.bailTick))line=pitchCall(plan.stuff,plan.level,seed)
+    if(swap?.kind==='killed')line=pitcherObituary(swap.out.name,swap.out.number,1+Math.floor(swap.out.number/3),seed)
+    else if(swap)line=pitchingChange(swap.out.name,swap.in.name,swap.kind==='killed',seed)
     else if(!pitching && play.result==='homer' && rage()>=.3)line=pitcherAngry(arm().name,beforeState.batter,(match?fielding(match).grudge:pen.grudge).homers[beforeState.batter]??1,seed)
     $('#ruling').textContent=match?.over?gameRuling(match):match&&state.over?sideChange(match.half,match.inning,total(match.away),total(match.home),seed):state.over?title+' — '+inningSummary(state.runs,state.outs,state.deaths.length,seed):line
     const tel=formatSwingTelemetry({
@@ -695,6 +697,7 @@ async function start(){
       if(play.result==='taken' && !play.dodged && sim.frame.inside)$('#coaching').textContent='Bailed early · Strike · Wait for the last moment'
     }
     if(hurt)$('#coaching').textContent=hurt.fatal?'Comebacker · Pitcher killed':'Comebacker · Pitcher down'
+    if(swap)$('#coaching').textContent+=' · Now pitching '+swap.in.name+', '+LEVELS[swap.in.level]
     if(pitching)$('#coaching').textContent=title+' · '+(state.runs-beforeState.runs)+' runs allowed'
     if(shot){
       $('#headline').textContent=shot.done?'Rack Rush · '+shot.next.points+' pts':title+' · +'+shot.points
@@ -704,6 +707,7 @@ async function start(){
     }
     lastTelemetry=input.pitch?deliveryRead(input.pitch)+' · '+formatWeightBadge(input.pitch.weight):tel.detail
     if(input.hook && contactTick && play.result!=='homer')lastTelemetry+=(input.hook<0?' · Hook left':' · Hook right')
+    if(plan)lastTelemetry=input.releaseTick===null?'':plainRead((releaseRead()??CONTACT)-CONTACT,input.power)
     telemetryEl.textContent=lastTelemetry
     renderBox()
     lastReplayable=contactTick>0 || play.result==='death'
@@ -783,7 +787,8 @@ async function start(){
     }else match=freshMatch()
     pitching=!playerBats(match)
     resetToNewInning()
-    $('#hint').textContent=match.inning>match.innings&&match.half==='top'?extraInnings(match.inning,seed):$('#hint').textContent
+    if(match.inning>match.innings && match.half==='top')$('#hint').textContent=extraInnings(match.inning,seed)
+    else if(!pitching)$('#hint').textContent=pitcherIntro(arm().name,arm().number,arm().level,seed)
   }
   function resetToNewInning(){
     dismissClip()
@@ -855,7 +860,7 @@ async function start(){
     showPicks()
     if(!match && pen.arm.level>cap){
       pen={...pen,arm:armFor(pen.seed,pen.index,cap,PITCHER_NAMES)}
-      if(mode==='ready')makeSim()
+      if(mode==='ready'){makeSim();view.update(sim.frame);scouting(sim.frame)}
       board()
     }
   }

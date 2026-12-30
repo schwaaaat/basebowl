@@ -58,6 +58,16 @@ function plateRead(offset:number):string{
   return error===0?'Dead center on '+band:`${ticks(error)} ${error<0?'early':'late'} for ${band}`
 }
 
+/** How the swing missed, in words. `offset` is effective, so it means the same on every pitch. */
+export function plainRead(offset:number,power?:number):string{
+  const side=offset<0?-1:1, toHomer=offset-side*SIDE/2, homer=Math.abs(toHomer)<=2
+  const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE))), error=homer?toHomer:offset-lane*SIDE
+  const aim=homer?'◆ HR':(2-lane)+'B', size=Math.abs(error), when=error<0?'early':'late'
+  const timing=Math.abs(offset)>24?(offset<0?'Way out in front':'Way behind it')
+    :size<=1?'Dead center on '+aim:(size<=3?'A hair ':size<=6?'Bit ':'Very ')+when+' for '+aim
+  return join(timing[0].toUpperCase()+timing.slice(1),power!==undefined&&(power>=.94?'Full power':Math.round(power*100)+'% power'))
+}
+
 export function formatSwingTelemetry(params:SwingTelemetry):{primary:string,detail:string}{
   const {primary,detail}=swingCall(params)
   const {weight,powerLocked,fanHits=0,lightHitName}=params

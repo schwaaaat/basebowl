@@ -117,3 +117,12 @@ test('tension rises late and close, and records survive bad storage',()=>{
   const r=finishGame(readRecord(null),{...m,over:true,won:true})
   assert.deepEqual([r.wins,r.streak,r.beaten],[1,1,1])
 })
+
+test('the swing read is plain words and matches the band it was nearest',async()=>{
+  const {plainRead}=await import('../src/hud')
+  assert.equal(plainRead(0,1),'Dead center on 2B · Full power')
+  assert.equal(plainRead(-9),'Dead center on ◆ HR')
+  assert.equal(plainRead(-16,.7),'A hair late for 3B · 70% power')
+  assert.equal(plainRead(13),'Bit early for 1B')
+  assert.equal(plainRead(26),'Way behind it')
+})
