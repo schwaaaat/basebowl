@@ -42,7 +42,8 @@ const shows=[
 export const episodes=pack("Director's Cut",premieres,renderPremiere,8000)
 episodes.push(...pack('Late Show',extraction,renderExtraction,12000))
 episodes.push(...pack('Late Show',lateShow,renderLateShow,8000))
-episodes.push(...pack('Lost Tapes',newsreel,renderNewsreel,10000))
+episodes.push(...pack('Lost Tapes',newsreel,renderNewsreel,10000).map(ep=>
+  ep.sound==='motorcade'?{...ep,duration:14000}:ep))
 for(let i=0;i<Math.max(...shows.map(p=>p.length));i++){
   for(const group of shows)if(group[i])episodes.push(group[i])
 }

@@ -1,6 +1,7 @@
+import {motorcade} from './motorcade'
 import {lot, dark, white, gold, mint, red, sin, cos, sat, ease} from './backlot'
 
-// The archives of an unreliable sports network. Each cut is ten seconds.
+// The archives of an unreliable sports network. The parade uses an extended running time.
 // Match cuts, particles and camera moves all follow the player's seek clock.
 export const newsreel=[
   {title:'SECOND BOWLER',cue:'split',sound:'motorcade'},
@@ -9,15 +10,17 @@ export const newsreel=[
   {title:'PRECISION STRIKE',cue:'clear',sound:'sortie'},
   {title:'STRIKE',cue:'turkey',sound:'choir'},
   {title:'FRESH AIR',cue:'death',sound:'oxygen'},
-  {title:'HOST FAMILY',cue:'out',sound:'hatch'},
+  {title:'LABOR STRIKE',cue:'out',sound:'hatch'},
   {title:'SPARE ROOM',cue:'safe',sound:'liner'},
   {title:'CROWD PLEASER',cue:'homer',sound:'airshow'},
   {title:'HOT AIR',cue:'cleanExit',sound:'dirigible'},
-  {title:'FAMILY PLAN',cue:'fielderDown',sound:'serial'},
+  {title:'HAVANA',cue:'fielderDown',sound:'serial'},
   {title:'NINE LIVES',cue:'dive',sound:'river'},
   {title:'WHIPLASH',cue:'whiff',sound:'belt'},
   {title:'ROOM SERVICE',cue:'suite',sound:'honeymoon'},
   {title:'SHORT FUSE',cue:'out',sound:'disposal'},
+  {title:'SMOKED',cue:'foul',sound:'cigar'},
+  {title:'WHITE LINES',cue:'whiff',sound:'powder'},
 ] as const
 
 export function renderNewsreel(c:CanvasRenderingContext2D,index:number,n:number){
@@ -89,88 +92,6 @@ export function renderNewsreel(c:CanvasRenderingContext2D,index:number,n:number)
     oval(-17,-105,5,5,gold,black,1)
     for(const d of [-1,1])oval(d*15,-81,4,2.5,pink)
     end()
-  }
-  function motorcade(){
-    function limo(x:number,y:number,s:number){
-      transform(x,y,s)
-      const b=at(4.36,.31),d=at(5.34,.39)
-      box(-118,-77,131,62,'#7a232c')
-      mrs(-88,-46,.76,t>4.28?'shock':'smug',-.18*b)
-      transform(-28+57*b-94*d,-43-23*b+43*d,.85,1.22*b-2.67*d)
-      pin(0,0,1,d?'dead':b?'shock':'smug',0,'bow')
-      path('M-17 -48 H18 L22 -12 H-17Z','#205397')
-      label('MVP',1,-30,13,white,37,mono)
-      end()
-      path('M-157 -69 L-114 -64 H36 L63 -101 L87 -65 H126 L157 -52 V-11 H-157Z',vertical(-70,-10,'#394861','#0b101f','#233555'),black,3)
-      path('M48 -68 L63 -95 L78 -68Z',sky)
-      line(-153,-49,150,-45,'#eaf6fe',3)
-      box(135,-28,26,12,white)
-      for(const z of [-98,102]){
-        oval(z,-14,26,26,black)
-        oval(z,-14,18,18,white)
-        oval(z,-14,12,12,'#698390')
-        line(z,-14,z+10*cos(14*t),-14+10*sin(14*t),black,2)
-      }
-      label('JUST MARRIED',-1,-32,15,gold,126,mono)
-      end()
-    }
-    function shooter(knoll:boolean){
-      if(knoll){
-        meadow()
-        for(let i=0;i<18;i++)box(i*22,58,20,106,'#99774c')
-      }else{
-        box(0,0,360,270,'#552b2a')
-        for(let i=0;i<12;i++)for(let j=0;j<8;j++)box(j*53-i%2*26,i*24,51,22,'#a25035')
-        box(38,40,282,137,black)
-        for(let i=0;i<32;i++)box(48+8*i,59+8*cos(i),7,66,i%2?'#2d4159':rust)
-      }
-      ball(159,121,68,-.1,'#5b775a','angry')
-      const kick=pulse(knoll?5.24:4.19,.16)
-      transform(173-12*kick,150,1,-.07*kick)
-      path('M-110 -15 H52 V8 H-53 L-65 26 L-76 6 L-115 22Z','#754025',black,4)
-      box(11,-14,118,13,'#263442')
-      box(64,-18,61,4,black)
-      box(3,-39,76,15,black)
-      box(19,-29,11,17,black)
-      oval(81,-32,6,11,sky,black,3)
-      if(kick)oval(142,-7,28*kick,18*kick,gold)
-      end()
-      if(knoll){
-        for(let j=0;j<11;j++)oval(j*37,201+15*cos(5*j),33,38,'#2d6536')
-        box(135,52,54,25,black)
-        label('CIA',162,65,19,white,49,mono)
-      }else box(37,165,288,18,'#e3ae79')
-      caption(knoll?'GRASSY KNOLL':'BOOK DEPOSITORY')
-    }
-    if(t>=2.26&&t<4.27)shooter(false)
-    else if(t>=4.73&&t<5.31)shooter(true)
-    else{
-      city()
-      box(0,130,360,35,'#649046')
-      for(let i=0;i<23;i++)pin(i*18-9,154,.44,'look',sin(i+8*t)*.16)
-      box(0,161,360,109,'#695b54')
-      for(let i=0;i<8;i++)box(i*87-(t*85)%87,226,45,6,white)
-      limo(158+49*at(0,2.1)+42*at(5.5,2.1),197,1)
-      for(const [sec,d] of [[4.25,1],[5.23,-1]]){
-        const p=at(sec,.16)
-        if(p&&p<1)ball(180-d*228*(1-p),26+58*p,11,t*21)
-        a.blast(180,81,(sec+.1)/10,brass,12)
-      }
-      if(t<2.2)caption('LEAGUE CHAMPION  •  PARADE')
-      if(t>5.83){
-        // Pan back to the second camera the official replay missed.
-        transform(98,85,.91)
-        oval(0,0,60,60,black,white,3)
-        ball(0,6,42,0,'#698461','smug')
-        box(-23,-38,46,24,black)
-        label('CIA',0,-26,17,white,40,mono)
-        for(let i=0;i<6;i++)oval(-38+i*15,35+6*cos(i*5),17,12,'#47743f')
-        end()
-        caption('OFFICIAL COUNT   1',145,190)
-        if(t>6.71)line(93,154,271,135,red,5)
-      }
-    }
-    reel()
   }
   function moonset(){
     function moon(){
@@ -435,7 +356,7 @@ export function renderNewsreel(c:CanvasRenderingContext2D,index:number,n:number)
       if(breakout)pin(x+(j-2)*35*breakout,y+18*breakout-55*pulse(4.44+j*.19,.59),.45*breakout,'smug',.11*sin(11*t+j))
     }
     if(t<1.71)caption('NATURE  •  THE PIN WASP')
-    if(t>5.9)caption('FIVE HEALTHY BABIES',44,226)
+    if(t>5.9)caption(t<7.44?'FIVE HEALTHY BABIES.':'NO SURVIVING PARENT.',44,226)
   }
   function liner(){
     stars()
@@ -695,8 +616,86 @@ export function renderNewsreel(c:CanvasRenderingContext2D,index:number,n:number)
       helmet(118+65*at(5.37,1.58),108-171*pulse(5.37,1.54)+43*at(5.37,1.54),.93,at(5.37,1.54)*12.87,true)
     }
   }
+  function contraband(cigar:boolean){
+    set(cigar?'#50202a':'#13244b',cigar?'#d47932':'#378285','#4e211e',144)
+    for(let i=0;i<5;i++){
+      const x=14+i*73
+      box(x,17,46,106,black)
+      box(x+3,21,40,99,vertical(21,120,'#b75141','#ffdb82'))
+      for(let j=0;j<6;j++)box(x,27+14*j,46,4,'#4d2121')
+    }
+    function boss(x:number,y:number,r:number){
+      transform(x,y,r/48)
+      ball(0,0,48,0,cigar?'#a35d17':'#693b8e',t>5.91?'shock':'smug')
+      if(cigar){
+        path('M-36 -31 L-27 -64 H27 L36 -31Z',white,dark,3)
+        oval(0,-31,56,8,white,dark,2)
+        box(-31,-45,63,9,black)
+      }else{
+        for(const d of [-1,1]){
+          oval(18*d,-10,18,12,black,gold,2)
+          line(18*d-3,-14,18*d+5,-17,white,2)
+        }
+        path('M-36 8 Q0 78 36 8',null,gold,4)
+        label('$',0,35,20,gold,27,mono,dark)
+      }
+      end()
+    }
+    boss(75,106,43)
+    const recoil=cigar?0:at(5.68,.64)
+    boss(261,111+24*recoil,58)
+    box(0,151,360,119,vertical(151,270,'#8c4929',black))
+    for(let j=0;j<6;j++)line(0,161+21*j,360,161+21*j,'#451b19',2)
+    if(t<2.26)caption(cigar?'HAVANA  •  HAND ROLLED':'COLOMBIA  •  NIGHT SHIFT')
+    if(cigar){
+      const roll=at(1.31,2.14),lift=at(3.7,1.4)
+      transform(168+15*lift,186-57*lift,1,.13*lift)
+      path('M-80 8 Q-53 -51 68 -24 L82 26 Q-22 37 -80 8Z',vertical(-28,30,'#82a146','#344424'),black,2)
+      pin(56,0,1,'shock',-1.57)
+      if(roll){
+        const h=roll*41
+        box(-26,21-h,111,h,vertical(-21,22,'#51200e','#c8763a','#532110'))
+        for(let i=0;i<5;i++)line(-23+i*20,21-h,-11+i*20,21,'#431a13aa',2)
+        box(51,21-h,18,h,gold)
+        if(roll>.8)label('DBL',60,1,9,black,17,mono)
+      }
+      if(lift>.9){
+        oval(-68,0,8,16,'#fa4219',gold,2)
+        for(let i=0;i<13;i++){
+          const u=((t-4.82)*.58+i/13)%1
+          oval(-68+16*sin(u*9),-126*u,6+12*u,9+15*u,'#ffeacf65')
+        }
+        if(t>6.34)label('HELP',-56,-79,17,white,63,mono,dark)
+      }
+      end()
+    }else{
+      const chop=at(1.67,1.77),inhale=at(4.18,1.38)
+      box(53,157,254,61,'#588390',white,3)
+      for(let i=0;i<3;i++){
+        const x=100+74*i
+        if(chop<1)pin(x,190,.52*(1-chop),'shock',-1.34)
+        if(chop)for(let j=0;j<43;j++){
+          const p=at(4.14+i*.25+j*.01,.82)
+          if(p<1)oval(x-27+j*1.27+(231-x+27-j*1.27)*p,196-9*i+2*sin(j*7)-p*(55-9*i),1.86*chop,1.93*chop,j%12?white:red)
+        }
+      }
+      if(t<3.82){
+        transform(80+203*chop,158-19*Math.abs(sin(21*t)),1,-.24)
+        box(-32,-15,63,41,'#114585',white,2)
+        label('DBL',0,5,15,gold,41,mono)
+        end()
+      }else if(t<5.79){
+        line(269,98,231,144,gold,12)
+        line(267,98,229,144,white,3)
+      }
+      if(inhale===1){
+        for(let i=0;i<3;i++)pin(238+24*i,110-38*at(5.87+i*.21,.4),.34,'smug',.3*(i-1))
+        caption('100% PURE MAPLE',159,183)
+      }
+    }
+  }
   switch(index){
-    case 0:motorcade();break
+    case 0:motorcade(c,n*14);reel();break
     case 1:moonset();break
     case 2:copper();break
     case 3:flight(false);break
@@ -711,5 +710,7 @@ export function renderNewsreel(c:CanvasRenderingContext2D,index:number,n:number)
     case 12:belt();break
     case 13:suite();break
     case 14:bomb();break
+    case 15:contraband(true);break
+    case 16:contraband(false);break
   }
 }

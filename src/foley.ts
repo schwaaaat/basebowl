@@ -97,15 +97,36 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
     for(let i=0;i<9;i++)knock(sec+.08+i*i*.019,130+71*Math.sin(i*21),.21-i*.012)
   }
   switch(kind){
+    case 'cigar':
+      bed(1.34,2.14,1990,347,.19)
+      for(let j=0;j<8;j++)voice(1.41+j*.25,.12,1830,315,.17)
+      knock(4.98,240)
+      bed(5.04,1.77,2780,617,.21)
+      voice(6.34,.57,471,970,.11,'triangle')
+      break
+    case 'powder':
+      for(let j=0;j<12;j++)knock(1.62+j*.149,498,.15)
+      bed(4.16,1.56,470,2672,.53)
+      for(let j=0;j<3;j++)voice(5.87+j*.21,.27,217,909,.18,'triangle')
+      break
     case 'motorcade':
-      crowd(.1);bed(.3,1.86,94,231,.29)
-      for(const sec of [3.03,3.14,4.91])knock(sec,451,.17)
-      for(const sec of [4.19,5.23]){
+      title=10.62;off=12.82
+      crowd(.1);bed(.3,2.86,94,231,.29)
+      for(const sec of [3.44,3.62,4.49])knock(sec,451,.17)
+      for(const sec of [4.74,5.59]){
         voice(sec,.37,4180,179,.88)
         knock(sec,184,.67);knock(sec+.19,498)
         bed(sec+.07,.6,1628,241,.26)
       }
-      voice(6.65,.35,2780,540,.19,'triangle')
+      bed(6.42,.98,520,2170,.31)
+      voice(6.43,.96,349,1314,.073,'sawtooth')
+      for(const sec of [7.7,8.82]){
+        bed(sec-.22,.45,267,1803,.47)
+        knock(sec+.1,78,.71)
+      }
+      bed(9.53,1.13,820,187,.27)
+      knock(10.48,352,.32)
+      voice(10.9,.33,2780,540,.19,'triangle')
       break
     case 'moonset':
       bed(.18,2.83,3200,1480,.097)
