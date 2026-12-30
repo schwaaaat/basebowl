@@ -1,4 +1,4 @@
-import {BASES,CONTACT,FENCE,center,hittable,type BoardState,type Frame,type Inning,type PitcherLook,type PitchPreview,type Stakes} from './contracts'
+import {BALL_RADIUS,BASES,CONTACT,FENCE,center,hittable,type AimShot,type BoardState,type Frame,type Inning,type PitcherLook,type PitchPreview,type Stakes} from './contracts'
 import {deadGapColor,timingColors} from '../art/textures'
 import {BAND_STOPS,computeReleaseVisual,platePaint,ARROW_PLATEAU_TICKS} from './laneTiming'
 import {allBleacherSeats} from './bleachers'
@@ -138,9 +138,63 @@ export function overhead(canvas:HTMLCanvasElement){
   }
   resize()
   window.addEventListener('resize',resize)
+  let aim:AimShot|null=null
+  /** Where the throwing picture sits: the point in the middle, and pixels to the metre. The pins are always up the screen. */
+  const shot={x:0,z:0,zoom:40,angle:0}
+  function frameUp(f:Frame,a:AimShot){
+    const sin=Math.sin(a.middle),cos=Math.cos(a.middle)
+    let l=-1.3,r=1.3,b=-1.5,t=1.3
+    for(const p of f.pins)if(p.base===a.base && !p.down){
+      const x=p.pos.x-a.from.x,z=p.pos.z-a.from.z,across=z*sin-x*cos,ahead=x*sin+z*cos
+      l=Math.min(l,across-.6);r=Math.max(r,across+.6);b=Math.min(b,ahead-.6);t=Math.max(t,ahead+.6)
+    }
+    const across=(l+r)/2,ahead=(b+t)/2
+    shot.angle=a.middle
+    shot.x=a.from.x+ahead*sin-across*cos;shot.z=a.from.z+ahead*cos+across*sin
+    shot.zoom=Math.min(110,w*.84/(r-l),h*.8/(t-b))
+  }
+  /** The fielder, the pins and the line. Nothing else gets drawn while there is a throw to make. */
+  function paintAim(f:Frame,a:AimShot){
+    if(!a.thrown)frameUp(f,a)
+    const {zoom}=shot,glow=g.createRadialGradient(w/2,h/2,0,w/2,h/2,Math.max(w,h)*.7)
+    glow.addColorStop(0,'#24536b');glow.addColorStop(1,'#081420')
+    g.fillStyle=glow;g.fillRect(0,0,w,h)
+    g.save()
+    g.translate(w/2,h/2);g.scale(zoom,zoom)
+    // Turn the field until the way to the pins is up.
+    g.rotate(shot.angle+Math.PI);g.translate(-shot.x,-shot.z)
+    const disk=(x:number,z:number,r:number,color:string)=>{g.fillStyle=color;g.beginPath();g.arc(x,z,r,0,Math.PI*2);g.fill()}
+    const mine=f.pins.filter(p=>p.base===a.base)
+    for(const p of mine)if(p.down)disk(p.pos.x,p.pos.z,.24,'#4c5b68')
+    const sin=Math.sin(a.angle),cos=Math.cos(a.angle),far=3.2+Math.max(0,...mine.filter(p=>!p.down).map(p=>Math.hypot(p.pos.x-a.from.x,p.pos.z-a.from.z)))
+    if(!a.thrown){
+      const strip=(half:number,to:number,color:string)=>{
+        g.fillStyle=color;g.beginPath()
+        for(const [ahead,side] of [[0,-half],[to,-half],[to,half],[0,half]] as const)g.lineTo(a.from.x+ahead*sin+side*cos,a.from.z+ahead*cos-side*sin)
+        g.closePath();g.fill()
+      }
+      strip(BALL_RADIUS,far,'#ffdb4133')
+      strip(.06,far,'#ffdb4166')
+      strip(.06,far*a.left,'#ffdb41')
+    }
+    for(const p of mine)if(!p.down){
+      disk(p.pos.x,p.pos.z,.3,'#0a1826');disk(p.pos.x,p.pos.z,.25,'#fff7e6');disk(p.pos.x,p.pos.z,.14,'#ed4735');disk(p.pos.x,p.pos.z,.08,'#fff')
+    }
+    const x=a.from.x-sin*.85,z=a.from.z-cos*.85
+    disk(x,z,.62,'#ff6550');disk(x,z,.5,'#0c2841')
+    const ball=a.thrown && f.ballVel?f.ball:a.from
+    disk(ball.x,ball.z,BALL_RADIUS+.04,'#fff9e5');disk(ball.x,ball.z,BALL_RADIUS,'#231946')
+    g.restore()
+  }
+  function ground(px:number,py:number){
+    const box=canvas.getBoundingClientRect(),u=(px-box.left-w/2)/shot.zoom,v=(py-box.top-h/2)/shot.zoom
+    const turn=-(shot.angle+Math.PI),sin=Math.sin(turn),cos=Math.cos(turn)
+    return {x:shot.x+u*cos-v*sin,z:shot.z+u*sin+v*cos}
+  }
   function draw(f:Frame,dt:number,review=false){
     if(w!==canvas.clientWidth || h!==canvas.clientHeight)resize()
     if(!w || !h)return
+    if(aim && !review)return paintAim(f,aim)
     const travel=!preview && f.tick>follow.contactTick
     const box=travel && f.base?follow.race(f,0):null
     const portrait=w<h,behind=pitching && !travel
@@ -289,6 +343,8 @@ export function overhead(canvas:HTMLCanvasElement){
     setInning(next:Inning){inning=next},
     setBoard(_board:BoardState){},
     setPitcher(_look:PitcherLook){},
+    setAim(next:AimShot|null){if(aim && !next)scale=0;aim=next},
+    ground,
     setDelivery(_windup:number|null){},
     setStakes(_stakes:Stakes){},
     update:follow.update,

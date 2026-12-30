@@ -131,11 +131,18 @@ export type Pickup = {tick:number,ball:Vec,standing:Pin[],fallen?:Pin[],arrivalT
 export type Throw = {releaseTick:number,velocity:Vec}
 /**
  * A throw the player calls always leaves this many ticks after the pickup, so a line can be tried before it is thrown.
+ * Few enough that the pins are still where they were when the player pointed at them.
  * It is a good deal harder than the one a fielder settles for. Ticks, then m/s.
  */
-export const RELAY_DRAW = 24, RELAY_SPEED = 60
+export const RELAY_DRAW = 8, RELAY_SPEED = 60
 /** Throws tried on a copy of the field. `left` is how many pins would still stand when the runner is in. */
 export type Scout = {left:(angle:number,speed?:number)=>number,dispose:()=>void}
+/** The stopped moment in which the player lines up a throw. The ball goes from `from` along `angle`, exactly as drawn. */
+export type AimShot = {
+  from:Vec,base:Base,/** From +z towards +x. */angle:number,/** Time left, 1 to 0. */left:number,
+  /** The ball is away and the clock is running again. */thrown:boolean,
+  /** The pins reach `half` radians either side of `middle`. The closest is `near` metres off. */middle:number,half:number,near:number
+}
 export type Decide = (state:Pickup)=>Throw
 export type Race = {base:Base,down:number,tick:number,arrivalTick:number,clearTick?:number}
 export type Decisions = {decide:Decide,resolve:(race:Race)=>Play}
@@ -167,6 +174,8 @@ export type Park = {
   /** The pitcher's windup, 0 to 1. He has the ball until it reaches 1. Null when there is no windup to show. */
   setDelivery?:(windup:number|null)=>void
   setStakes?:(stakes:Stakes)=>void
+  /** Stand the fielder on the player's line with the ball drawn back. Null puts him where the simulation has him. */
+  setAim?:(aim:AimShot|null)=>void
   dispose:()=>void
 }
 

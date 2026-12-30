@@ -356,63 +356,106 @@ for(const size of [{width:1280,height:800},{width:390,height:844},{width:844,hei
   })
 }
 
-/** Bowl until a fielder comes up with a play. */
-async function offered(page:Page,label=/gold line/){
+/** Bowl until a fielder comes up with a play and the world stops for it. */
+async function offered(page:Page){
   for(let n=0;n<40;n++){
-    const open=await page.evaluate(want=>{
-      const g=document.querySelector<HTMLElement>('#game')!,panel=document.querySelector<HTMLElement>('#throw')!,hand=window as unknown as Hand
+    const open=await page.evaluate(()=>{
+      const g=document.querySelector<HTMLElement>('#game')!,hand=window as unknown as Hand
       const key=(code:string)=>window.dispatchEvent(new KeyboardEvent('keydown',{code,cancelable:true}))
-      if(g.dataset.mode==='result'){hand.framesBy(700);key('Enter');hand.framesBy(60)}
+      if(g.dataset.mode==='result'){hand.framesBy(900);key('Enter');hand.framesBy(60)}
       if(g.dataset.mode==='ready')key('Space')
-      for(let i=0;i<900 && g.dataset.mode!=='result';i++){hand.framesBy(16);if(!panel.hidden && new RegExp(want).test(panel.textContent!))return true}
+      for(let i=0;i<900 && g.dataset.mode!=='result';i++){hand.framesBy(16);if(g.dataset.aim!==undefined)return true}
       return false
-    },label.source)
+    })
     if(open)return
   }
   throw new Error('no play in forty pitches')
 }
-/** Where the gold line is, as a share of the picture. */
-const goldLine=(page:Page)=>page.evaluate(()=>{
-  const c=document.querySelector<HTMLCanvasElement>('#throw canvas')!,d=c.getContext('2d')!.getImageData(0,Math.floor(c.height*.2),c.width,1).data
-  let from=-1,to=-1
-  for(let i=0;i<c.width;i++)if(d[i*4]!>140 && d[i*4+2]!<110){if(from<0)from=i;to=i}
-  return (from+to)/2/c.width
-})
-test('a tap on the gold line throws the runner out, and a late one touches nothing',async({page})=>{
+/** Everything on the page besides the field that a player could see. */
+const clutter=(page:Page)=>page.evaluate(()=>[...document.querySelectorAll<HTMLElement>('#game *')].filter(e=>
+  !e.closest('#field,#throw') && e.getClientRects().length && getComputedStyle(e).visibility==='visible').map(e=>e.id||e.tagName))
+/** How far the runner has got. It moves with the simulation and nothing else. */
+const runner=(page:Page)=>page.locator('#race i').evaluate(e=>(e as HTMLElement).style.width)
+/** Is the line drawn under this point? */
+const onLine=(page:Page,x:number,y:number)=>page.evaluate(([x,y])=>{
+  const c=document.querySelector<HTMLCanvasElement>('#field canvas')!,k=c.width/c.clientWidth
+  const [r,,b]=c.getContext('2d')!.getImageData(Math.round(x!*k),Math.round(y!*k),1,1).data
+  return r!>b!+25
+},[x,y])
+const settle=(page:Page)=>page.evaluate(()=>{for(let i=0;i<900 && document.querySelector<HTMLElement>('#game')!.dataset.mode!=='result';i++)(window as unknown as Hand).framesBy(16)})
+test('a throw stops the world and clears the screen, and the line follows the drag',async({page})=>{
   await open(page,'?mode=pitch')
   await offered(page)
-  const box=(await page.locator('#throw canvas').boundingBox())!,x=box.x+box.width*await goldLine(page),y=box.y+box.height/2
-  await page.mouse.click(x,y)
-  await expect(page.locator('#throw strong')).toHaveText('Locked on!')
+  expect(await clutter(page)).toEqual([])
+  const at=await runner(page),{width,height}=page.viewportSize()!
+  await advance(page,250)
+  await page.mouse.move(width*.5,height*.4)
+  await page.mouse.down()
+  for(const u of [.42,.55,.48,.51]){
+    await page.mouse.move(width*u,height*.4)
+    await advance(page,300)
+    expect(await onLine(page,width*u,height*.4),'under the finger at '+u).toBe(true)
+    expect(await onLine(page,width*(u-.2),height*.4)).toBe(false)
+  }
+  expect(await runner(page),'nobody moves').toBe(at)
+  await expect(game(page)).toHaveAttribute('data-aim','')
+  await page.mouse.up()
   // An excited second tap in the same place.
-  await advance(page,200)
-  await page.mouse.click(x,y)
-  await page.evaluate(()=>{for(let i=0;i<900 && document.querySelector<HTMLElement>('#game')!.dataset.mode!=='result';i++)(window as unknown as Hand).framesBy(16)})
-  await expect(page.locator('#headline')).toHaveText(/out/i)
-  await advance(page,600)
-  await expect(page.locator('#throw')).toBeHidden()
+  await advance(page,160)
+  await page.mouse.click(width*.5,height*.4)
+  await settle(page)
+  await advance(page,700)
   await expect(game(page)).toHaveAttribute('data-mode','result')
+  await expect(game(page)).not.toHaveAttribute('data-aim')
+  await expect(page.locator('#throw')).toBeHidden()
+  await expect(page.locator('#headline')).toBeVisible()
+  await expect(page.locator('#board')).toBeVisible()
+  // The replay plays the throw. It does not ask for it again.
+  await page.keyboard.press('r')
+  const asked=await page.evaluate(()=>{
+    let asked=false
+    for(let i=0;i<700;i++){(window as unknown as Hand).framesBy(16);asked||=document.querySelector<HTMLElement>('#game')!.dataset.aim!==undefined}
+    return asked
+  })
+  expect(asked).toBe(false)
 })
-test('left alone the fielder throws for himself, and one key can call it',async({page})=>{
+test('the arrows and one key can make the throw, and time runs out on a player who does nothing',async({page})=>{
   await open(page,'?mode=pitch',{},.52)
   await offered(page)
-  await advance(page,1200)
-  await expect(page.locator('#throw strong')).toHaveText('Too slow!')
-  await advance(page,700)
-  await expect(page.locator('#throw')).toBeHidden()
-  await offered(page)
+  const at=await runner(page)
+  await advance(page,300)
+  await page.keyboard.down('ArrowRight');await advance(page,400);await page.keyboard.up('ArrowRight')
+  expect(await runner(page)).toBe(at)
   await page.keyboard.press('Space')
-  await expect(page.locator('#throw strong')).toHaveText(/Locked on!|Off the line!/)
-  await expect(game(page)).toHaveAttribute('data-mode','flight')
+  await advance(page,200)
+  expect(await runner(page)).not.toBe(at)
+  await settle(page)
+  await offered(page)
+  const still=await runner(page)
+  await advance(page,2700)
+  expect(await runner(page)).toBe(still)
+  await advance(page,700)
+  expect(await runner(page)).not.toBe(still)
+  await settle(page)
+  await advance(page,700)
+  expect((await clutter(page)).length).toBeGreaterThan(5)
 })
-test('the throw is the player\'s even when nobody can promise an out',async({page})=>{
+test('a drag the phone takes away does not throw the ball',async({page})=>{
   await open(page,'?mode=pitch')
-  await offered(page,/No sure out/)
-  const box=(await page.locator('#throw canvas').boundingBox())!
-  await page.mouse.click(box.x+box.width*.3,box.y+box.height/2)
-  await expect(page.locator('#throw strong')).toHaveText('Let it fly!')
-  await page.evaluate(()=>{for(let i=0;i<900 && document.querySelector<HTMLElement>('#game')!.dataset.mode!=='result';i++)(window as unknown as Hand).framesBy(16)})
-  await expect(game(page)).toHaveAttribute('data-mode','result')
+  await offered(page)
+  await advance(page,300)
+  const at=await runner(page)
+  const send=(type:string,x:number)=>page.locator('#throw').dispatchEvent(type,{pointerId:7,pointerType:'touch',isPrimary:true,button:0,clientX:x,clientY:200,bubbles:true,cancelable:true})
+  // A finger that was already down when the world stopped was busy with something else.
+  await send('pointermove',300);await send('pointerup',300)
+  await advance(page,100)
+  expect(await runner(page)).toBe(at)
+  await send('pointerdown',500);await send('pointermove',560);await send('pointercancel',560);await send('pointerup',560)
+  await advance(page,200)
+  expect(await runner(page)).toBe(at)
+  await send('pointerdown',600);await send('pointerup',600)
+  await advance(page,200)
+  expect(await runner(page)).not.toBe(at)
 })
 test('a Legend can be sent for at once, and is still there next time',async({page})=>{
   await open(page,'?mode=bat')

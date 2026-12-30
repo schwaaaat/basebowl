@@ -9,6 +9,7 @@ import {
   STADIUM_LIGHTS,
   center,
   deadBodyPose,
+  type AimShot,
   type Base,
   type BallWeight,
   type PitchPreview,
@@ -879,6 +880,7 @@ export function createPark(low: boolean): Park {
   )
   const pinShadows = new T.InstancedMesh(pinShadowGeo, pinShadowMat, MAX_PINS)
   pinShadows.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  pinShadows.name = 'Pin shadows'
   scene.add(pinShadows)
 
   // --- Active Base Deck Highlight & Last-Pin Broadcast Beacons ---
@@ -1594,6 +1596,8 @@ export function createPark(low: boolean): Park {
 
   // Fielder + flying crimson cap for line-drive knockouts
   const fielder = createHumanoidRig(reg, textures, {...defensePalette,role:'fielder'}, low)
+  fielder.root.name = 'Fielder'
+  if (fielder.ring) fielder.ring.name = 'Fielder ring'
   fielder.root.position.set(5, 0, -18)
   scene.add(fielder.root)
 
@@ -1841,6 +1845,7 @@ export function createPark(low: boolean): Park {
   let prevFielderZ = -18
   let runnerYaw = Math.PI * .75
   let fielderYaw = 0
+  let aimShot: AimShot | null = null
   let fielderStride = 0
   let hasSwung = false
   let swingAge = 999
@@ -2290,6 +2295,39 @@ export function createPark(low: boolean): Park {
   }
   const activeStanding = new Array<Pin>(10)
   const lights = new Uint8Array(MAX_PINS).fill(1)
+  /** Bowling windup: crouch, backswing, then the whip forward. Leaves the ball's place in his hand in `tmpUp`. */
+  const bowlingPose = (wProgress: number) => {
+    const crouch = .18 + T.MathUtils.smoothstep(wProgress,.36,.95)*.39
+    const armAngle = -.25+T.MathUtils.smoothstep(wProgress,0,.63)*1.62
+      -T.MathUtils.smoothstep(wProgress,.63,1)*2.38
+    fielder.root.rotation.y = fielderYaw
+    fielder.body.rotation.x = crouch
+    fielder.body.position.y = -crouch * 0.12
+    fielder.rightArm.rotation.x = armAngle
+    fielder.leftArm.rotation.x = -0.35 - Math.sin(wProgress * Math.PI) * 0.55
+    fielder.leftLeg.rotation.x = -0.34 * wProgress
+    fielder.rightLeg.rotation.x = 0.28 * wProgress
+    // Anchor the ball to the actual swinging hand even while the torso bends.
+    tmpUp.set(0,-.79,.08)
+    fielder.rightArm.localToWorld(tmpUp)
+  }
+  /** Where in the windup he waits while the player points. Ball behind him, or out in front when there are pins at his back to see. */
+  const drawnBack = (aim: AimShot) => aim.half > 1.1 || aim.near < 1.3 ? .93 : .63
+  /** Feet either side of the line, so the ball leaves his hand from where it really is. */
+  const standBehind = ({from, angle}: AimShot) => {
+    const sin = Math.sin(angle), cos = Math.cos(angle)
+    fielder.root.position.set(from.x-sin*.62-cos*.36, 0, from.z-cos*.62+sin*.36)
+  }
+  const setAim = (aim: AimShot | null) => {
+    aimShot = aim
+    // Once it is thrown the clock runs again and `update` has him.
+    if (!aim || aim.thrown) return
+    fielderYaw = aim.angle
+    standBehind(aim)
+    bowlingPose(drawnBack(aim))
+    ballMesh.position.set(tmpUp.x, Math.max(BALL_RADIUS,tmpUp.y), tmpUp.z)
+  }
+
   const update = (frame: Frame): void => {
     // Only reset on a genuine new pitch (tick drops or returns to 0), never during post-play coast()
     const isReset = prevTick < 0 || frame.tick < prevTick || (frame.tick === 0 && prevTick > 0)
@@ -2666,7 +2704,8 @@ export function createPark(low: boolean): Park {
     const fdz = frame.fielder.z - prevFielderZ
     const fSpeed = Math.hypot(fdx, fdz)
     if (!fielderKoActive) {
-      fielder.root.position.set(frame.fielder.x, frame.fielder.y, frame.fielder.z)
+      if (aimShot) standBehind(aimShot)
+      else fielder.root.position.set(frame.fielder.x, frame.fielder.y, frame.fielder.z)
       fielder.root.visible = frame.tick > 42 || !!frame.shift
       effects.updateFielderStars(false, 0, 0, 0, 0)
     } else {
@@ -2707,33 +2746,20 @@ export function createPark(low: boolean): Park {
       aimReticle.visible = false
       aimDot.visible = false
     } else if (windup) {
-      const wProgress = clamp(
+      const drawn = clamp(
         (frame.tick - windup.startTick) / Math.max(1, windup.releaseTick - windup.startTick),
         0,
         1,
       )
+      // A throw the player lined up starts from the top of the backswing.
+      const wProgress = aimShot ? T.MathUtils.lerp(drawnBack(aimShot),1,drawn) : drawn
       const aimDx = windup.target.x - frame.fielder.x
       const aimDz = windup.target.z - frame.fielder.z
       const aimDist = Math.hypot(aimDx, aimDz)
       const aimYaw = aimDist > 0.05 ? Math.atan2(aimDx, aimDz) : fielderYaw
-      fielderYaw = lerpAngle(fielderYaw, aimYaw, 0.45)
+      fielderYaw = aimShot ? aimShot.angle : lerpAngle(fielderYaw, aimYaw, 0.45)
 
-      // Bowling windup animation: crouch -> backswing -> forward delivery whip
-      const crouch = .18 + T.MathUtils.smoothstep(wProgress,.36,.95)*.39
-      const armAngle = -.25+T.MathUtils.smoothstep(wProgress,0,.63)*1.62
-        -T.MathUtils.smoothstep(wProgress,.63,1)*2.38
-      fielder.root.rotation.y = fielderYaw
-      fielder.body.rotation.x = crouch
-      fielder.body.position.y = -crouch * 0.12
-      fielder.rightArm.rotation.x = armAngle
-      fielder.leftArm.rotation.x = -0.35 - Math.sin(wProgress * Math.PI) * 0.55
-      fielder.leftLeg.rotation.x = -0.34 * wProgress
-      fielder.rightLeg.rotation.x = 0.28 * wProgress
-
-      // Hold the ball cleanly in the fielder's right bowling hand during windup
-      // Anchor the ball to the actual swinging hand even while the torso bends.
-      tmpUp.set(0,-.79,.08)
-      fielder.rightArm.localToWorld(tmpUp)
+      bowlingPose(wProgress)
       holdBallX = tmpUp.x
       holdBallY = Math.max(BALL_RADIUS,tmpUp.y)
       holdBallZ = tmpUp.z
@@ -3440,5 +3466,5 @@ export function createPark(low: boolean): Park {
     syncFieldLighting(0)
   }
 
-  return { scene, update, aftermath, setInning, setBoard, setPlayMode, setPitchPreview, setDeadFans:stadium.setDeadFans, setBrokenLights, setPitcher: pitcher.setLook, setDelivery: windup => { delivery = windup }, setStakes, dispose }
+  return { scene, update, aftermath, setInning, setBoard, setPlayMode, setPitchPreview, setDeadFans:stadium.setDeadFans, setBrokenLights, setPitcher: pitcher.setLook, setDelivery: windup => { delivery = windup }, setStakes, setAim, dispose }
 }

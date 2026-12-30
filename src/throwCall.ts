@@ -1,136 +1,162 @@
-import {RELAY_DRAW,RELAY_SPEED,type Level,type Pickup} from './contracts'
-import {plan} from './defense'
+import {BALL_RADIUS,RELAY_SPEED,type AimShot,type Level,type Pickup,type Scout,type Vec} from './contracts'
 
-/** The pins still up, as the fielder sees them. `u` runs 0 to 1 across the picture, `size` shrinks with distance. */
-export type Leave={ref:number,lo:number,hi:number,flip:boolean,pins:{u:number,size:number}[]}
-
-const turn=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a))
-export function leaveView(p:Pickup):Leave{
-  const seen=p.standing.filter(pin=>!pin.down).map(({pos})=>{
-    const x=pos.x-p.ball.x,z=pos.z-p.ball.z
-    return {angle:Math.atan2(x,z),far:Math.max(.55,Math.hypot(x,z))}
-  })
-  const ref=seen[0]?.angle??0,near=Math.min(...seen.map(s=>s.far),50),room=Math.max(.12,Math.asin(Math.min(.95,.55/near)))
-  const rel=seen.map(s=>turn(s.angle-ref)),middle=(Math.min(...rel)+Math.max(...rel))/2
-  // Standing in the wreckage he can have pins all round him. A full turn is as wide as it gets.
-  const half=Math.min(3.1,Math.max(.24,(Math.max(...rel)-Math.min(...rel))/2+room))
-  // Throwing back towards the plate he faces the camera. Keep his left on the left of the screen.
-  const flip=Math.cos(ref+middle)>.35
-  const leave:Leave={ref,lo:middle-half,hi:middle+half,flip,pins:[]}
-  leave.pins=seen.map((s,i)=>({u:uOf(leave,ref+rel[i]),size:Math.min(1,.45+.55*near/s.far)})).sort((a,b)=>a.size-b.size)
-  return leave
-}
-export function uOf(l:Leave,angle:number){
-  const u=(turn(angle-l.ref-(l.lo+l.hi)/2)+(l.hi-l.lo)/2)/(l.hi-l.lo)
-  return l.flip?u:1-u
-}
-export const angleOf=(l:Leave,u:number)=>l.ref+l.lo+(l.flip?u:1-u)*(l.hi-l.lo)
-
-/** Half the gold line, as a share of the picture. Better opposition leaves less of it, and less time. */
-export const lineHalf=(level:Level)=>.1-.01*level
-export const secondsToThrow=(level:Level)=>1.15-.1*level
+// The fielder has the ball, the world has stopped and there is one thing to do: point the line and let go.
 
 export type Line={angle:number,speed:number}
-/** On the gold the throw is the one that was seen to work. Anywhere else, or with no gold to aim at, it goes where the player pointed. */
-export function callThrow(l:Leave,u:number,line:Line|undefined,level:Level):Line&{locked:boolean}{
-  if(line && Math.abs(u-uOf(l,line.angle))<=lineHalf(level))return {...line,locked:true}
-  return {angle:angleOf(l,Math.max(0,Math.min(1,u))),speed:RELAY_SPEED,locked:false}
+type Spot={x:number,z:number}
+/** What the fielder is looking at. `middle` faces the pins, which reach `half` a turn either side of it. */
+export type Leave={middle:number,half:number,near:number,pins:Spot[]}
+
+const turn=(a:number)=>Math.atan2(Math.sin(a),Math.cos(a))
+/** The narrowest look that takes in every pin still up. */
+export function leaveView(p:Pickup):Leave{
+  const pins=p.standing.filter(pin=>!pin.down).map(({pos})=>({x:pos.x,z:pos.z}))
+  const angles=pins.map(({x,z})=>Math.atan2(x-p.ball.x,z-p.ball.z)).sort((a,b)=>a-b)
+  let gap=-1,after=0
+  angles.forEach((a,i)=>{
+    const next=i+1<angles.length?angles[i+1]:angles[0]+Math.PI*2
+    if(next-a>gap){gap=next-a;after=next}
+  })
+  const half=Math.max(0,(Math.PI*2-gap)/2)
+  return {middle:turn(after+half),half,near:Math.min(...pins.map(({x,z})=>Math.hypot(x-p.ball.x,z-p.ball.z))),pins}
 }
 
-/** Harder is not always better. Some racks want a firm push. */
-const SPEEDS=[RELAY_SPEED,80,50]
-/** Throws worth trying: the line the fielder believes in, then either side of it, each at every speed he has. */
-export function* linesToTry(p:Pickup):Generator<Line>{
-  const {velocity:v}=plan(p,{speed:RELAY_SPEED,windup:RELAY_DRAW}),best=Math.atan2(v.x,v.z)
-  for(let i=0;i<17;i++)for(const speed of SPEEDS)yield {angle:best+(i%2?1:-1)*Math.ceil(i/2)*.02,speed}
+/** Pins the ball would meet on its way, were nothing else to move. A pin is 17 cm to the belly. */
+export const inTheWay=(l:Leave,from:Spot,angle:number)=>l.pins.filter(({x,z})=>{
+  const dx=x-from.x,dz=z-from.z,sin=Math.sin(angle),cos=Math.cos(angle)
+  return dx*sin+dz*cos>0 && Math.abs(dx*cos-dz*sin)<BALL_RADIUS+.17
+}).length
+
+/** Where the line starts: just wide of everything. Standing there and watching gets nobody out. */
+export function openingAngle(l:Leave,from:Spot,side:1|-1){
+  let wide=l.half
+  while(wide<Math.PI && inTheWay(l,from,l.middle+side*wide))wide+=.02
+  return turn(l.middle+side*Math.min(Math.PI,wide+.1))
 }
 
-const SWEEP=.95
-/** The picture, the clock and the press. Everything about where the ball goes is above. */
-export function createThrowCall(root:HTMLElement,onThrow:(call:Line&{locked:boolean})=>void){
-  const canvas=root.querySelector('canvas')!,label=root.querySelector('strong')!,g=canvas.getContext('2d')
-  const coarse=matchMedia('(pointer:coarse)')
-  let leave:Leave|undefined,line:Line|undefined,level:Level=0,elapsed=0,linger=0,open=false,keys=false,mark=0,thrown:{u:number,locked:boolean}|undefined
-  const marker=()=>{const t=(elapsed/SWEEP+.1)%2;return t<1?t:2-t}
-  function paint(){
-    if(!g || !leave)return
-    const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(2,devicePixelRatio||1)
-    if(canvas.width!==Math.round(w*dpr) || canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr)}
-    g.setTransform(dpr,0,0,dpr,0,0)
-    g.clearRect(0,0,w,h)
-    const floor=h*.44
-    g.fillStyle='#0a1a2b';g.fillRect(0,0,w,floor)
-    const wood=g.createLinearGradient(0,floor,0,h)
-    wood.addColorStop(0,'#8a4f2a');wood.addColorStop(1,'#d08b4e')
-    g.fillStyle=wood;g.fillRect(0,floor,w,h-floor)
-    if(line){
-      const at=uOf(leave,line.angle)*w,half=lineHalf(level)*w
-      g.fillStyle='#ffdb41b8';g.fillRect(at-half,0,half*2,h)
-      g.fillStyle='#fff9e5';g.fillRect(at-half,0,2,h);g.fillRect(at+half-2,0,2,h)
-    }
-    for(const {u,size} of leave.pins){
-      const x=u*w,tall=h*.62*size,foot=floor+(h-floor)*(.2+.7*Math.max(0,(size-.45)/.55)),r=tall*.17
-      g.fillStyle='#0004';g.beginPath();g.ellipse(x,foot,r*1.2,r*.4,0,0,Math.PI*2);g.fill()
-      g.beginPath()
-      g.moveTo(x-r*.62,foot)
-      g.bezierCurveTo(x-r*1.5,foot-tall*.38,x-r*.42,foot-tall*.56,x-r*.5,foot-tall*.72)
-      g.bezierCurveTo(x-r*.95,foot-tall*1.04,x+r*.95,foot-tall*1.04,x+r*.5,foot-tall*.72)
-      g.bezierCurveTo(x+r*.42,foot-tall*.56,x+r*1.5,foot-tall*.38,x+r*.62,foot)
-      g.closePath()
-      g.fillStyle='#fff9ef';g.fill();g.lineWidth=1.5;g.strokeStyle='#101f32';g.stroke()
-      g.fillStyle='#e5383b';g.fillRect(x-r*.48,foot-tall*.68,r*.96,tall*.055);g.fillRect(x-r*.48,foot-tall*.59,r*.96,tall*.055)
-    }
-    if(thrown || keys || !coarse.matches){
-      const x=(thrown?.u??mark)*w
-      g.fillStyle='#101f32';g.fillRect(x-4,0,8,h)
-      g.fillStyle=thrown?(thrown.locked?'#89edb0':line?'#ff563b':'#fff'):'#fff';g.fillRect(x-2,0,4,h)
-      g.beginPath();g.moveTo(x-9,0);g.lineTo(x+9,0);g.lineTo(x,12);g.closePath();g.fill()
-    }
-    const left=thrown?0:Math.max(0,1-elapsed/secondsToThrow(level))
-    g.fillStyle='#101f32';g.fillRect(0,h-8,w,8)
-    g.fillStyle=left<.35?'#ff563b':'#89edb0';g.fillRect(0,h-7,w*left,6)
+/** Beyond this many metres the line runs under the finger. Nearer than that it would swing about wildly. */
+const REACH=1.2
+/**
+ * The line for a finger on the grass at `to`. A thumb resting below the player works like one the same distance up the field,
+ * so nobody has to cover the pins to point at them.
+ */
+export function angleTo(l:Leave,from:Spot,to:Spot):number|undefined{
+  const x=to.x-from.x,z=to.z-from.z,sin=Math.sin(l.middle),cos=Math.cos(l.middle)
+  // With pins all round him there is no below.
+  if(l.half>1.1)return Math.hypot(x,z)<.5?undefined:Math.atan2(x,z)
+  const ahead=x*sin+z*cos,across=x*cos-z*sin
+  return turn(l.middle+Math.atan2(across,ahead<REACH?2*REACH-ahead:ahead))
+}
+
+/** Seconds to point it. Better opposition does not hang about. */
+export const secondsToThrow=(level:Level)=>3.4-.3*level
+
+/** How hard he throws. Harder is not always better, so he picks whichever of these clears that line. The line itself is never touched. */
+export const SPEEDS=[RELAY_SPEED,80,50,70,100] as const
+
+type Hooks={
+  /** The grass under a point on the screen. */ground(x:number,y:number):Spot|undefined,
+  onThrow(call:Line):void,
+  /** The line has come on to, or off, a pin. */onCross?():void,
+  still?:boolean
+}
+/** The finger, the keys and the clock. Everything the player sees of it is drawn by the view, from `shot`. */
+export function createThrowCall(root:HTMLElement,{ground,onThrow,onCross,still}:Hooks){
+  let shot:AimShot|null=null,leave:Leave,scout:Scout|undefined,limit=1,elapsed=0,home=0
+  let touched=false,held:number|null=null,steer=0,steered=0,crossing=0
+  /** He is going to throw, as soon as he has settled how hard. */
+  let going=false
+  /** How far that has got for the line as it stands, and how long it has stood there. */
+  let tried=0,speed:number|undefined,rested=0
+  function point(angle:number){
+    if(!shot)return
+    if(turn(angle)===shot.angle)return
+    shot.angle=turn(angle)
+    tried=rested=0;speed=undefined
+    const now=inTheWay(leave,shot.from,shot.angle)
+    if(now!==crossing && touched)onCross?.()
+    crossing=now
   }
-  function send(u:number){
-    if(!open || !leave)return
-    const call=callThrow(leave,u,line,level)
-    thrown={u,locked:call.locked}
-    shut(call.locked?'Locked on!':line?'Off the line!':'Let it fly!')
-    onThrow(call)
+  function follow(e:PointerEvent){
+    const to=ground(e.clientX,e.clientY),angle=to && angleTo(leave,shot!.from,to)
+    if(angle===undefined)return
+    touched=true
+    point(angle)
   }
-  /** Stay on screen for a moment, so a late tap lands here and not on whatever comes next. */
-  function shut(text:string){
-    open=false;linger=.5
-    label.textContent=text
-    paint()
+  const aiming=()=>!!shot && !shot.thrown && !going
+  function letGo(){if(aiming())going=true}
+  const settled=()=>speed!==undefined || tried>=SPEEDS.length
+  function weigh(){
+    const next=SPEEDS[tried++]
+    if(scout!.left(shot!.angle,next)===0)speed=next
   }
   root.onpointerdown=e=>{
     e.stopPropagation();e.preventDefault()
-    if(e.button || !e.isPrimary)return
-    const box=canvas.getBoundingClientRect()
-    send((e.clientX-box.left)/box.width)
+    if(!aiming() || e.button || !e.isPrimary)return
+    held=e.pointerId
+    try{root.setPointerCapture(held)}catch{}
+    follow(e)
   }
+  root.onpointermove=e=>{
+    e.stopPropagation()
+    if(aiming() && (e.pointerId===held || held===null && e.pointerType==='mouse'))follow(e)
+  }
+  root.onpointerup=e=>{
+    e.stopPropagation()
+    if(e.pointerId!==held)return
+    held=null
+    // Nobody reads the pins this quickly. It was meant for whatever was here before.
+    if(elapsed>=.2)letGo()
+  }
+  root.onpointercancel=root.onlostpointercapture=e=>{if(e.pointerId===held)held=null}
   return {
-    get isOpen(){return open},
-    /** No line means nobody can promise an out. The throw is still the player's to make. */
-    open(next:Leave,at:Line|undefined,opposition:Level){
-      leave=next;line=at;level=opposition;elapsed=0;linger=0;mark=marker();thrown=undefined;open=true
-      label.textContent=!line?'No sure out. Pick your spot!':coarse.matches&&!keys?'Tap the gold line!':'Throw on the gold line!'
+    /** What to draw, from the moment the world stops until the pins have been hit. */
+    get shot(){return shot as Readonly<AimShot>|null},
+    /** The world is standing still. */
+    get frozen(){return !!shot && !shot.thrown},
+    open(p:Pickup,field:Scout,level:Level){
+      scout?.dispose()
+      leave=leaveView(p);scout=field;limit=secondsToThrow(level);elapsed=0
+      touched=going=false;held=null;steer=steered=0;tried=rested=0;speed=undefined
+      const from:Vec={...p.ball}
+      home=openingAngle(leave,from,p.seed&1?1:-1)
+      shot={from,base:p.base,angle:home,left:1,thrown:false,middle:leave.middle,half:leave.half,near:leave.near}
+      crossing=0
       root.hidden=false
-      paint()
     },
-    /** A key or a button throws at the moving marker. */
-    press(){
-      if(!open)return
-      keys=true
-      send(mark)
-    },
+    press(){if(elapsed>=.2)letGo()},
+    /** -1 to 1, positive for the right of the screen. */
+    steer(to:number){steer=to},
     update(dt:number){
-      if(open){
-        elapsed+=dt;mark=marker()
-        if(elapsed>=secondsToThrow(level))shut('Too slow!')
-        else paint()
-      }else if(linger>0 && (linger-=dt)<=0)root.hidden=true
+      if(!shot || shot.thrown)return
+      if(!going){
+        elapsed+=dt;rested+=dt
+        if(steer){
+          touched=true;steered+=dt
+          // Gentle at first, for nudging it from one pin to the next.
+          point(shot.angle-steer*Math.min(1.5,.35+2.4*steered)*dt)
+        }else steered=0
+        // It rocks a little until somebody takes hold of it.
+        if(!touched && !still)point(home+.05*Math.sin(elapsed*6))
+        shot.left=Math.max(0,1-elapsed/limit)
+        // Get it worked out while the finger rests, never while it moves. Then the ball goes the moment he is told.
+        if(rested>.1 && !settled())weigh()
+        if(shot.left)return
+        going=true
+      }
+      const from=performance.now()
+      while(!settled()){
+        if(performance.now()-from>8)return
+        weigh()
+      }
+      scout!.dispose();scout=undefined
+      shot.thrown=true
+      onThrow({angle:shot.angle,speed:speed??RELAY_SPEED})
     },
-    close(){open=false;linger=0;root.hidden=true},
+    close(){
+      scout?.dispose();scout=undefined
+      shot=null;held=null;steer=0
+      root.hidden=true
+    },
   }
 }

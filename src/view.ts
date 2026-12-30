@@ -5,10 +5,11 @@ import {broadcast} from './shade/broadcast'
 import {nightSky} from './shade/air'
 import {comet} from './shade/comet'
 import {strike, closeRace} from './impact'
-import { center,CONTACT,type BallWeight,type Base,type BoardState,type Frame,type Inning,type Park,type PitcherLook,type PitchPreview,type Stakes } from './contracts'
+import { center,CONTACT,type AimShot,type BallWeight,type Base,type BoardState,type Frame,type Inning,type Park,type PitcherLook,type PitchPreview,type Stakes } from './contracts'
 import { sampleLaneCurve } from './swipe'
 import { createPark } from './park'
 import { followPlay, overhead } from './overhead'
+import { aimStage } from './aimStage'
 
 export function createView(host:HTMLElement){
   const canvas=document.createElement('canvas')
@@ -27,6 +28,8 @@ export function createView(host:HTMLElement){
   const maple=resin && grade && maplePass(renderer,park.scene,resin.banks,grade.sweep,grade.tension)
   const tail=low?undefined:comet(park.scene,reduced)
   const sky=resin && tail && nightSky(park.scene,resin.volume,tail.color)
+  const stage=aimStage(renderer,park.scene,reduced)
+  let aim:AimShot|null=null,primed=false
   let seconds=0
   window.addEventListener('pagehide',e=>{
     if(e.persisted)return
@@ -35,6 +38,7 @@ export function createView(host:HTMLElement){
     resin?.dispose()
     grade?.dispose()
     tail?.dispose()
+    stage.dispose()
     park.dispose()
     renderer.dispose()
   })
@@ -71,6 +75,19 @@ export function createView(host:HTMLElement){
     },
     setPitcher(look:PitcherLook){
       park.setPitcher?.(look)
+    },
+    /** While there is a throw to line up, or one on its way, there is nothing else to look at. */
+    setAim(shot:AimShot|null){
+      if(!shot && !aim)return
+      aim=shot
+      park.setAim?.(shot)
+      // Come back to the diamond in one cut.
+      if(!shot)lastTick=-1
+    },
+    /** The grass under a point on the screen, while the player is lining up a throw. */
+    ground(x:number,y:number){
+      const box=canvas.getBoundingClientRect()
+      return stage.ground((x-box.left)/box.width*2-1,1-(y-box.top)/box.height*2)
     },
     setDelivery(windup:number|null){
       park.setDelivery?.(windup)
@@ -131,6 +148,15 @@ export function createView(host:HTMLElement){
     },
     draw(f:Frame,dt:number,review=false){
       if(host.clientWidth!==lastW || host.clientHeight!==lastH)resize()
+      if(aim && !review){
+        canvas.style.filter=''
+        stage.draw(f,aim,dt,camera.aspect)
+        return
+      }
+      if(pitching && !primed){
+        primed=true
+        stage.prime()
+      }
       const narrow=camera.aspect<.85
       const travel=f.tick>follow.contactTick
       const behind=pitching && (previewing || (!travel && f.play?.result!=='death'))

@@ -436,9 +436,7 @@ dialog select{font:700 18px/1 'Barlow Condensed',sans-serif;color:var(--paper);b
 .dbl-crt[data-bangs='1'] canvas{filter:saturate(.5) contrast(1.25)}
 .dbl-crt[data-bangs='2'] canvas{filter:grayscale(1) contrast(1.6) brightness(1.15)}
 
-/* The fielder has the ball and a play to make. It takes the place of the swing button, under the thumb. */
-#throw{position:absolute;z-index:4;left:50%;bottom:max(3.6%,env(safe-area-inset-bottom));width:min(440px,94vw);transform:translateX(-50%);
-  border:3px solid var(--sun);border-radius:10px;overflow:hidden;background:var(--ink);box-shadow:0 6px 0 #07122288;cursor:crosshair;touch-action:none}
-#throw strong{display:block;padding:5px 8px 6px;text-align:center;font:900 italic 21px/1 "Barlow Condensed",sans-serif;text-transform:uppercase;color:var(--ink);background:var(--sun)}
-#throw canvas{display:block;width:100%;height:clamp(104px,19vh,150px)}
-#game:has(#throw:not([hidden])) #status{visibility:hidden}
+/* The fielder has the ball and the world has stopped. Him, the pins and the line. Nothing else belongs on the screen. */
+#throw{position:absolute;inset:0;z-index:50;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#throw:active{cursor:grabbing}
+#game[data-aim]>:not(#field):not(#throw),#game[data-aim]>:not(#field):not(#throw) *{visibility:hidden!important}

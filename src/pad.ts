@@ -21,6 +21,15 @@ export function controller(){
   }
 }
 
+/** How far the left stick or the d-pad is pushed sideways, -1 to 1. */
+export function stick(){
+  const pad=navigator.getGamepads?.().find(p=>p?.connected!==false && p?.buttons.length)
+  if(!pad)return 0
+  if(pad.buttons[14]?.pressed || pad.buttons[15]?.pressed)return pad.buttons[15]?.pressed?1:-1
+  const x=pad.axes[0]??0,far=Math.abs(x)
+  return far<.18?0:Math.sign(x)*Math.min(1,(far-.18)/.8)**1.5
+}
+
 /** Only pulse a controller used for this play. Some browsers expose a pad
  * with no actuator, or reject effects when the tab loses focus. */
 export function feedbackMotor(){

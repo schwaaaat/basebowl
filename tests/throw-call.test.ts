@@ -5,44 +5,69 @@ import { createSimulation, initEngine } from '../src/engine'
 import { decideAiSwing } from '../src/aiBatter'
 import { decide } from '../src/defense'
 import { fresh, resolve } from '../src/rules'
-import { angleOf, callThrow, leaveView, lineHalf, linesToTry, uOf, type Line } from '../src/throwCall'
+import { angleTo, inTheWay, leaveView, openingAngle, SPEEDS, type Line } from '../src/throwCall'
 
-// The gold line is a promise. Tap it in time and the runner is out.
 await initEngine()
-type Chance = {input:Swing,pick:Pickup,line?:Line}
+const turn = (a:number)=>Math.atan2(Math.sin(a),Math.cos(a))
+type Chance = {input:Swing,pick:Pickup,line?:Line,idle?:boolean}
+/** Play one pitch. `look` stops at the pickup and tries lines across the pins, the way a player might. */
 function visit(input:Swing,look=false){
-  let pick:Pickup|undefined, line:Line|undefined
+  let pick:Pickup|undefined, line:Line|undefined, idle:boolean|undefined, thrown:{angle:number,from:{x:number,z:number}}|undefined
   const sim = createSimulation(input.seed,{decide:p=>{pick = structuredClone(p); return decide(p)},resolve})
   try {
     assert.equal(sim.scout!(),null,'nobody has the ball yet')
     let looked = false, asked = false, threw = false
     while(!sim.frame.play){
+      const held = {...sim.frame.ball}
       sim.step(input)
-      threw ||= sim.frame.events.some(e=>e.kind==='return')
+      if(sim.frame.events.some(e=>e.kind==='return')){
+        threw = true
+        const v = sim.frame.ballVel!
+        thrown = {angle:Math.atan2(v.x,v.z),from:{x:held.x,z:held.z}}
+      }
       if(look && !looked && sim.frame.windup){
         looked = true
         const scout = sim.scout!()
         asked = !!scout
-        if(scout) for(const at of linesToTry(pick!)) if(!scout.left(at.angle,at.speed)){line = at; break}
+        if(scout){
+          const view = leaveView(pick!), clears = (angle:number)=>SPEEDS.find(speed=>scout.left(angle,speed)===0)
+          for(let i=0;i<=16 && !line;i++){
+            const angle = view.middle+(i%2 ? 1 : -1)*Math.ceil(i/2)/8*(view.half+.1), speed = clears(angle)
+            if(speed) line = {angle,speed}
+          }
+          idle = !!clears(openingAngle(view,pick!.ball,pick!.seed&1 ? 1 : -1))
+          scout.dispose()
+        }
       }
     }
-    return {frame:structuredClone(sim.frame),pick,line,asked,threw}
+    return {frame:structuredClone(sim.frame),pick,line,idle,asked,threw,thrown}
   } finally { sim.dispose() }
 }
 const chances:Chance[] = []
-for(let i=0;chances.filter(c=>c.line!==undefined).length<6 && i<140;i++){
+for(let i=0;chances.filter(c=>c.line).length<6 && i<140;i++){
   const roll = (n:number)=>{const x = Math.sin((i*31+n)*127.1)*43758.5453; return x-Math.floor(x)}
   const pitch:PitchDelivery = {aimX:(roll(1)-.5)*.5,spin:(roll(2)-.5)*1.2,speed:.85+.35*roll(3),weight:([8,12,16] as const)[i%3]}
-  const input = decideAiSwing(pitch,5000+i*37,fresh(),(i%5) as Level), {pick,line} = visit(input,true)
-  if(pick) chances.push({input,pick,line})
+  const input = decideAiSwing(pitch,5000+i*37,fresh(),(i%5) as Level), {pick,line,idle,asked} = visit(input,true)
+  if(pick && asked) chances.push({input,pick,line,idle})
 }
-const real = chances.filter(c=>c.line!==undefined)
+const real = chances.filter(c=>c.line)
 
-test('the gold line always gets the runner, however late it is tapped',()=>{
+test('a line that clears the pins on trial clears them in the game',()=>{
   assert.equal(real.length,6)
-  for(const {input,pick,line} of real) for(const wait of [1,12,RELAY_DRAW]){
+  for(const {input,pick,line} of real) for(const wait of [1,RELAY_DRAW]){
     const {frame} = visit({...input,relay:{tick:pick.tick+wait,...line!}})
     assert.equal(frame.play!.result,'out',`seed ${input.seed}, ${wait} ticks after the pickup`)
+  }
+})
+
+test('the ball leaves from where the line starts and goes where the line points',()=>{
+  for(const {input,pick} of chances){
+    const view = leaveView(pick)
+    for(const off of [-.4,0,.3]){
+      const angle = view.middle+off, {thrown} = visit({...input,relay:{tick:pick.tick+1,angle,speed:60}})
+      assert.ok(Math.abs(turn(thrown!.angle-angle))<1e-3,'no help, no nudge')
+      assert.ok(Math.hypot(thrown!.from.x-pick.ball.x,thrown!.from.z-pick.ball.z)<1e-3)
+    }
   }
 })
 
@@ -64,28 +89,44 @@ test('looking for a throw changes nothing, and neither does calling one too late
     const quiet = visit(input).frame
     assert.deepEqual(visit(input,true).frame,quiet)
     assert.deepEqual(visit({...input,relay:{tick:pick.tick+90,...line!}}).frame,quiet)
-    const called = {...input,relay:{tick:pick.tick+9,...line!}}
+    const called = {...input,relay:{tick:pick.tick+1,...line!}}
     assert.deepEqual(visit(called).frame,visit(called).frame,'a replay throws the same ball')
   }
 })
 
-test('the picture and the field agree about where a tap points',()=>{
+test('every pin is in view, and the line starts wide of all of them',()=>{
   for(const {pick} of chances){
-    const leave = leaveView(pick)
-    for(const u of [0,.2,.5,.83,1]) assert.ok(Math.abs(uOf(leave,angleOf(leave,u))-u)<1e-9)
-    for(const pin of leave.pins) assert.ok(pin.u>.02 && pin.u<.98,`a pin at ${pin.u.toFixed(2)}`)
-    for(const pin of pick.standing){
-      const u = uOf(leave,Math.atan2(pin.pos.x-pick.ball.x,pin.pos.z-pick.ball.z))
-      assert.ok(leave.pins.some(p=>Math.abs(p.u-u)<1e-9))
+    const view = leaveView(pick)
+    assert.equal(view.pins.length,pick.standing.length)
+    for(const {x,z} of view.pins){
+      const off = turn(Math.atan2(x-pick.ball.x,z-pick.ball.z)-view.middle)
+      assert.ok(Math.abs(off)<=view.half+1e-9)
+      assert.ok(inTheWay(view,pick.ball,view.middle+off)>=1,'a line at a pin meets it')
     }
+    for(const side of [1,-1] as const) assert.equal(inTheWay(view,pick.ball,openingAngle(view,pick.ball,side)),0)
   }
-  for(const {pick,line} of real) for(const level of [0,2,4] as const){
-    const leave = leaveView(pick), at = uOf(leave,line!.angle), half = lineHalf(level)
-    assert.ok(at>0 && at<1,`the line is in the picture, at ${at.toFixed(2)}`)
-    assert.deepEqual(callThrow(leave,at+half*.95,line!,level),{...line!,locked:true})
-    const wide = callThrow(leave,at>.5?at-half*1.5:at+half*1.5,line!,level)
-    assert.ok(!wide.locked && Math.abs(wide.angle-line!.angle)>.01)
-    const blind = callThrow(leave,at,undefined,level)
-    assert.ok(!blind.locked && Math.abs(uOf(leave,blind.angle)-at)<1e-9,'with no gold it goes where he points')
+  // Watching the clock run out is not a play.
+  assert.ok(chances.filter(c=>c.idle).length<=chances.length*.25)
+})
+
+test('the line runs under the finger, and a thumb below the player still steers it',()=>{
+  const from = {x:3,z:-9}
+  for(const middle of [0,1.1,-2.6]){
+    const view = {middle,half:.4,near:3,pins:[]}
+    const at = (ahead:number,right:number)=>angleTo(view,from,{x:from.x+ahead*Math.sin(middle)-right*Math.cos(middle),z:from.z+ahead*Math.cos(middle)+right*Math.sin(middle)})!
+    // The right of the screen is the smaller angle.
+    for(const [ahead,right] of [[4,1],[2,-1.5],[9,0]] as const) assert.ok(Math.abs(turn(at(ahead,right)-middle)+Math.atan2(right,ahead))<1e-9)
+    let last = Infinity
+    for(let right=-2;right<=2;right+=.1){
+      const off = turn(at(-2,right)-middle)
+      assert.ok(off<last && Math.abs(off)<Math.PI/2,'right is right, and never backwards')
+      last = off
+    }
+    // Sliding a finger up through the player never makes the line jump.
+    for(let ahead=-3;ahead<4;ahead+=.05) assert.ok(Math.abs(turn(at(ahead,.5)-at(ahead+.05,.5)))<.04)
   }
+  // Pins all round him: the line goes exactly where it is pointed.
+  const round = {middle:0,half:3,near:.6,pins:[]}
+  assert.ok(Math.abs(angleTo(round,from,{x:from.x-1,z:from.z-1})!+Math.PI*.75)<1e-9)
+  assert.equal(angleTo(round,from,{x:from.x+.1,z:from.z}),undefined)
 })
