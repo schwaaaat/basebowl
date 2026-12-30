@@ -112,13 +112,14 @@ export function createBatterActor(rig:HumanoidRig, reg:ArtRegistry, low:boolean)
     return normal.setLength(BALL_RADIUS).applyQuaternion(root.quaternion).add(ball)
   }
 
-  function animate(ball:Vec, tick:number, lean:number, coil:number, age:number, hit:boolean) {
+  function animate(ball:Vec, tick:number, lean:number, coil:number, age:number, hit:boolean, braveDodge = 0) {
     const swing = age < .4
+    const dodge = hit ? 0 : clamp(braveDodge, 0, 1)
     const approach = smoothstep(ball.z,-13,-4)
-    const breath = .02*Math.sin(tick*.048)*(1-coil)
-    const load = .12*approach+.25*lean+.36*coil
+    const breath = .02*Math.sin(tick*.048)*(1-coil)*(1-dodge)
+    const load = (.12*approach+.25*lean+.36*coil)*(1-dodge)
     // A miss gets the full downswing. On contact time zero IS compression.
-    const down = !swing ? 0 : hit ? 1 : smoothstep(age,0,.065)
+    const down = !swing || dodge > .15 ? 0 : hit ? 1 : smoothstep(age,0,.065)
     const elapsed = Math.max(0,age-(hit ? 0 : .065))
     const recover = swing && !hit ? smoothstep(elapsed,.18,.335) : 0
     const drive = down*(1-recover)
@@ -132,32 +133,49 @@ export function createBatterActor(rig:HumanoidRig, reg:ArtRegistry, low:boolean)
       root.position.copy(plant)
     } else {
       root.rotation.y = Math.PI/2
-      root.position.set(-1.43+lean*.12,0,.27+.26*lean*clamp(ball.z/1.65,-1,1))
+      root.position.set(-1.43+lean*.12-dodge*.06,0,.27+.26*lean*(1-dodge)*clamp(ball.z/1.65,-1,1))
     }
-    pose(lerp(.15+.18*load,.42,drive)-.27*finish-.1*recoil,
-      (-.2-load)*(1-drive)+1.08*finish-.22*recoil,
-      -.06*coil*(1-drive)+.16*finish+.1*recoil,
-      lerp(.045+.078*load-breath,.115,drive)+.06*recoil-.08*finish,
-      -.075*coil*(1-drive)+.15*finish-.091*recoil)
-    head.rotation.set(.11-.18*drive+.18*recoil,1.27-body.rotation.y-yaw*drive*(hit ? 1 : 0),
-      -.11*recoil-.12*finish)
+    const basePitch = lerp(.15+.18*load,.42,drive)-.27*finish-.1*recoil
+    const baseTwist = (-.2-load)*(1-drive)+1.08*finish-.22*recoil
+    const baseRoll = -.06*coil*(1-drive)+.16*finish+.1*recoil
+    const baseSink = lerp(.045+.078*load-breath,.115,drive)+.06*recoil-.08*finish
+    const baseShift = -.075*coil*(1-drive)+.15*finish-.091*recoil
+    pose(
+      lerp(basePitch, -.64, dodge),
+      lerp(baseTwist, .62, dodge),
+      lerp(baseRoll, -.22, dodge),
+      lerp(baseSink, .135, dodge),
+      lerp(baseShift, -.04, dodge),
+    )
+    body.position.z -= .18*dodge
+    head.rotation.set(
+      lerp(.11-.18*drive+.18*recoil, .22, dodge),
+      1.27-body.rotation.y-yaw*drive*(hit ? 1 : 0)-.32*dodge,
+      lerp(-.11*recoil-.12*finish, .16, dodge),
+    )
     // Counter-rotate the legs about the hips, keeping the front spike planted.
     leftLeg.position.x = -.21
     rightLeg.position.x = .21
     leftLeg.quaternion.copy(invBody)
     rightLeg.quaternion.copy(invBody)
-    leftLeg.rotateZ(-.35-.22*finish+.09*recoil)
-    leftLeg.rotateX(.14+.41*finish)
-    rightLeg.rotateZ(.31+.18*drive-.14*finish)
-    rightLeg.rotateX(-.6*coil*(1-drive)-.14*recoil)
-    rightLeg.rotateY(.28+.4*finish)
+    leftLeg.rotateZ(-.35-.22*finish+.09*recoil-.14*dodge)
+    leftLeg.rotateX(.14+.41*finish+.26*dodge)
+    rightLeg.rotateZ(.31+.18*drive-.14*finish+.12*dodge)
+    rightLeg.rotateX(-.6*coil*(1-drive)-.14*recoil-.28*dodge)
+    rightLeg.rotateY(.28+.4*finish-.18*dodge)
 
-    hands.set(-.09*(1-drive)+.08*finish,1.36+.14*(1-drive)+.29*finish-.06*recoil,
-      .51-.05*(1-drive)-.05*finish).applyQuaternion(body.quaternion).add(body.position)
-    const waggle = .074*Math.sin(tick*.082)*(1-drive)*(1-coil)
+    hands.set(
+      lerp(-.09*(1-drive)+.08*finish, -.18, dodge),
+      lerp(1.36+.14*(1-drive)+.29*finish-.06*recoil, 1.56, dodge),
+      lerp(.51-.05*(1-drive)-.05*finish, .18, dodge),
+    ).applyQuaternion(body.quaternion).add(body.position)
+    const waggle = .074*Math.sin(tick*.082)*(1-drive)*(1-coil)*(1-dodge)
     const lift = lerp(hit ? tilt : 2.22,.78+.24*settle,follow)
-    bat.rotation.set(lerp(.67+.32*load+waggle,lift,drive),
-      lerp(-2.03-.36*load+waggle,2.42*follow-.32*recoil,drive),0)
+    bat.rotation.set(
+      lerp(lerp(.67+.32*load+waggle,lift,drive), .36, dodge),
+      lerp(lerp(-2.03-.36*load+waggle,2.42*follow-.32*recoil,drive), -1.08, dodge),
+      .28*dodge,
+    )
     axis.set(0,1,0).applyQuaternion(bat.quaternion)
     bat.position.copy(hands).addScaledVector(axis,-grip)
     flex(lag)

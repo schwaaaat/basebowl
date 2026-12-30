@@ -1439,6 +1439,10 @@ export function createPark(low: boolean): Park {
   let diveActive = false
   let diveTick = 0
   let diveQuality: 'perfect' | 'early' = 'early'
+  let braveDodgeTick = -1
+  let popupActive = false
+  let hasCaught = false
+  let catchAge = 999
   let isDead = false
   let pickupAge = 999
   let returnAge = 999
@@ -1774,6 +1778,10 @@ export function createPark(low: boolean): Park {
     diveActive = false
     diveTick = 0
     diveQuality = 'early'
+    braveDodgeTick = -1
+    popupActive = false
+    hasCaught = false
+    catchAge = 999
     isDead = false
     pickupAge = 999
     returnAge = 999
@@ -1963,6 +1971,22 @@ export function createPark(low: boolean): Park {
       } else if (ev.kind === 'return') {
         returnAge = 0
         spawnShockwave(frame.fielder.x, frame.fielder.z, 0xff702b, 2.1, 0.30)
+      } else if (ev.kind === 'dodge') {
+        const isBrave = frame.dodge?.quality === 'brave' || (ev.quality ?? 0) >= 0.7
+        if (isBrave) {
+          braveDodgeTick = frame.dodge?.tick ?? ev.tick
+          spawnShockwave(-1.05, 0.24, 0x62f2ff, 1.85, 0.28)
+          spawnBurst(-1.02, 0.85, 0.22, low ? 4 : 8, 3.6, 0x62f2ff, 0xfff3c4)
+        }
+      } else if (ev.kind === 'popup') {
+        popupActive = true
+      } else if (ev.kind === 'catch') {
+        popupActive = true
+        hasCaught = true
+        catchAge = 0
+        const cp = ev.pos ?? frame.fielder
+        spawnShockwave(cp.x, cp.z, 0xffe46b, 2.2, 0.34)
+        spawnBurst(cp.x, 1.55, cp.z, low ? 5 : 10, 4.8, 0xfff7cc, 0xffd24a)
       } else if (ev.kind === 'dive') {
         if (!diveActive) {
           const q: 'perfect' | 'early' =
@@ -2043,6 +2067,15 @@ export function createPark(low: boolean): Park {
     if (frame.dive && !diveActive) {
       triggerDive(frame,frame.dive.quality)
     }
+    if (frame.dodge?.quality === 'brave' && braveDodgeTick < 0) {
+      braveDodgeTick = frame.dodge.tick
+    }
+    if (frame.popup) popupActive = true
+    if (frame.play?.caught && !hasCaught) {
+      popupActive = true
+      hasCaught = true
+      catchAge = 0
+    }
 
     if (frame.play?.result === 'death') {
       isDead = true
@@ -2058,6 +2091,7 @@ export function createPark(low: boolean): Park {
     lockAge += dt
     pickupAge += dt
     returnAge += dt
+    catchAge += dt
     foulFlashAge += dt
     celebrateAge += dt
 
@@ -2286,6 +2320,7 @@ export function createPark(low: boolean): Park {
       aimReticle.position.set(windup.target.x, 0.026, windup.target.z)
       const rScale = 1.38 - wProgress * 0.44 + pulse * 0.08
       aimReticle.scale.set(rScale, rScale, 1)
+      aimReticleMat.color.setHex(0xffa630)
       aimReticleMat.opacity = 0.62 + wProgress * 0.34
 
       aimDot.visible = true
@@ -2300,10 +2335,10 @@ export function createPark(low: boolean): Park {
         fielderYaw = lerpAngle(fielderYaw, Math.atan2(fdx, fdz), 0.3)
         fielderStride += fSpeed * 2.4
       } else {
-        const lookX = frame.ball.x - frame.fielder.x
-        const lookZ = frame.ball.z - frame.fielder.z
+        const lookX = popupActive ? -frame.fielder.x : frame.ball.x - frame.fielder.x
+        const lookZ = popupActive ? -frame.fielder.z : frame.ball.z - frame.fielder.z
         if (Math.hypot(lookX, lookZ) > 0.2) {
-          fielderYaw = lerpAngle(fielderYaw, Math.atan2(lookX, lookZ), 0.15)
+          fielderYaw = lerpAngle(fielderYaw, Math.atan2(lookX, lookZ), 0.18)
         }
       }
       fielder.root.rotation.y = fielderYaw
@@ -2311,25 +2346,62 @@ export function createPark(low: boolean): Park {
       const fSwing = isFielderRunning ? Math.sin(fielderStride) * 0.78 : 0
       fielder.leftLeg.rotation.x = fSwing
       fielder.rightLeg.rotation.x = -fSwing
-      if (isFielderRunning) {
-        fielder.leftArm.rotation.x = -fSwing * 0.8
-        fielder.rightArm.rotation.x = fSwing * 0.8
+      if (popupActive && !hasCaught) {
+        // Settle under the high popup: look straight up at the sky with glove raised high!
+        const camp = clamp(1 - fSpeed * 12, 0, 1)
+        const campShuffle = isFielderRunning ? 0 : Math.sin(animTick * 0.18) * 0.08 * camp
+        fielder.body.position.y = isFielderRunning ? Math.abs(Math.cos(fielderStride)) * 0.06 : 0.03 * Math.abs(campShuffle)
+        fielder.body.rotation.x = T.MathUtils.lerp(0.08, -0.14, camp)
+        fielder.head.rotation.x = T.MathUtils.lerp(-0.25, -0.72, camp)
+        fielder.leftArm.rotation.set(T.MathUtils.lerp(-fSwing * 0.8, -2.35, camp), 0, -0.26 * camp)
+        fielder.rightArm.rotation.set(T.MathUtils.lerp(fSwing * 0.8, -2.05, camp), 0, 0.24 * camp)
+        // Subtle landing shadow ring where the fielder camps under the descending popup
+        aimReticle.visible = true
+        aimReticle.position.set(frame.fielder.x, 0.026, frame.fielder.z)
+        const pScale = 0.88 + pulse * 0.12
+        aimReticle.scale.set(pScale, pScale, 1)
+        aimReticleMat.color.setHex(0xffe27a)
+        aimReticleMat.opacity = 0.48 + pulse * 0.24
+      } else if (hasCaught) {
+        // Heavy weight-absorbing catch squat, cradling the bowling ball in the left glove!
+        const absorb = Math.sin(clamp(catchAge / 0.26, 0, 1) * Math.PI)
+        const settle = T.MathUtils.smoothstep(catchAge, 0.22, 0.52)
+        fielder.body.position.y = -0.18 * absorb
+        fielder.body.rotation.x = 0.22 * absorb - 0.06 * settle
+        fielder.head.rotation.x = -0.35 * (1 - settle) - 0.1 * settle
+        fielder.leftLeg.rotation.x = -0.32 * absorb
+        fielder.rightLeg.rotation.x = 0.28 * absorb
+        fielder.leftArm.rotation.set(-2.2 + 0.72 * absorb - 0.12 * settle, 0, -0.24)
+        fielder.rightArm.rotation.set(-1.75 + 0.55 * absorb, 0, 0.34)
+        // Cradle the caught bowling ball cleanly in the fielder's left glove
+        fielder.root.updateWorldMatrix(true, false)
+        tmpUp.set(0, -0.62, 0.16)
+        fielder.leftArm.localToWorld(tmpUp)
+        holdBallX = tmpUp.x
+        holdBallY = Math.max(BALL_RADIUS, tmpUp.y)
+        holdBallZ = tmpUp.z
+        windupHoldBall = true
+      } else if (isFielderRunning) {
+        fielder.leftArm.rotation.set(-fSwing * 0.8, 0, 0)
+        fielder.rightArm.rotation.set(fSwing * 0.8, 0, 0)
         fielder.body.rotation.x = 0.08
+        fielder.head.rotation.x = 0
         fielder.body.position.y = Math.abs(Math.cos(fielderStride)) * 0.06
       } else {
         // Subtle ready-infielder breathing & athletic knee weight-shift while waiting
         const readyShift = Math.abs(Math.sin(animTick * 0.055 + 1.4)) * 0.032
         fielder.body.position.y = readyShift
         fielder.body.rotation.x = 0.09
-        fielder.leftArm.rotation.x = -0.22 - readyShift * 1.4
-        fielder.rightArm.rotation.x = -0.22 - readyShift * 1.4
+        fielder.head.rotation.x = 0
+        fielder.leftArm.rotation.set(-0.22 - readyShift * 1.4, 0, 0)
+        fielder.rightArm.rotation.set(-0.22 - readyShift * 1.4, 0, 0)
       }
 
-      if (pickupAge < 0.35) {
+      if (!popupActive && pickupAge < 0.35) {
         const crouch = Math.sin((pickupAge / 0.35) * Math.PI)
         fielder.body.rotation.x = crouch * 0.65
         fielder.rightArm.rotation.x = -crouch * 1.1
-      } else if (returnAge < 0.45) {
+      } else if (!popupActive && returnAge < 0.45) {
         const bowl = 1 - returnAge / 0.45
         fielder.body.rotation.x = bowl * 0.35
         fielder.rightArm.rotation.x = -1.65 * bowl
@@ -2521,7 +2593,12 @@ export function createPark(low: boolean): Park {
     if (atBat) {
       const wind = locked ? clamp(lockAge/.13,0,1) : 0
       const coil = (wind+.32*Math.sin(wind*Math.PI))*(.65+.35*(lockedPower ?? 0))
-      const barrel = slugger.animate(frame.ball,animTick,lean,coil,swingAge,hasContact)
+      let braveDodge = 0
+      if (braveDodgeTick >= 0) {
+        const dAge = Math.max(0, (animTick - braveDodgeTick) / HZ)
+        braveDodge = T.MathUtils.smoothstep(dAge, 0, 0.13) * (1 - T.MathUtils.smoothstep(dAge, 0.52, 1.05))
+      }
+      const barrel = slugger.animate(frame.ball,animTick,lean,coil,swingAge,hasContact,braveDodge)
       if (hasContact && contactAge===0) {
         const foot = batter.leftLeg.localToWorld(tmpAxis.set(0,-.81,0))
         scuff(foot.x,foot.z,batter.root.rotation.y,frameWeight===16 ? 1.3 : .96)
@@ -2846,6 +2923,20 @@ export function createPark(low: boolean): Park {
     if (crew.scoring()) ump.root.position.x = UMP_HOME_X+2.35*T.MathUtils.smoothstep(safeSec,.44,1.22)
     if (fielderKoActive) {
       updateFielderKo(fielderKoAge + safeSec)
+    } else if (hasCaught && !fielderKoActive) {
+      // Keep the caught ball proudly cradled in the fielder's raised left glove during aftermath
+      const t = catchAge + safeSec
+      const absorb = Math.sin(clamp(t / 0.26, 0, 1) * Math.PI)
+      const settle = T.MathUtils.smoothstep(t, 0.22, 0.52)
+      fielder.body.position.y = -0.18 * absorb
+      fielder.body.rotation.x = 0.22 * absorb - 0.06 * settle
+      fielder.leftArm.rotation.set(-2.2 + 0.72 * absorb - 0.12 * settle, 0, -0.24)
+      fielder.rightArm.rotation.set(-1.75 + 0.55 * absorb, 0, 0.34)
+      fielder.root.updateWorldMatrix(true, false)
+      tmpUp.set(0, -0.62, 0.16)
+      fielder.leftArm.localToWorld(tmpUp)
+      ballMesh.position.set(tmpUp.x, Math.max(BALL_RADIUS, tmpUp.y), tmpUp.z)
+      ballShadow.position.set(tmpUp.x, 0.017, tmpUp.z)
     }
     if (frame.play?.result === 'death') {
       trailMesh.visible = false
