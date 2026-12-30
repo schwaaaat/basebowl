@@ -195,7 +195,7 @@ test('inside bails reward both boundaries, penalize flinching and kill on a late
 
 test('only fast square comebacks hit the pitcher, carom and stay live on either side',()=>{
   const pitch = {weight:12 as const,speed:1,aimX:0,spin:0}
-  const ai = decideAiSwing(pitch,2002,fresh(),4)
+  const ai = {...decideAiSwing(pitch,2002,fresh(),4),releaseTick:180,power:1,bailTick:undefined}
   for(const [input,fatal] of [
     [{...base,releaseTick:180,power:1},true],
     [{...base,releaseTick:180,power:.95},false],

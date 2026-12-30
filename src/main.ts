@@ -1,7 +1,7 @@
 import css from './style.css?inline'
 document.head.appendChild(document.createElement('style')).textContent=css
 import { CONTACT,HZ,LEVELS,PITCH_RATE,STADIUM_LIGHTS,type Level,type PitchPlan,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
-import { decideAiSwing } from './aiBatter'
+import { decideAiSwing,familiarity } from './aiBatter'
 import { COURSE, freshDuel, freshRush, multiplier, rounds, scoreShot, scoreTurn, targetName, winner } from './rush'
 import { CAMPAIGN } from './campaign'
 import { nextChallenge } from './challenges'
@@ -192,6 +192,8 @@ async function start(){
   let gameRecord=readRecord((()=>{try{return localStorage.getItem('dbl.games')}catch{return null}})())
   // Free batting has its own bullpen. It gets better every time you wear one out.
   const freshPen=()=>{const seed=1+Math.floor(Math.random()*999999);return {seed,index:0,arm:armFor(seed,0,clampLevel(Math.min(cap,1)),PITCHER_NAMES),grudge:noGrudge()}}
+  /** What the visitors have seen from you this half, and how well they know the pitch on its way. */
+  let thrown:PitchDelivery[]=[], seen=0
   let lastPitched=lookOf(armFor(1,0,0,PITCHER_NAMES),0)
   let pen=freshPen(),plan:PitchPlan|undefined,rattled=false,atBat={batter:0,pitch:0},swap:Change|undefined,lastLook=lookOf(pen.arm,0)
   const arm=()=>match?fielding(match).arm:pen.arm
@@ -705,7 +707,7 @@ async function start(){
     }
     if(hurt)$('#coaching').textContent=hurt.fatal?'Comebacker · Pitcher killed':'Comebacker · Pitcher down'
     if(swap)$('#coaching').textContent+=' · Now pitching '+swap.in.name+', '+LEVELS[swap.in.level]
-    if(pitching)$('#coaching').textContent=title+' · '+(state.runs-beforeState.runs)+' runs allowed'
+    if(pitching)$('#coaching').textContent=title+' · '+(state.runs-beforeState.runs)+' runs allowed'+(match&&seen>=.6&&contactTick?' · They have seen that pitch':'')
     if(shot){
       $('#headline').textContent=shot.done?'Rack Rush · '+shot.next.points+' pts':title+' · +'+shot.points
       if(duel&&shot.done)$('#headline').textContent=winner(duel)+' · '+duel.players.map(p=>p.points).join('–')
@@ -805,6 +807,7 @@ async function start(){
     progress='continue';attemptPitch=0;reel=freshReel();diehardBonus=0
     inningFanKills=0;inningBestCombo=0;inningFanBonus=0;inningLightsBroken=0;inningPitchK=0;inningPitchOuts=0
     state=challenge?createChallengeInning(challenge):match?openHalf(match):fresh()
+    thrown=[];seen=0
     if(!match)pen=freshPen()
     rattled=false;swap=undefined;atBat={batter:0,pitch:0}
     beforeState=state;box=freshBox();bestBeforeInning=best;recordChimed=false
@@ -1017,7 +1020,9 @@ async function start(){
     }
     splitSeen=false;liveCoast=false
     view.setPitchPreview(null)
-    input=bowl?decideAiSwing(bowl,seed,state,match?.level):{seed,holdTick:deliverOnly?Infinity:0,releaseTick:null,weight:currentWeight()}
+    seen=bowl&&match?familiarity(bowl,thrown):0
+    if(bowl)thrown.push(bowl)
+    input=bowl?decideAiSwing(bowl,seed,state,match?.level,seen):{seed,holdTick:deliverOnly?Infinity:0,releaseTick:null,weight:currentWeight()}
     if(plan&&!bowl){input.plan=plan;delete input.weight}
     lastPitched=lastLook
     input.shift=shift()

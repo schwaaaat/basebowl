@@ -16,6 +16,24 @@ function roller(seed: number, inning: Inning) {
   }
 }
 
+/** Rookie to Legend. Timing error in effective ticks, one standard deviation. A rack is about two ticks either side. */
+const SIGMA = [3.1,2.5,2.05,1.75,1.5] as const
+/** How often a good pitch to hit is swung at for the fence. */
+const GREED = [.06,.1,.15,.2,.24] as const
+
+/**
+ * How well the batter knows what is coming, 0..1, from the pitches already thrown this half, latest last.
+ * One pitch thrown over and over is a batting practice machine. Two that take turns are not much better.
+ */
+export function familiarity(delivery: PitchDelivery, thrown: readonly PitchDelivery[]): number {
+  const like = (p: PitchDelivery) => (p.weight === delivery.weight ? .25 : 0)
+    + .3 * clamp(1 - Math.abs(plateX(p) - plateX(delivery)) / .35, 0, 1)
+    + .3 * clamp(1 - Math.abs(p.spin - delivery.spin) / .5, 0, 1)
+    + .15 * clamp(1 - Math.abs(p.speed - delivery.speed) / .15, 0, 1)
+  // The last pitch counts for the most.
+  return thrown.slice(-4).reverse().reduce((sum, p, i) => sum + clamp((like(p) - .45) / .55, 0, 1) * [.4,.3,.2,.1][i]!, 0)
+}
+
 /**
  * Deterministic AI Batter brain for Pitch Mode.
  * Reacts to pitcher's ball weight, speed, horizontal aim, and lateral curve spin.
@@ -23,7 +41,7 @@ function roller(seed: number, inning: Inning) {
  * Release offsets are from the engine's contact tick: 0 and ±18 are the three racks, ±9 is home-run lift,
  * past ±24 the bat misses.
  */
-export function decideAiSwing(delivery: PitchDelivery, seed: number, inning: Inning, level?:Level): Swing {
+export function decideAiSwing(delivery: PitchDelivery, seed: number, inning: Inning, level?:Level, seen = 0): Swing {
   const roll = roller(seed, inning)
   const { aimX, spin, speed, weight } = delivery
   const finalX = plateX(delivery)
@@ -56,14 +74,26 @@ export function decideAiSwing(delivery: PitchDelivery, seed: number, inning: Inn
   }
 
   const breaking = clamp((Math.abs(spin) - 0.2) / 0.8, 0, 1)
+  if (plan) {
+    const pace = clamp((speed - 1) / 0.22, -1, 1), corner = clamp((Math.abs(finalX) - 0.18) / 0.4, 0, 1)
+    // Everything that makes a pitch hard widens the miss. Seeing it again takes most of that back.
+    const hard = (.6 * breaking + .22 * Math.abs(pace) + .22 * corner + (weight === 16 ? .08 : 0)) * (1 - .7 * seen)
+    if (breaking > .4 && roll(4) < breaking * (.2 - .03 * plan.level) * (1 - seen)) return { ...base, releaseTick: null, bailTick: contactTick - 20 }
+    const error = (roll(7) + roll(8) + roll(10) - 1.5) * 2 * SIGMA[plan.level] * (1 + hard) * (1 - .15 * seen)
+      + pace * (1 - seen) * 1.2
+    const fence = roll(5) < GREED[plan.level] * (1 + seen) * (1 - Math.min(.8, hard))
+    const target = fence ? (roll(6) < .5 ? -9 : 9) : [-18, 0, 18][Math.floor(roll(6) * 3)]!
+    const power = fence ? .92 + roll(9) * .08 : .95 - .2 * breaking - .08 * corner - roll(9) * .2 + .015 * skill
+    return { ...base, releaseTick: releaseTickFor(contactTick, Math.max(-31, Math.min(25, target + error)), plate), power: clamp(power, .25, 1) }
+  }
   // A big hook is sometimes admired all the way in.
-  if (breaking > 0.4 && roll(4) < breaking * (0.18-.05*skill)) return { ...base, releaseTick: null, bailTick: contactTick - 20 }
+  if (breaking > 0.4 && roll(4) < breaking * 0.18) return { ...base, releaseTick: null, bailTick: contactTick - 20 }
 
   const lane = [-18, 0, 18][Math.floor(roll(5) * 3)]!
   if (Math.abs(finalX) < 0.18 && Math.abs(spin) < 0.25 && speed < 1) {
     const lift = weight === 8 ? 0.32 : weight === 12 ? 0.17 : 0.07
-    if (roll(6) < lift*(1+.2*skill)) return swing(roll(7) < 0.5 ? -9 : 9, 1)
-    return swing(lane + (roll(7) + roll(8) - 1) * (3-skill), 0.92 + roll(9) * 0.08)
+    if (roll(6) < lift) return swing(roll(7) < 0.5 ? -9 : 9, 1)
+    return swing(lane + (roll(7) + roll(8) - 1)  * 3, 0.92 + roll(9) * 0.08)
   }
 
   // Heat gets him late, a change-up early. Break, pace and the corners all widen the miss.
@@ -71,8 +101,7 @@ export function decideAiSwing(delivery: PitchDelivery, seed: number, inning: Inn
   const corner = clamp((Math.abs(finalX) - 0.18) / 0.4, 0, 1)
   const heavy = weight === 16 ? 1 : 0
   const spread = 3 + 16 * breaking + 5 * Math.abs(pace) + 4 * corner + 2 * heavy
-  const offset = plan ? lane + (pace*5 + heavy*1.5 + (roll(7)+roll(8)-1)*spread)*(1-.32*skill)
-    : lane + pace * 5 + heavy * 1.5 + (roll(7) + roll(8) - 1) * spread
+  const offset = lane + pace * 5 + heavy * 1.5 + (roll(7) + roll(8) - 1) * spread
   const power = 0.95 - 0.42 * breaking - 0.15 * corner - 0.1 * heavy - 0.05 * Math.abs(pace) - roll(9) * 0.2
   return swing(offset, power)
 }

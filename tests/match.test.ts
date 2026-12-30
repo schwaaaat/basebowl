@@ -168,3 +168,40 @@ test('the card never blames power at full power or calls a rackless swing dead c
   assert.equal(play(-9,HOMER_POWER).result,'homer')
   assert.equal(play(-9,HOMER_POWER-.01).call,'Fly ball short · ◆ needs 91% power')
 })
+
+test('the visitors learn a repeated pitch, and level and variety both matter',async()=>{
+  const {createSimulation,initEngine}=await import('../src/engine')
+  const {decideAiSwing,familiarity}=await import('../src/aiBatter')
+  const {decide}=await import('../src/defense')
+  const {apply,fresh,resolve}=await import('../src/rules')
+  await initEngine()
+  const same={weight:12 as const,aimX:0,spin:0,speed:1}
+  const corners=[
+    {weight:16 as const,aimX:.4,spin:-.5,speed:1.12},{weight:8 as const,aimX:-.3,spin:.6,speed:.88},
+    {weight:12 as const,aimX:.45,spin:.4,speed:1.1},{weight:16 as const,aimX:-.35,spin:.7,speed:.9},
+  ]
+  assert.equal(familiarity(same,[]),0)
+  assert.ok(familiarity(same,[same,same,same,same])>.95)
+  assert.ok(familiarity(corners[0]!,corners.slice(1))<.4)
+  const allowed=(level:0|2|4,pitch:(n:number)=>typeof same|typeof corners[number])=>{
+    let runs=0
+    for(let k=0;k<12;k++){
+      const thrown:(typeof same|typeof corners[number])[]=[]
+      let state=fresh(),n=0
+      while(!state.over&&n<40){
+        const ball=pitch(n),input=decideAiSwing(ball,30001+k*997+n*13,state,level,familiarity(ball,thrown))
+        thrown.push(ball)
+        const sim=createSimulation(input.seed,{decide,resolve},input)
+        while(!sim.frame.play)sim.step(input)
+        state=apply(state,sim.frame.play);n++;sim.dispose()
+      }
+      assert.ok(state.over,'every half inning ends')
+      runs+=state.runs
+    }
+    return runs/12
+  }
+  const lazy=[allowed(0,()=>same),allowed(2,()=>same),allowed(4,()=>same)],careful=allowed(4,n=>corners[n%4]!)
+  assert.ok(lazy[0]!<lazy[1]!&&lazy[1]!<lazy[2]!,`rises with level: ${lazy}`)
+  assert.ok(lazy[2]!<12,`a Legend lineup is beatable: ${lazy[2]}`)
+  assert.ok(careful>.2&&careful<lazy[2]!*.6,`corners help but are not a shutout: ${careful}`)
+})
