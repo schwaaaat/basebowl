@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type {BallWeight, PitchZone, Play, Result, Shift} from '../src/contracts'
+import type {BallWeight, PitchDelivery, PitchPlan, PitchZone, Play, Result, Shift, Swing} from '../src/contracts'
+import {createSimulation, initEngine, weightForSeed} from '../src/engine'
+import {decide} from '../src/defense'
+import {apply, resolve} from '../src/rules'
+import {decideAiSwing} from '../src/aiBatter'
+import {callPitch, rageAt} from '../src/bullpen'
+import {afterPitch, fielding, newMatch, nextHalf, openHalf, playerBats, record as recordHalf, settle, total} from '../src/match'
 import {
   battingCall,
   beanCall,
@@ -33,6 +39,9 @@ import {
   weightCall,
 } from '../src/copy'
 import type {Level, Stuff} from '../src/contracts'
+
+await initEngine()
+const decisions = {decide, resolve}
 
 const RESULTS: Result[] = ['whiff', 'taken', 'foul', 'miss', 'death', 'homer', 'clear', 'safe', 'out']
 const WEIGHTS: BallWeight[] = [8, 12, 16]
@@ -275,4 +284,92 @@ test('new calls keep the facts the booth is reading', () => {
   assert.match(extraInnings(10, 0), /10th|extra/i)
   assert.match(gameOver(true, 4, 3, 2, 0), /won|win|victory/i)
   assert.match(gameOver(false, 4, 3, 2, 0), /lost|loss|defeat/i)
+})
+
+function extraRepeats(lines: string[]) {
+  return lines.length - new Set(lines).size
+}
+
+function playPitch(seed: number, plan: PitchPlan, input: Swing, pitch?: PitchDelivery) {
+  const sim = createSimulation(seed, decisions, {plan, pitch, weight: input.weight})
+  try {
+    let frame = sim.frame
+    let steps = 0
+    while (!frame.play && steps < 1600) {
+      frame = sim.step(input)
+      steps++
+    }
+    assert.ok(frame.play, `seed ${seed} never finished`)
+    return {play: frame.play, caught: !!frame.play.caught || !!frame.popup, cleanExit: !!frame.cleanExit}
+  } finally {
+    sim.dispose()
+  }
+}
+
+test('a three-inning game does not repeat the booth lines it uses most', () => {
+  let match = newMatch(3333, 2, 3, 4, PITCHER_NAMES)
+  let state = openHalf(match)
+  let seed = 2001
+  const pools = {
+    pitchCall: [] as string[],
+    popupCall: [] as string[],
+    sideChange: [] as string[],
+    homers: [] as string[],
+    whiffs: [] as string[],
+  }
+  let rulings = 0
+  while (!match.over && rulings < 120) {
+    const arm = fielding(match).arm
+    const plan = callPitch(arm, seed, {
+      strikes: state.strikes,
+      rage: rageAt(arm, fielding(match).grudge, state.batter),
+      rattled: false,
+      pitch: 0,
+    })
+    const weight = weightForSeed(seed)
+    pools.pitchCall.push(pitchCall(plan.stuff, plan.level, seed))
+    let input: Swing
+    let pitch: PitchDelivery | undefined
+    if (playerBats(match)) {
+      const probe = createSimulation(seed, decisions, {plan, weight})
+      const contact = probe.frame.contactTick ?? 180
+      const arrow = probe.frame.arrowTick ?? 0
+      probe.dispose()
+      const roll = (seed * 17) % 10
+      if (roll === 0) input = {seed, weight, plan, holdTick: 0, releaseTick: null, powerTick: arrow}
+      else {
+        const err = roll <= 2 ? 0 : roll <= 5 ? (roll - 3) * 2 - 2 : roll <= 7 ? 6 : 11
+        input = {seed, weight, plan, holdTick: 0, releaseTick: contact + err, powerTick: arrow, power: roll === 8 ? 0.7 : 0.94}
+      }
+    } else {
+      pitch = {aimX: plan.aimX, spin: plan.breakX, speed: plan.speed, weight}
+      input = {...decideAiSwing(pitch, seed, state, match.level), plan, pitch, weight}
+    }
+    const row = playPitch(seed, plan, input, pitch)
+    rulings++
+    if (row.caught) pools.popupCall.push(popupCall(seed))
+    if (row.play.result === 'homer') pools.homers.push(ruling(row.play, seed))
+    if (row.play.result === 'whiff') pools.whiffs.push(ruling(row.play, seed))
+    const before = state
+    state = apply(state, row.play)
+    match = settle(recordHalf(match, state, 0), state)
+    match = afterPitch(match, before.batter, row.play, {
+      runs: state.runs - before.runs,
+      bean: !!plan.bean,
+      killed: row.play.result === 'death',
+    }, 4, PITCHER_NAMES).match
+    if (state.over && !match.over) {
+      match = nextHalf(match)
+      pools.sideChange.push(sideChange(match.half, match.inning, total(match.away), total(match.home), seed))
+      state = openHalf(match)
+    }
+    seed += 1
+    if (seed % 5 === 0) seed++
+  }
+  assert.ok(rulings >= 40 && rulings <= 70, `expected 40-70 rulings, got ${rulings}`)
+  const report = Object.fromEntries(Object.entries(pools).map(([name, lines]) => [name, {used: lines.length, extra: extraRepeats(lines)}]))
+  console.log(JSON.stringify({rulings, report}))
+  for (const [name, lines] of Object.entries(pools)) {
+    assert.equal(extraRepeats(lines), 0, `${name} repeated inside one game: ${JSON.stringify(report)}`)
+  }
 })
