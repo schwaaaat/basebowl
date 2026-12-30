@@ -567,7 +567,7 @@ export function createParkEffects(
 
   // 9. Faint Pitch Seam Streak (twin rotating seam ribbons bending with curve / slider flight; 1 draw call)
   const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
-  const SEAM_STEPS = low ? 10 : 18
+  const SEAM_STEPS = low ? 12 : 22
   const seamPos: T.Vector3[] = Array.from({ length: SEAM_STEPS }, () => new T.Vector3())
   let seamHead = 0
   let seamSize = 0
@@ -580,7 +580,7 @@ export function createParkEffects(
     const baseOff = r * SEAM_STEPS * 2
     for (let i = 0; i < SEAM_STEPS; i++) {
       const u = i / Math.max(1, SEAM_STEPS - 1)
-      const alpha = Math.pow(1 - u, 1.55) * (i === 0 ? 0.55 : 1) * (r === 0 ? 1 : 0.72)
+      const alpha = Math.pow(1 - u, 1.35) * (i === 0 ? 0.5 : 1) * (r === 0 ? 1 : 0.78)
       const vi = baseOff + i * 2
       seamCols.setXYZW(vi, 1, 1, 1, alpha)
       seamCols.setXYZW(vi + 1, 1, 1, 1, alpha)
@@ -592,22 +592,22 @@ export function createParkEffects(
   seamGeo.setIndex(seamIndices)
   seamGeo.setAttribute('position', seamVerts)
   seamGeo.setAttribute('color', seamCols)
+  // NormalBlending keeps the curved cyan/crimson seam crisp over bright honey-maple reflections
   const seamMat = reg.mat(
     new T.MeshBasicMaterial({
-      color: 0x74e8ff,
+      color: 0x0ec6ff,
       vertexColors: true,
       transparent: true,
-      opacity: 0.36,
+      opacity: 0.56,
       side: T.DoubleSide,
       depthWrite: false,
-      blending: T.AdditiveBlending,
     }),
   )
   seamMat.forceSinglePass = true
   const seamMesh = new T.Mesh(seamGeo, seamMat)
   seamMesh.frustumCulled = false
   seamMesh.visible = false
-  seamMesh.renderOrder = 6
+  seamMesh.renderOrder = 7
   scene.add(seamMesh)
 
   // Animation state
@@ -1190,29 +1190,29 @@ export function createParkEffects(
     const breakMag = clamp(Math.abs(plan.breakX), 0, 1.4)
 
     if (bean) {
-      seamMat.color.setHex(0xff384c)
-      seamMat.opacity = 0.48
+      seamMat.color.setHex(0xe81e38)
+      seamMat.opacity = 0.68
     } else if (isCurve) {
-      seamMat.color.setHex(0x66e4ff)
-      seamMat.opacity = 0.44
+      seamMat.color.setHex(0x0096f2)
+      seamMat.opacity = 0.62
     } else if (isSlider) {
-      seamMat.color.setHex(0x8ff5ff)
-      seamMat.opacity = 0.42
+      seamMat.color.setHex(0x00c2d8)
+      seamMat.opacity = 0.58
     } else if (stuff === 'changeup') {
-      seamMat.color.setHex(0xffe0a3)
-      seamMat.opacity = 0.24
+      seamMat.color.setHex(0xd99b38)
+      seamMat.opacity = 0.3
     } else if (stuff === 'stall') {
-      seamMat.color.setHex(0xdcb8ff)
-      seamMat.opacity = 0.26
+      seamMat.color.setHex(0x9a6be8)
+      seamMat.opacity = 0.34
     } else {
-      seamMat.color.setHex(0xe8f6ff)
-      seamMat.opacity = 0.24
+      seamMat.color.setHex(0xd8ecff)
+      seamMat.opacity = 0.28
     }
 
     const spinRate = reduced ? 0 : isCurve ? 0.38 : isSlider ? 0.52 : stuff === 'fastball' ? 0.42 : 0.2
-    const helixTwist = isCurve ? 4.4 : isSlider ? 5.6 : 1.8
-    const helixR = BALL_RADIUS * (isCurve ? 0.72 : isSlider ? 0.62 : 0.42)
-    const ribHalfW = isCurve || isSlider || bean ? 0.042 : 0.026
+    const helixTwist = isCurve ? 4.8 : isSlider ? 5.8 : 1.8
+    const helixR = BALL_RADIUS * (isCurve ? 0.85 : isSlider ? 0.72 : 0.44)
+    const ribHalfW = isCurve || isSlider || bean ? 0.068 : 0.036
     const phase0 = animTick * spinRate * breakDir
 
     // Rebuild both twin seam ribbons inside the single dynamic buffer
@@ -1246,8 +1246,8 @@ export function createParkEffects(
         const ang = phase0 + u * helixTwist * breakDir + rPhase
 
         // Subtle arc exaggeration so curve (sweeping high-to-low) and slider (sharp lateral bite) read clearly
-        const lateralArc = (isCurve ? 0.24 : isSlider ? 0.28 : 0.04) * (0.45 + breakMag * 0.55) * breakDir * u * u
-        const verticalArc = isCurve ? Math.sin(u * Math.PI) * 0.22 : stuff === 'changeup' ? Math.sin(u * Math.PI) * 0.09 : 0
+        const lateralArc = (isCurve ? 0.34 : isSlider ? 0.4 : 0.04) * (0.5 + breakMag * 0.55) * breakDir * u * u
+        const verticalArc = isCurve ? Math.sin(u * Math.PI) * 0.34 : stuff === 'changeup' ? Math.sin(u * Math.PI) * 0.1 : 0
 
         const hRad = helixR * taper * (reduced ? 0.4 : 1)
         const hx = Math.cos(ang) * hRad * (isSlider ? 1.15 : 0.95)
