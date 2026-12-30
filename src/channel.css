@@ -98,6 +98,8 @@ body[data-locked] #set{--tall:30svh}
 /* Tall screens keep the set in view while the library scrolls under it. */
 @media(max-aspect-ratio:1/1) and (min-height:700px){
   body:not([data-locked]) #set{position:sticky;top:0;z-index:2;background:var(--ink);padding:var(--top) 0 10px;margin:0 calc(-1*var(--gap));padding-inline:var(--gap);box-shadow:0 12px 14px -6px #000a}
+  /* Tabbing back up must not leave the focus under the set. */
+  :is(#search,#filter,#list button){scroll-margin-top:62svh}
 }
 @media(max-aspect-ratio:1/1) and (max-width:520px){
   #tv{padding:6px 6px 0}
@@ -131,9 +133,17 @@ body[data-locked] #set{--tall:30svh}
   #notice{gap:2px 12px;grid-template-columns:auto auto;align-items:center;justify-content:center}#clue{grid-column:1/-1}#clue-title{font-size:20px}#clue{font-size:16px;line-height:1.15;min-height:0}
   #rack{gap:2px 3px;grid-template-columns:repeat(8,27px)}#rack button{height:44px;min-height:44px}#rack span{font-size:16px}
   #word{font-size:14px;line-height:1.15;min-height:1.15em}
+  #list{grid-template-columns:repeat(auto-fill,minmax(min(104px,48%),1fr))}
 }
-@media(max-width:350px){#controls{gap:4px}#controls button{min-width:0;flex-basis:0}#back span{display:none}#back{padding:0}#back svg{margin:auto}}
+@media(max-width:350px),(min-aspect-ratio:1/1) and (max-width:720px){#controls{gap:4px}#controls button{min-width:0;flex-basis:0}}
+@media(max-width:350px){#list{grid-template-columns:1fr 1fr}#back span{display:none}#back{padding:0}#back svg{margin:auto}}
 @media(max-height:340px){#rack{grid-template-columns:repeat(8,25px)}#rack button{height:38px;min-height:38px}}
+/* The smallest phones on their side give the puzzle the full height, next to the header. */
+@media(min-aspect-ratio:1/1) and (max-height:340px){
+  body[data-locked] header{position:relative;z-index:1;margin-bottom:-50px;pointer-events:none}
+  body[data-locked] header *{pointer-events:auto}
+  body[data-locked] #set{margin-top:50px}
+}
 
 /* Big screen */
 body[data-big]{overflow:hidden;background:#000;padding:0}
