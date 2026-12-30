@@ -751,25 +751,28 @@ export function createPitcherActor(
     // Cap trajectory: fatal cap arcs and settles respectfully right on the mound; non-fatal spins further off to the side
     const perpX = -downDir.z
     const perpZ = downDir.x
-    const capT = Math.min(safeT, 1.05)
+    const capFlight = downFatal ? 0.64 : 0.74
+    const capBounce = downFatal ? 0.86 : 1.04
+    const capT = Math.min(safeT, capBounce)
     let capY = 0.045
-    if (safeT < 0.74) {
-      capY = Math.max(0.045, 1.85 + 3.9 * safeT - 8.5 * safeT * safeT)
-    } else if (safeT < 1.05) {
-      const b = (safeT - 0.74) / 0.31
-      capY = 0.045 + Math.sin(b * Math.PI) * 0.34
+    if (safeT < capFlight) {
+      const f = safeT / capFlight
+      capY = Math.max(0.045, lerp(1.82, 0.045, f * f) + Math.sin(f * Math.PI) * 0.85)
+    } else if (safeT < capBounce) {
+      const b = (safeT - capFlight) / (capBounce - capFlight)
+      capY = 0.045 + Math.sin(b * Math.PI) * 0.28
     }
     const targetCapX = downFatal ? MOUND.x + 0.14 : downPos.x + downDir.x * 2.1 + perpX * 1.45
     const targetCapZ = downFatal ? MOUND.z + 0.24 : downPos.z + downDir.z * 2.1 + perpZ * 1.45
-    const capFrac = clamp(capT / 1.05, 0, 1)
+    const capFrac = clamp(capT / capBounce, 0, 1)
     const capX = lerp(downPos.x, targetCapX, capFrac)
     const capZ = lerp(downPos.z, targetCapZ, capFrac)
     flyingCap.visible = true
     flyingCap.position.set(capX, capY, capZ)
-    if (safeT < 1.05 && !reduced) {
+    if (safeT < capBounce && !reduced) {
       flyingCap.rotation.set(safeT * 12.2, safeT * 8.6 + yaw, safeT * 9.4)
     } else {
-      flyingCap.rotation.set(downFatal ? 0.08 : Math.PI - 0.12, yaw + 0.75, -0.06)
+      flyingCap.rotation.set(downFatal ? 0.06 : Math.PI - 0.12, yaw + 0.75, -0.05)
     }
     flyingCapShadow.visible = true
     flyingCapShadow.position.set(capX, 0.018, capZ)
@@ -891,25 +894,25 @@ export function createPitcherActor(
     for (let i = 0; i < steamSlots; i++) {
       const side = i % 2 === 0 ? -1 : 1
       const phase = ((time * (1.35 + effRage * 0.95) + i / steamSlots) % 1 + 1) % 1
-      const rise = phase * (0.65 + effRage * 1.15)
-      const spread = side * (0.24 + phase * (0.42 + effRage * 0.38))
+      const rise = phase * (0.78 + effRage * 1.35)
+      const spread = side * (0.28 + phase * (0.55 + effRage * 0.45))
       const sway = reduced ? 0 : Math.sin(phase * 7 + i * 2.1) * 0.08 * phase
-      const size = (0.22 + phase * (0.42 + effRage * 0.34)) * Math.sin(Math.min(1, phase * 1.05) * Math.PI)
+      const size = (0.3 + phase * (0.52 + effRage * 0.4)) * Math.sin(Math.min(1, phase * 1.05) * Math.PI)
       if (size < 0.03) continue
       puffDummy.position.set(
         capWorld.x + spread + sway,
-        capWorld.y + 0.22 + rise,
-        capWorld.z + 0.08 + phase * 0.14,
+        capWorld.y + 0.26 + rise,
+        capWorld.z + 0.12 + phase * 0.16,
       )
-      puffDummy.rotation.set(-0.22, 0, phase * 2.4 * side)
+      puffDummy.rotation.set(-0.34, 0, phase * 2.4 * side)
       puffDummy.scale.set(size, size * 0.92, 1)
       puffDummy.updateMatrix()
       puffMesh.setMatrixAt(count, puffDummy.matrix)
-      // Hot crimson-orange at the cap ears cooling to thick white-gray steam plumes overhead
-      if (effRage >= 0.75 && phase < 0.32) {
-        puffCol.setHex(0xff5a3d).lerp(tmpColor.setHex(0xfff1e2), phase / 0.32)
+      // Hot crimson-orange at the cap ears cooling to bold warm smoke plumes readable even against white 2B pins
+      if (effRage >= 0.7 && phase < 0.42) {
+        puffCol.setHex(0xff3d2a).lerp(tmpColor.setHex(0xffcfba), phase / 0.42)
       } else {
-        puffCol.setHex(0xf4f6fa).lerp(tmpColor.setHex(0xffc9b8), effRage * 0.35 * (1 - phase))
+        puffCol.setHex(0xf2e4df).lerp(tmpColor.setHex(0xff8e75), effRage * 0.45 * (1 - phase))
       }
       puffMesh.setColorAt(count++, puffCol)
     }
@@ -977,74 +980,74 @@ export function createPitcherActor(
     let handRz = 0
 
     if (stuff === 'fastball') {
-      // Long athletic stride, tall coil, straight 12-o'clock over-the-top whip
-      const kick = smoothstep(t, 0, 0.32) * (1 - smoothstep(t, 0.36, 0.62))
-      const lunge = smoothstep(t, 0.32, 0.96)
-      strideZ = lerp(0, 1.35 + 0.68 * amp, lunge)
-      bodyY = kick * 0.08 - lunge * 0.1 * amp
-      bodyRx = -0.14 * kick * amp + lunge * (0.5 + 0.14 * amp)
-      bodyRy = 0.38 * kick * amp - lunge * 0.25 * amp
+      // Long athletic stride, tall coil, straight 12-o'clock over-the-top whip (arm clearly towers over cap!)
+      const kick = smoothstep(t, 0, 0.32) * (1 - smoothstep(t, 0.36, 0.64))
+      const lunge = smoothstep(t, 0.34, 0.96)
+      strideZ = lerp(0, 1.45 + 0.8 * amp, lunge)
+      bodyY = kick * 0.1 - lunge * 0.1 * amp
+      bodyRx = -0.18 * kick * amp + lunge * (0.44 + 0.14 * amp)
+      bodyRy = 0.4 * kick * amp - lunge * 0.24 * amp
       bodyRz = -0.08 * lunge * amp
       headRx = -bodyRx * 0.72
       headRy = -bodyRy * 0.85
-      lLegRx = -1.18 * kick * (0.7 + 0.3 * amp) - 0.58 * lunge * amp
-      rLegRx = 0.15 * kick + 0.52 * lunge * amp
-      lArmRx = -0.75 * kick - 0.45 * lunge
+      lLegRx = -1.24 * kick * (0.7 + 0.3 * amp) - 0.64 * lunge * amp
+      rLegRx = 0.15 * kick + 0.58 * lunge * amp
+      lArmRx = -0.82 * kick - 0.48 * lunge
       lArmRz = -0.35 * kick * amp
-      // Arm rises straight up overhead (rx -> -2.85 = 12 o'clock) then whips hard down through release
-      const raise = smoothstep(t, 0.08, 0.48)
-      const whip = smoothstep(t, 0.48, 0.96)
-      rArmRx = lerp(-0.18, -2.82, raise) + whip * 2.15
-      rArmRz = 0.12 * raise - 0.08 * whip
-      elbowRx = -0.45 * raise * (1 - whip)
+      // Arm rises high straight overhead (rx -> -3.02 = crisp 12 o'clock silhouette) before whipping down late!
+      const raise = smoothstep(t, 0.06, 0.44)
+      const whip = smoothstep(t, 0.62, 0.98)
+      rArmRx = lerp(-0.18, -3.02, raise) + whip * 2.15
+      rArmRz = 0.22 * raise - 0.14 * whip
+      elbowRx = -0.32 * raise * (1 - whip)
       handRx = -0.25 * whip
     } else if (stuff === 'changeup') {
       // Same tall start & overhead slot as fastball, then checks stride and finishes soft/open-palm
       const kick = smoothstep(t, 0, 0.32) * (1 - smoothstep(t, 0.36, 0.64))
-      const lunge = smoothstep(t, 0.32, 0.95)
-      const soft = smoothstep(t, 0.48 + delay * 0.3, 0.96) * amp
-      strideZ = lerp(0, 1.35 + 0.68 * amp * (1 - 0.78 * soft), lunge)
-      bodyY = kick * 0.08 + soft * 0.07
-      bodyRx = -0.14 * kick * amp + lunge * (0.48 - 0.3 * soft)
-      bodyRy = 0.38 * kick * amp - lunge * (0.22 - 0.15 * soft)
+      const lunge = smoothstep(t, 0.34, 0.95)
+      const soft = smoothstep(t, 0.52 + delay * 0.25, 0.96) * amp
+      strideZ = lerp(0, 1.45 + 0.8 * amp * (1 - 0.82 * soft), lunge)
+      bodyY = kick * 0.1 + soft * 0.09
+      bodyRx = -0.18 * kick * amp + lunge * (0.44 - 0.32 * soft)
+      bodyRy = 0.4 * kick * amp - lunge * (0.22 - 0.16 * soft)
       headRx = -bodyRx * 0.7
       headRy = -bodyRy * 0.85
-      lLegRx = -1.18 * kick * (0.7 + 0.3 * amp) - (0.46 - 0.24 * soft) * lunge
-      rLegRx = 0.15 * kick + (0.42 - 0.26 * soft) * lunge
-      lArmRx = -0.75 * kick - 0.22 * lunge
-      // Identical overhead load, then decelerates into a soft open-hand push-off
-      const raise = smoothstep(t, 0.08, 0.48)
-      const whip = smoothstep(t, 0.48, 0.98)
-      rArmRx = lerp(-0.18, -2.8, raise) + whip * (2.05 - 0.72 * soft)
-      rArmRz = 0.12 * raise + 0.22 * soft
-      elbowRx = -0.45 * raise * (1 - whip) - 0.58 * soft
-      handRx = 0.52 * soft
-      handRz = 0.35 * soft
+      lLegRx = -1.24 * kick * (0.7 + 0.3 * amp) - (0.48 - 0.28 * soft) * lunge
+      rLegRx = 0.15 * kick + (0.44 - 0.28 * soft) * lunge
+      lArmRx = -0.82 * kick - 0.22 * lunge
+      // Identical overhead load, then checks & opens palm outward on a visibly softer finish
+      const raise = smoothstep(t, 0.06, 0.44)
+      const whip = smoothstep(t, 0.58, 0.98)
+      rArmRx = lerp(-0.18, -3.0, raise) + whip * (1.85 - 0.68 * soft)
+      rArmRz = 0.22 * raise + 0.45 * soft
+      elbowRx = -0.32 * raise * (1 - whip) - 0.68 * soft
+      handRx = 0.58 * soft
+      handRz = 0.48 * soft
     } else if (stuff === 'curve') {
       // High 1-to-7 o'clock arc: wrist visibly turned over, arm sweeps across the body
       const load = smoothstep(t, 0.04, 0.44)
       const sweep = smoothstep(t, 0.42, 0.98)
       strideZ = smoothstep(t, 0.22, 0.96) * 1.42
-      bodyY = 0.05 * load * (1 - sweep) - 0.08 * sweep
-      bodyRx = -0.1 * load + 0.48 * sweep
-      bodyRy = 0.32 * load - (0.58 * tell + 0.22) * sweep
-      // Dramatic lean toward glove side as arm sweeps across
-      bodyRz = -(0.34 * tell) * sweep + 0.12 * load * (1 - sweep) * tell
+      bodyY = 0.06 * load * (1 - sweep) - 0.08 * sweep
+      bodyRx = -0.12 * load + 0.44 * sweep
+      bodyRy = 0.35 * load - (0.64 * tell + 0.24) * sweep
+      // Dramatic lean toward glove side as arm sweeps diagonally across
+      bodyRz = -(0.38 * tell) * sweep + 0.16 * load * (1 - sweep) * tell
       headRx = -bodyRx * 0.6
       headRy = -bodyRy * 0.78
       lLegRx = -0.85 * load * (1 - sweep * 0.6) - 0.38 * sweep
       rLegRx = 0.42 * sweep
       lArmRx = -0.55 * load - 0.2 * sweep
-      lArmRz = -0.42 * tell * load
+      lArmRz = -0.45 * tell * load
       // High outward cock -> big diagonal sweep across chest to low-left
-      rArmRx = lerp(-0.18, -2.62, load) + sweep * 1.98
-      rArmRz = lerp(0.1, 0.62 * tell + 0.18, load) - sweep * (1.58 * tell + 0.28)
-      rArmRy = -0.45 * tell * sweep
-      // Bent elbow & pronounced wrist turn-over (visible before & at release!)
-      elbowRx = -0.88 * tell * load * (1 - sweep * 0.35) - 0.35 * sweep
-      elbowRz = -0.68 * tell * smoothstep(t, 0.2, 0.72)
-      handRx = -0.65 * tell * smoothstep(t, 0.24, 0.75)
-      handRz = -1.25 * tell * smoothstep(t, 0.18, 0.68)
+      rArmRx = lerp(-0.18, -2.72, load) + sweep * 1.92
+      rArmRz = lerp(0.1, 0.78 * tell + 0.22, load) - sweep * (1.85 * tell + 0.32)
+      rArmRy = -0.52 * tell * sweep
+      // Bent elbow & pronounced wrist turn-over (bright wristband snaps over clearly before & at release!)
+      elbowRx = -0.96 * tell * load * (1 - sweep * 0.3) - 0.38 * sweep
+      elbowRz = -0.82 * tell * smoothstep(t, 0.18, 0.7)
+      handRx = -0.75 * tell * smoothstep(t, 0.2, 0.72)
+      handRz = -1.35 * tell * smoothstep(t, 0.16, 0.65)
     } else if (stuff === 'slider') {
       // Low side-arm sling: drops torso low, extends right arm wide horizontally and whips across the belt
       const drop = smoothstep(t, 0.05, 0.46)
@@ -1413,12 +1416,12 @@ export function createPitcherActor(
     shadow.position.set(0, 0.02 - root.position.y, 0.92)
     shadow.scale.set(1.5, 2.0, 1)
 
-    // Carrier 0 holds shoulders (front along carryYaw), Carrier 1 holds ankles (rear)
+    // Carrier 0 leads clear ahead of the pitcher's head (holding under shoulders), Carrier 1 trails clear behind ankles
     for (let i = 0; i < 2; i++) {
       const c = carriers[i]
       c.root.visible = true
-      const slotOffset = i === 0 ? 1.85 : -0.35
-      const sideBias = i === 0 ? 0.34 : -0.34
+      const slotOffset = i === 0 ? 2.28 : -0.58
+      const sideBias = i === 0 ? 0.38 : -0.38
       const targetX = carryPos.x + fx * slotOffset - fz * sideBias * (1 - lift)
       const targetZ = carryPos.z + fz * slotOffset + fx * sideBias * (1 - lift)
       const entryX = carryExit.x + (i === 0 ? -0.6 : 0.6)

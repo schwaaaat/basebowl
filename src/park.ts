@@ -1392,8 +1392,8 @@ export function createPark(low: boolean): Park {
     role:'umpire', jersey:0x152537,pants:0x454e59,cap:0x0d1828,accent:0xeff0da,skin:0xb97250,
   },low)
   // Positioned well behind home plate so the low ready-screen camera never puts him over the plate bands or tabs.
-  const UMP_HOME_X = 0.0
-  const UMP_HOME_Z = 4.65
+  const UMP_HOME_X = -0.12
+  const UMP_HOME_Z = 5.25
   ump.root.position.set(UMP_HOME_X,0,UMP_HOME_Z)
   ump.root.rotation.y = Math.PI
   ump.leftLeg.position.x = -.24
