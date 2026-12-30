@@ -136,13 +136,18 @@ export type Throw = {releaseTick:number,velocity:Vec}
  */
 export const RELAY_DRAW = 8, RELAY_SPEED = 60
 /** Throws tried on a copy of the field. `left` is how many pins would still stand when the runner is in. */
-export type Scout = {left:(angle:number,speed?:number)=>number,dispose:()=>void}
+export type Scout = {left:(angle:number,speed?:number)=>number,
+  /** The same throw a few ticks at a time, for a phone with a finger on it. Drop one half way with `return`. */roll:(angle:number,speed?:number)=>Generator<undefined,number,void>,
+  dispose:()=>void}
 /** The stopped moment in which the player lines up a throw. The ball goes from `from` along `angle`, exactly as drawn. */
 export type AimShot = {
   from:Vec,base:Base,/** From +z towards +x. */angle:number,/** Time left, 1 to 0. */left:number,
   /** The ball is away and the clock is running again. */thrown:boolean,
-  /** The pins reach `half` radians either side of `middle`. The closest is `near` metres off. */middle:number,half:number,near:number
+  /** The pins reach `half` radians either side of `middle`. The closest is `near` metres off. */middle:number,half:number,near:number,
+  /** A dead batter lies on this base. He is solid, so he has to be seen. */body:boolean
 }
+/** The render layer for a throw: the lights, the fielder, his ball, the pins, the line, and a body if there is one in the way. */
+export const AIM_LAYER = 7
 export type Decide = (state:Pickup)=>Throw
 export type Race = {base:Base,down:number,tick:number,arrivalTick:number,clearTick?:number}
 export type Decisions = {decide:Decide,resolve:(race:Race)=>Play}

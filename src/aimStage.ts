@@ -1,8 +1,6 @@
 import * as T from 'three'
-import {BALL_RADIUS,type AimShot,type Frame} from './contracts'
+import {AIM_LAYER as LAYER,BALL_RADIUS,deadBodyPose,type AimShot,type Frame} from './contracts'
 
-/** Only what matters to a throw is on this layer: the lights, the fielder, his ball, these pins and the line. */
-const LAYER=7
 const NIGHT=0x081420,POOL=0x24536b
 
 /**
@@ -82,6 +80,10 @@ export function aimStage(renderer:T.WebGLRenderer,scene:T.Scene,reduced:boolean)
     for(const p of f.pins)if(p.base===aim.base && !p.down){
       reach=Math.max(reach,Math.hypot(p.pos.x-aim.from.x,p.pos.z-aim.from.z))
       for(const y of [0,1.2])for(const side of [-.3,.3])see.push(new T.Vector3(p.pos.x+right.x*side,y,p.pos.z+right.z*side))
+    }
+    if(aim.body){
+      const {pos}=deadBodyPose(aim.base)
+      for(const [x,z] of [[-1,0],[1,0],[0,-1],[0,1]] as const)see.push(new T.Vector3(pos.x+x,.1,pos.z+z))
     }
     const tall=Math.tan(camera.fov*Math.PI/360),wide=tall*aspect
     target.set(0,0,0)

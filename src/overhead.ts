@@ -1,4 +1,4 @@
-import {BALL_RADIUS,BASES,CONTACT,FENCE,center,hittable,type AimShot,type BoardState,type Frame,type Inning,type PitcherLook,type PitchPreview,type Stakes} from './contracts'
+import {BALL_RADIUS,BASES,CONTACT,FENCE,center,deadBodyPose,hittable,type AimShot,type BoardState,type Frame,type Inning,type PitcherLook,type PitchPreview,type Stakes} from './contracts'
 import {deadGapColor,timingColors} from '../art/textures'
 import {BAND_STOPS,computeReleaseVisual,platePaint,ARROW_PLATEAU_TICKS} from './laneTiming'
 import {allBleacherSeats} from './bleachers'
@@ -148,6 +148,10 @@ export function overhead(canvas:HTMLCanvasElement){
       const x=p.pos.x-a.from.x,z=p.pos.z-a.from.z,across=z*sin-x*cos,ahead=x*sin+z*cos
       l=Math.min(l,across-.6);r=Math.max(r,across+.6);b=Math.min(b,ahead-.6);t=Math.max(t,ahead+.6)
     }
+    if(a.body){
+      const {pos}=deadBodyPose(a.base),x=pos.x-a.from.x,z=pos.z-a.from.z,across=z*sin-x*cos,ahead=x*sin+z*cos
+      l=Math.min(l,across-1);r=Math.max(r,across+1);b=Math.min(b,ahead-1);t=Math.max(t,ahead+1)
+    }
     const across=(l+r)/2,ahead=(b+t)/2
     shot.angle=a.middle
     shot.x=a.from.x+ahead*sin-across*cos;shot.z=a.from.z+ahead*cos+across*sin
@@ -166,6 +170,13 @@ export function overhead(canvas:HTMLCanvasElement){
     const disk=(x:number,z:number,r:number,color:string)=>{g.fillStyle=color;g.beginPath();g.arc(x,z,r,0,Math.PI*2);g.fill()}
     const mine=f.pins.filter(p=>p.base===a.base)
     for(const p of mine)if(p.down)disk(p.pos.x,p.pos.z,.24,'#4c5b68')
+    if(a.body){
+      const {pos,yaw,halfExtents:{x,z}}=deadBodyPose(a.base)
+      g.save();g.translate(pos.x,pos.z);g.rotate(-yaw)
+      g.fillStyle='#d9803f';g.fillRect(-x,-z,x*2,z*2)
+      g.fillStyle='#ffc88c';g.beginPath();g.arc(0,z+.1,.2,0,Math.PI*2);g.fill()
+      g.restore()
+    }
     const sin=Math.sin(a.angle),cos=Math.cos(a.angle),far=3.2+Math.max(0,...mine.filter(p=>!p.down).map(p=>Math.hypot(p.pos.x-a.from.x,p.pos.z-a.from.z)))
     if(!a.thrown){
       const strip=(half:number,to:number,color:string)=>{

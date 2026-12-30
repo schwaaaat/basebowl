@@ -309,8 +309,9 @@ async function start(){
     const scout=pitching && !replaying && seed>1000 && picked && sim.scout?.()
     if(!scout)return
     audio.fanfare?.('shift')
-    throwCall.open(picked!,scout,fieldLevel())
+    throwCall.open(picked!,scout,fieldLevel(),input.deadBases?.includes(picked!.base))
     game.dataset.aim=''
+    view.setAim(throwCall.shot)
     pointer=null
   }
   /** Seconds the pins get the screen to themselves once the play is over. */
@@ -1848,6 +1849,8 @@ async function start(){
           view.update(sim.frame)
         }else{
           if(!throwCall.frozen)remaining+=dt
+          // A frame that comes late holds the ball back. It must never swallow the throw.
+          if(throwCall.shot)remaining=Math.min(remaining,4/HZ)
           while(!sim.frame.play && !throwCall.frozen){
             const t=sim.frame.tick
             const targetRate=playbackRate(t)

@@ -9,6 +9,7 @@ import {
   STADIUM_LIGHTS,
   center,
   deadBodyPose,
+  AIM_LAYER,
   type AimShot,
   type Base,
   type BallWeight,
@@ -2318,7 +2319,15 @@ export function createPark(low: boolean): Park {
     const sin = Math.sin(angle), cos = Math.cos(angle)
     fielder.root.position.set(from.x-sin*.62-cos*.36, 0, from.z-cos*.62+sin*.36)
   }
+  const showBody = (aim: AimShot) => {
+    for (const {base,living} of baseSlots) living.root.traverse((o) => {
+      if (o === living.ring) return
+      if (aim.body && base === aim.base) o.layers.enable(AIM_LAYER)
+      else o.layers.disable(AIM_LAYER)
+    })
+  }
   const setAim = (aim: AimShot | null) => {
+    if (aim && !aimShot) showBody(aim)
     aimShot = aim
     // Once it is thrown the clock runs again and `update` has him.
     if (!aim || aim.thrown) return

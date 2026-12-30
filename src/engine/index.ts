@@ -719,9 +719,11 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       const {x,z} = on.getRigidBody(handle).rotation()
       return 1-2*(x*x+z*z)>.82
     })
-    return {
-      left(angle,speed=RELAY_SPEED){
-        const trial = R.World.restoreSnapshot(field), standing = new Set(waiting), thrown = trial.getRigidBody(ball.handle)
+    function* roll(angle:number,speed=RELAY_SPEED):Generator<undefined,number,void>{
+      const trial = R.World.restoreSnapshot(field), standing = new Set(waiting), thrown = trial.getRigidBody(ball.handle)
+      try{
+        // Whatever an abandoned throw left behind is not this one's.
+        contacts.clear()
         thrown.setEnabled(true)
         thrown.setAngvel(zero,true)
         thrown.setLinvel({x:Math.sin(angle)*speed,y:0,z:Math.cos(angle)*speed},true)
@@ -737,9 +739,16 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
           fell(trial,standing)
           if(!hit) up = upright(trial,standing)
           if(i>=36 && i%6===0 && settled(trial,standing,thrown)) break
+          if(i%6===5) yield
         }
-        trial.free()
         return earned ? standing.size : Math.max(1,standing.size)
+      } finally { trial.free() }
+    }
+    return {
+      roll,
+      left(angle,speed){
+        const throwing = roll(angle,speed)
+        for(;;){const {done,value} = throwing.next(); if(done) return value as number}
       },
       dispose(){contacts.free()},
     }

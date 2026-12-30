@@ -67,12 +67,13 @@ export function createThrowCall(root:HTMLElement,{ground,onThrow,onCross,still}:
   /** He is going to throw, as soon as he has settled how hard. */
   let going=false
   /** How far that has got for the line as it stands, and how long it has stood there. */
-  let tried=0,speed:number|undefined,rested=0
+  let tried=0,speed:number|undefined,rested=0,late=0
+  let trial:ReturnType<Scout['roll']>|undefined
   function point(angle:number){
     if(!shot)return
     if(turn(angle)===shot.angle)return
     shot.angle=turn(angle)
-    tried=rested=0;speed=undefined
+    forget()
     const now=inTheWay(leave,shot.from,shot.angle)
     if(now!==crossing && touched)onCross?.()
     crossing=now
@@ -86,9 +87,27 @@ export function createThrowCall(root:HTMLElement,{ground,onThrow,onCross,still}:
   const aiming=()=>!!shot && !shot.thrown && !going
   function letGo(){if(aiming())going=true}
   const settled=()=>speed!==undefined || tried>=SPEEDS.length
-  function weigh(){
-    const next=SPEEDS[tried++]
-    if(scout!.left(shot!.angle,next)===0)speed=next
+  function forget(){
+    trial?.return(1);trial=undefined
+    tried=rested=0;speed=undefined
+  }
+  /** Try him on this line for a few milliseconds. The picture must not wait for it. */
+  function weigh(budget:number){
+    const from=performance.now()
+    while(!settled()){
+      trial??=scout!.roll(shot!.angle,SPEEDS[tried])
+      const {done,value}=trial.next()
+      if(done){
+        if(value===0)speed=SPEEDS[tried]
+        tried++
+        trial=undefined
+      }
+      if(performance.now()-from>budget)return
+    }
+  }
+  function drop(){
+    forget()
+    scout?.dispose();scout=undefined
   }
   root.onpointerdown=e=>{
     e.stopPropagation();e.preventDefault()
@@ -114,13 +133,13 @@ export function createThrowCall(root:HTMLElement,{ground,onThrow,onCross,still}:
     get shot(){return shot as Readonly<AimShot>|null},
     /** The world is standing still. */
     get frozen(){return !!shot && !shot.thrown},
-    open(p:Pickup,field:Scout,level:Level){
-      scout?.dispose()
+    open(p:Pickup,field:Scout,level:Level,body=false){
+      drop()
       leave=leaveView(p);scout=field;limit=secondsToThrow(level);elapsed=0
-      touched=going=false;held=null;steer=steered=0;tried=rested=0;speed=undefined
+      touched=going=false;held=null;steer=steered=late=0
       const from:Vec={...p.ball}
       home=openingAngle(leave,from,p.seed&1?1:-1)
-      shot={from,base:p.base,angle:home,left:1,thrown:false,middle:leave.middle,half:leave.half,near:leave.near}
+      shot={from,base:p.base,angle:home,left:1,thrown:false,middle:leave.middle,half:leave.half,near:leave.near,body}
       crossing=0
       root.hidden=false
     },
@@ -140,21 +159,20 @@ export function createThrowCall(root:HTMLElement,{ground,onThrow,onCross,still}:
         if(!touched && !still)point(home+.05*Math.sin(elapsed*6))
         shot.left=Math.max(0,1-elapsed/limit)
         // Get it worked out while the finger rests, never while it moves. Then the ball goes the moment he is told.
-        if(rested>.1 && !settled())weigh()
+        if(rested>.06)weigh(5)
         if(shot.left)return
         going=true
       }
-      const from=performance.now()
-      while(!settled()){
-        if(performance.now()-from>8)return
-        weigh()
-      }
-      scout!.dispose();scout=undefined
+      weigh(9)
+      // A slow phone gets a tenth of a second to make up its mind. Letting go has to feel like letting go.
+      if(!settled() && (late+=dt)<.1)return
+      const pace=speed??RELAY_SPEED
+      drop()
       shot.thrown=true
-      onThrow({angle:shot.angle,speed:speed??RELAY_SPEED})
+      onThrow({angle:shot.angle,speed:pace})
     },
     close(){
-      scout?.dispose();scout=undefined
+      drop()
       shot=null;held=null;steer=0
       root.hidden=true
     },
