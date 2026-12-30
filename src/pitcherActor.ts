@@ -20,7 +20,7 @@ const DEFAULT_LOOK: PitcherLook = {
   rage: 0,
 }
 
-type ColorTag = 'jersey' | 'trim' | 'cap' | 'pants' | 'skin' | 'dark' | 'piping' | 'glove' | 'lace' | 'gold'
+type ColorTag = 'jersey' | 'trim' | 'cap' | 'pants' | 'skin' | 'dark' | 'piping' | 'glove' | 'lace' | 'gold' | 'eye'
 
 type DynamicPart = {
   mesh: T.Mesh
@@ -39,6 +39,7 @@ const TAG_LIST: readonly ColorTag[] = [
   'glove',
   'lace',
   'gold',
+  'eye',
 ]
 const TAG_INDEX: Record<ColorTag, number> = {
   jersey: 0,
@@ -51,6 +52,7 @@ const TAG_INDEX: Record<ColorTag, number> = {
   glove: 7,
   lace: 8,
   gold: 9,
+  eye: 10,
 }
 
 class TintedParts {
@@ -374,7 +376,9 @@ export function createPitcherActor(
   body.add(head)
   parts.round('skin', 0, 0, 0, 0.463, 0.505, 0.457)
   parts.round('dark', 0, -0.029, 0.179, 0.434, 0.104, 0.151)
-  parts.add('piping', -0.084, -0.019, 0.249, 0.079, 0.018, 0.012, 0, 0, 0, undefined, 0.72)
+  // Expressive eye glints (cool neutral when calm, burning crimson at high rage)
+  parts.add('eye', -0.095, -0.018, 0.252, 0.082, 0.024, 0.014)
+  parts.add('eye', 0.095, -0.018, 0.252, 0.082, 0.024, 0.014)
   parts.add('dark', 0, -0.134, 0.189, 0.108, 0.019, 0.022)
   mountPart(head)
 
@@ -405,25 +409,97 @@ export function createPitcherActor(
   shadow.position.y = 0.02
   root.add(shadow)
 
+  // Rage warning ring around the mound cleats (engages as rage nears 1 or on beanball)
+  const rageRingMat = reg.mat(
+    new T.MeshBasicMaterial({
+      color: 0xff2b38,
+      transparent: true,
+      opacity: 0,
+      side: T.DoubleSide,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+  )
+  const rageRing = new T.Mesh(
+    reg.geo(new T.RingGeometry(0.68, 1.05, low ? 14 : 24)).rotateX(-Math.PI / 2),
+    rageRingMat,
+  )
+  rageRing.position.y = 0.028
+  rageRing.visible = false
+  rageRing.renderOrder = 4
+  root.add(rageRing)
+
+  // Clenched white-knuckle grip glow around throwing hand at high rage / beanball
+  const gripGlowMat = reg.mat(
+    new T.MeshBasicMaterial({
+      color: 0xff3b30,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+  )
+  const gripGlow = new T.Mesh(reg.geo(new T.SphereGeometry(0.19, low ? 8 : 12, low ? 6 : 8)), gripGlowMat)
+  gripGlow.position.set(0, -0.05, 0.03)
+  gripGlow.visible = false
+  gripGlow.renderOrder = 5
+  rightHand.add(gripGlow)
+
+  // Shared instanced puff pool (1 draw call): twin pressurized cap steam plumes + angry cleat stomp dust
+  const PUFF_COUNT = low ? 10 : 20
+  const puffMesh = new T.InstancedMesh(
+    reg.geo(new T.PlaneGeometry(1, 1)),
+    reg.mat(
+      new T.MeshBasicMaterial({
+        alphaMap: textures.falloff,
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.88,
+        depthWrite: false,
+        side: T.DoubleSide,
+      }),
+    ),
+    PUFF_COUNT,
+  )
+  puffMesh.material.forceSinglePass = true
+  puffMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  puffMesh.frustumCulled = false
+  puffMesh.visible = false
+  puffMesh.renderOrder = 6
+  scene.add(puffMesh)
+
+  const puffDummy = new T.Object3D()
+  const capWorld = new T.Vector3()
+  const stompWorld = new T.Vector3()
+  const puffCol = new T.Color()
+
   // Reusable color table
   const tmpColor = new T.Color()
+  const skinCalm = new T.Color(0xdca57c)
+  const skinFury = new T.Color(0xe64a3b)
+  const eyeCalm = new T.Color(0x5497aa)
+  const eyeFury = new T.Color(0xff3824)
   const paletteHex = new Uint32Array(TAG_LIST.length)
 
   let currentLook: PitcherLook = { ...DEFAULT_LOOK }
   let hasCustomLook = false
   let profile = buildProfile(currentLook.level, false)
+  let lastPaintedRage = -1
 
-  const applyColors = (look: PitcherLook) => {
+  const applyColors = (look: PitcherLook, rageVal = look.rage) => {
+    const rClamped = clamp(rageVal, 0, 1)
+    lastPaintedRage = rClamped
     paletteHex[TAG_INDEX.jersey] = look.jersey
     paletteHex[TAG_INDEX.trim] = look.trim
     paletteHex[TAG_INDEX.cap] = look.cap
     paletteHex[TAG_INDEX.pants] = 0xd8dde5
-    paletteHex[TAG_INDEX.skin] = 0xdca57c
+    paletteHex[TAG_INDEX.skin] = tmpColor.copy(skinCalm).lerp(skinFury, rClamped * 0.72).getHex()
     paletteHex[TAG_INDEX.dark] = 0x0d1828
     paletteHex[TAG_INDEX.piping] = 0xffefd2
     paletteHex[TAG_INDEX.glove] = 0x743715
     paletteHex[TAG_INDEX.lace] = 0xdb9247
     paletteHex[TAG_INDEX.gold] = 0xffdb7c
+    paletteHex[TAG_INDEX.eye] = tmpColor.copy(eyeCalm).lerp(eyeFury, smoothstep(rClamped, 0.35, 0.95)).getHex()
 
     for (let p = 0; p < dynamicParts.length; p++) {
       const { mesh, tags, shades } = dynamicParts[p]
@@ -474,6 +550,109 @@ export function createPitcherActor(
     rightHand.rotation.set(0, 0, 0)
     shadow.position.set(0, 0.02, 0)
     shadow.scale.setScalar(1)
+    rageRing.visible = false
+    gripGlow.visible = false
+    puffMesh.visible = false
+    puffMesh.count = 0
+  }
+
+  // Updates twin pressurized cap steam plumes & angry cleat stomp dust deterministically from animTick.
+  const updateRageEffects = (rage: number, bean: boolean, animTick: number, stompImpact: number, showSteam: boolean) => {
+    const effRage = clamp(bean ? Math.max(rage, 0.92) : rage, 0, 1)
+    if (Math.abs(effRage - lastPaintedRage) > 0.04) {
+      applyColors(currentLook, effRage)
+    }
+
+    // Crimson mound warning ring at high rage (0.65..1) or beanball
+    const showRing = showSteam && (effRage >= 0.65 || bean)
+    rageRing.visible = showRing
+    if (showRing) {
+      const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(animTick * 0.24)
+      const strength = bean ? 1 : smoothstep(effRage, 0.65, 1)
+      rageRingMat.opacity = (0.34 + 0.44 * pulse) * strength
+      rageRingMat.color.setHex(bean || effRage >= 0.92 ? 0xff2238 : 0xff622e)
+      const rs = 0.92 + pulse * 0.26 + strength * 0.14
+      rageRing.scale.set(rs, rs, 1)
+    }
+
+    // Clenched white-knuckle hand glow at high rage / beanball
+    const showGrip = showSteam && (effRage >= 0.5 || bean)
+    gripGlow.visible = showGrip
+    if (showGrip) {
+      const pulse = reduced ? 0.5 : 0.5 + 0.5 * Math.sin(animTick * 0.34)
+      const strength = bean ? 1 : smoothstep(effRage, 0.5, 1)
+      gripGlowMat.opacity = (0.28 + 0.42 * pulse) * strength
+      gripGlow.scale.setScalar(0.85 + 0.35 * strength + 0.14 * pulse)
+    }
+
+    if (!showSteam || effRage < 0.22) {
+      puffMesh.visible = false
+      puffMesh.count = 0
+      return
+    }
+
+    // Compute cap world anchor for steam chimneys
+    root.updateWorldMatrix(true, false)
+    capGroup.getWorldPosition(capWorld)
+    const time = reduced ? 0.45 : animTick / 120
+    const steamStrength = smoothstep(effRage, 0.22, 1)
+    const steamSlots = Math.max(2, Math.floor((PUFF_COUNT - 4) * steamStrength))
+    let count = 0
+
+    for (let i = 0; i < steamSlots; i++) {
+      const side = i % 2 === 0 ? -1 : 1
+      const phase = ((time * (1.35 + effRage * 0.95) + i / steamSlots) % 1 + 1) % 1
+      const rise = phase * (0.65 + effRage * 1.15)
+      const spread = side * (0.24 + phase * (0.42 + effRage * 0.38))
+      const sway = reduced ? 0 : Math.sin(phase * 7 + i * 2.1) * 0.08 * phase
+      const size = (0.22 + phase * (0.42 + effRage * 0.34)) * Math.sin(Math.min(1, phase * 1.05) * Math.PI)
+      if (size < 0.03) continue
+      puffDummy.position.set(
+        capWorld.x + spread + sway,
+        capWorld.y + 0.22 + rise,
+        capWorld.z + 0.08 + phase * 0.14,
+      )
+      puffDummy.rotation.set(-0.22, 0, phase * 2.4 * side)
+      puffDummy.scale.set(size, size * 0.92, 1)
+      puffDummy.updateMatrix()
+      puffMesh.setMatrixAt(count, puffDummy.matrix)
+      // Hot crimson-orange at the cap ears cooling to thick white-gray steam plumes overhead
+      if (effRage >= 0.75 && phase < 0.32) {
+        puffCol.setHex(0xff5a3d).lerp(tmpColor.setHex(0xfff1e2), phase / 0.32)
+      } else {
+        puffCol.setHex(0xf4f6fa).lerp(tmpColor.setHex(0xffc9b8), effRage * 0.35 * (1 - phase))
+      }
+      puffMesh.setColorAt(count++, puffCol)
+    }
+
+    // Angry cleat stomp dirt puffs around the mound rubber on stomp impact
+    if (stompImpact > 0.05 && count < PUFF_COUNT) {
+      root.getWorldPosition(stompWorld)
+      const dustSlots = Math.min(4, PUFF_COUNT - count)
+      for (let j = 0; j < dustSlots; j++) {
+        const ang = (j / dustSlots) * Math.PI * 2 + 0.4
+        const r = 0.28 + (1 - stompImpact) * 0.55
+        const sz = (0.28 + (1 - stompImpact) * 0.38) * stompImpact
+        puffDummy.position.set(
+          stompWorld.x + Math.cos(ang) * r,
+          0.1 + (1 - stompImpact) * 0.22,
+          stompWorld.z + Math.sin(ang) * r,
+        )
+        puffDummy.rotation.set(-0.65, 0, ang)
+        puffDummy.scale.set(sz, sz * 0.72, 1)
+        puffDummy.updateMatrix()
+        puffMesh.setMatrixAt(count, puffDummy.matrix)
+        puffCol.setHex(j % 2 === 0 ? 0xd98a52 : 0xf4c392)
+        puffMesh.setColorAt(count++, puffCol)
+      }
+    }
+
+    puffMesh.count = count
+    puffMesh.visible = count > 0
+    if (count > 0) {
+      puffMesh.instanceMatrix.needsUpdate = true
+      if (puffMesh.instanceColor) puffMesh.instanceColor.needsUpdate = true
+    }
   }
 
   // Computes the pitch delivery pose for each Stuff, returning strideZ and step-aside timing.
@@ -652,9 +831,12 @@ export function createPitcherActor(
     const plan = frame.plan
     const level: Level = plan?.level ?? currentLook.level
     const effectiveProfile = buildProfile(level, hasCustomLook || Boolean(plan))
+    const rage = clamp(currentLook.rage, 0, 1)
+    const bean = Boolean(plan?.bean)
+    const effRage = bean ? Math.max(rage, 0.92) : rage
 
-    // Legacy behavior when no plan & no custom look is active
-    if (!plan) {
+    // Legacy behavior when no plan & no rage is active
+    if (!plan && effRage <= 0.02) {
       const pitchT = clamp(frame.tick / Math.max(1, CONTACT * 0.22), 0, 1)
       const baseX = batting && !previewActive ? 0 : -1.02
       if (frame.tick === 0) {
@@ -667,6 +849,7 @@ export function createPitcherActor(
         body.position.set(0, pBreath, 0)
         body.rotation.set(0.06 + (fidget > 0 ? 0.04 : 0), glance * 0.25, shiftX * 0.6)
         head.rotation.set(0, glance, 0)
+        capGroup.rotation.set(effectiveProfile.capTilt, 0, 0)
         leftArm.rotation.set(-0.14 + pBreath * 1.6, 0, 0)
         rightArm.rotation.set(-0.14 - pBreath * 1.6, 0, 0)
         rightForearm.rotation.set(0, 0, 0)
@@ -682,6 +865,7 @@ export function createPitcherActor(
         rightForearm.rotation.set(0, 0, 0)
         rightHand.rotation.set(0, 0, 0)
         head.rotation.set(-body.rotation.x * 0.7, 0, 0)
+        capGroup.rotation.set(effectiveProfile.capTilt, 0, 0)
         leftArm.rotation.set(-0.35 * Math.sin(pitchT * Math.PI), 0, 0)
         leftLeg.rotation.set(-0.49 * Math.sin(pitchT * Math.PI), 0, 0)
         rightLeg.rotation.set(0.38 * Math.sin(pitchT * Math.PI), 0, 0)
@@ -696,60 +880,109 @@ export function createPitcherActor(
         rightForearm.rotation.set(0, 0, 0)
         rightHand.rotation.set(0, 0, 0)
         head.rotation.set(0, 0, 0)
+        capGroup.rotation.set(effectiveProfile.capTilt, 0, 0)
         leftArm.rotation.set(pIdle * 2.0, 0, 0)
         leftLeg.rotation.set(0, 0, 0)
         rightLeg.rotation.set(0, 0, 0)
       }
+      updateRageEffects(0, false, animTick, 0, false)
       return
     }
 
-    // Plan-driven delivery with readable pitch tells
-    const stuff = plan.stuff
-    const speedMult = clamp(plan.speed || 1, 0.75, 1.35)
-    const releaseTick = stuff === 'stall' ? 54 : clamp(Math.round(42 / Math.pow(speedMult, 0.35)), 34, 48)
+    // Plan-driven (or enraged) delivery with readable pitch tells, rage stare-down & beanball aim
+    const stuff: Stuff = plan?.stuff ?? 'fastball'
+    const speedMult = clamp(plan?.speed || 1, 0.75, 1.35)
+    const releaseTick = bean ? 40 : stuff === 'stall' ? 54 : clamp(Math.round(42 / Math.pow(speedMult, 0.35)), 34, 48)
     const baseX = batting && !previewActive ? 0 : -1.02
 
     if (frame.tick === 0) {
-      const pBreath = reduced ? 0 : Math.sin(animTick * 0.04 + 0.7) * 0.022
-      const fidget = reduced ? 0 : effectiveProfile.fidget
+      const pBreath = reduced ? 0 : Math.sin(animTick * (0.04 + effRage * 0.09) + 0.7) * (0.022 + effRage * 0.026)
+      const fidget = reduced ? 0 : effectiveProfile.fidget * (1 - effRage)
       const glance = fidget > 0 ? Math.sin(animTick * 0.09) * 0.28 * fidget : 0
       const shiftX = fidget > 0 ? Math.sin(animTick * 0.055) * 0.075 * fidget : 0
       const footTap = fidget > 0 ? Math.max(0, Math.sin(animTick * 0.22)) * 0.14 * fidget : 0
-      root.position.set(baseX + shiftX, 0, -15.4)
-      root.rotation.set(0, 0, 0)
-      body.position.set(0, pBreath, 0)
-      body.rotation.set(0.06 + (level >= 3 ? 0.05 : 0), glance * 0.25, shiftX * 0.55)
-      head.rotation.set(level >= 3 ? 0.06 : 0, glance, 0)
-      leftArm.rotation.set(-0.22 + pBreath * 1.6, 0, 0)
-      rightArm.rotation.set(-0.22 - pBreath * 1.6, 0, 0)
-      rightForearm.rotation.set(-0.25, 0, 0)
-      rightHand.rotation.set(0, 0, 0)
-      leftLeg.rotation.set(-footTap, 0, 0)
-      rightLeg.rotation.set(0, 0, 0)
+
+      // Rage stare-down, stomping, clenched tight ball grip, and batter lock-on
+      const stompCycle = reduced ? 0.65 : ((animTick * (0.014 + effRage * 0.018)) % 1 + 1) % 1
+      const stompActive = effRage > 0.3
+      const stompLift = stompActive && stompCycle < 0.42 ? Math.sin((stompCycle / 0.42) * Math.PI) * effRage : 0
+      const stompSlam = stompActive && stompCycle >= 0.42 && stompCycle < 0.62 ? (1 - (stompCycle - 0.42) / 0.2) * effRage : 0
+      const tremor = reduced ? 0 : Math.sin(animTick * 0.62) * 0.032 * effRage * effRage
+      const stareBatter = smoothstep(effRage, 0.55, 1) * -0.18
+
+      root.position.set(baseX + shiftX, 0, -15.4 + effRage * 0.16)
+      root.rotation.set(0, stareBatter * 0.65, 0)
+      body.position.set(0, pBreath - stompSlam * 0.09 - effRage * 0.04, 0)
+      body.rotation.set(
+        0.06 + (level >= 3 ? 0.05 : 0) + effRage * 0.24 + stompSlam * 0.12,
+        glance * 0.25 + stareBatter * 0.35,
+        shiftX * 0.55 + tremor,
+        'YXZ',
+      )
+      head.rotation.set((level >= 3 ? 0.06 : 0) + effRage * 0.14, glance + stareBatter, -tremor * 0.8)
+      capGroup.rotation.set(effectiveProfile.capTilt + effRage * 0.16, 0, 0)
+
+      // Tighter grip: arms pulled in hard across chest, throwing forearm cocked & clenched
+      const grip = smoothstep(effRage, 0.2, 1)
+      leftArm.rotation.set(-0.22 - grip * 0.72 + pBreath * 1.6, 0, grip * 0.36)
+      rightArm.rotation.set(-0.22 - grip * 0.88 - pBreath * 1.6, 0, -grip * 0.42 + tremor * 2.5, 'YXZ')
+      rightForearm.rotation.set(-0.25 - grip * 0.85, 0, grip * 0.25)
+      rightHand.rotation.set(-grip * 0.55, 0, tremor * 4)
+
+      leftLeg.rotation.set(-footTap - stompLift * 0.92, 0, 0)
+      rightLeg.rotation.set(stompSlam * 0.18, 0, 0)
+      updateRageEffects(rage, bean, animTick, stompSlam, true)
       return
     }
 
     if (frame.tick <= releaseTick) {
       const t = clamp(frame.tick / releaseTick, 0, 1)
+      if (bean) {
+        // Unmistakable beanball delivery: turns body & head squarely at the batter (-X), crow-hops diagonally, fires head-high heater!
+        const wind = smoothstep(t, 0, 0.4)
+        const charge = smoothstep(t, 0.36, 0.96)
+        const aimAngle = -0.34 // Visually angled straight at left batter's box (-1.28, 0.24)
+        root.position.set(
+          (batting ? 0 : t - 1) - 0.58 * charge,
+          0.14 * Math.sin(clamp((t - 0.25) / 0.45, 0, 1) * Math.PI),
+          -15.4 + 2.05 * charge,
+        )
+        root.rotation.set(0, lerp(-0.14, aimAngle, smoothstep(t, 0, 0.65)), 0)
+        body.position.set(0, 0.08 * wind * (1 - charge) - 0.06 * charge, 0)
+        body.rotation.set(-0.22 * wind + 0.58 * charge, 0.46 * wind - 0.38 * charge, -0.14 * charge, 'YXZ')
+        head.rotation.set(-body.rotation.x * 0.68 + 0.12, -body.rotation.y * 0.7 - 0.14, 0)
+        capGroup.rotation.set(effectiveProfile.capTilt + 0.16, 0, 0)
+        leftLeg.rotation.set(-1.32 * wind * (1 - charge * 0.65) - 0.52 * charge, 0, 0)
+        rightLeg.rotation.set(0.55 * charge, 0, 0)
+        // Glove points directly at the batter before snapping back; throwing arm blasts straight at head height!
+        leftArm.rotation.set(-1.45 * wind * (1 - charge * 0.5) - 0.35 * charge, 0, -0.25 * wind)
+        rightArm.rotation.set(lerp(-0.2, -2.9, wind) + charge * 2.18, 0, 0.16 * wind - 0.22 * charge, 'YXZ')
+        rightForearm.rotation.set(-0.55 * wind * (1 - charge), 0, 0)
+        rightHand.rotation.set(-0.35 * charge, 0, 0)
+        updateRageEffects(rage, true, animTick, charge > 0.7 ? (1 - charge) * 3 : 0, true)
+        return
+      }
+
       const p = poseDelivery(stuff, t, effectiveProfile.tellAmp, effectiveProfile.tellDelay)
       root.position.set((batting ? 0 : t - 1) + p.strideX, 0, -15.4 + p.strideZ)
       root.rotation.set(0, 0, 0)
       body.position.set(0, p.bodyY, 0)
-      body.rotation.set(p.bodyRx, p.bodyRy, p.bodyRz, 'YXZ')
-      head.rotation.set(p.headRx, p.headRy, 0)
+      body.rotation.set(p.bodyRx + effRage * 0.08, p.bodyRy, p.bodyRz, 'YXZ')
+      head.rotation.set(p.headRx + effRage * 0.08, p.headRy, 0)
+      capGroup.rotation.set(effectiveProfile.capTilt + effRage * 0.14, 0, 0)
       leftLeg.rotation.set(p.lLegRx, 0, 0)
       rightLeg.rotation.set(p.rLegRx, 0, 0)
       leftArm.rotation.set(p.lArmRx, 0, p.lArmRz)
       rightArm.rotation.set(p.rArmRx, p.rArmRy, p.rArmRz, 'YXZ')
       rightForearm.rotation.set(p.elbowRx, 0, p.elbowRz)
       rightHand.rotation.set(p.handRx, 0, p.handRz)
+      updateRageEffects(rage, false, animTick, 0, effRage >= 0.25)
       return
     }
 
     // Post-release follow-through -> hold finish briefly, then skip aside on ordinary balls up the middle
     const endPose = poseDelivery(stuff, 1, effectiveProfile.tellAmp, effectiveProfile.tellDelay)
     const follow = clamp((frame.tick - releaseTick) / 28, 0, 1)
-    // Skip further aside if a batted ball comes straight back through the box (when not hit)
     const battedBack =
       frame.ballVel !== undefined &&
       frame.ballVel.z < -4 &&
@@ -759,20 +992,23 @@ export function createPitcherActor(
     const dodgeDir = frame.ball.x >= 0 ? -1 : 1
     const skip = battedBack ? smoothstep(frame.ball.z, -2, -11) : 0
 
-    const settleX = lerp(endPose.strideX, -1.55, follow) + dodgeDir * skip * 1.15
-    const settleZ = lerp(-15.4 + endPose.strideZ, MOUND.z, follow)
+    const startX = bean ? -0.58 : endPose.strideX
+    const startZ = bean ? -13.35 : -15.4 + endPose.strideZ
+    const settleX = lerp(startX, -1.55, follow) + dodgeDir * skip * 1.15
+    const settleZ = lerp(startZ, MOUND.z, follow)
     const pIdle = follow >= 1 && !reduced ? Math.sin(animTick * 0.042 + 0.8) * 0.022 : 0
 
     root.position.set(settleX, skip * 0.14, settleZ)
-    root.rotation.set(0, follow * 0.35 - dodgeDir * skip * 0.45, 0)
+    root.rotation.set(0, lerp(bean ? -0.34 : 0, 0.35, follow) - dodgeDir * skip * 0.45, 0)
     body.position.set(0, lerp(endPose.bodyY, pIdle, follow), 0)
     body.rotation.set(
-      lerp(endPose.bodyRx, 0.05, follow),
+      lerp(endPose.bodyRx, 0.05 + effRage * 0.1, follow),
       lerp(endPose.bodyRy, 0, follow),
       lerp(endPose.bodyRz, dodgeDir * skip * 0.28, follow),
       'YXZ',
     )
-    head.rotation.set(lerp(endPose.headRx, 0, follow), lerp(endPose.headRy, 0, follow), 0)
+    head.rotation.set(lerp(endPose.headRx, effRage * 0.1, follow), lerp(endPose.headRy, 0, follow), 0)
+    capGroup.rotation.set(effectiveProfile.capTilt + effRage * 0.12, 0, 0)
     leftLeg.rotation.set(lerp(endPose.lLegRx, -skip * 0.55, follow), 0, 0)
     rightLeg.rotation.set(lerp(endPose.rLegRx, skip * 0.55, follow), 0, 0)
     leftArm.rotation.set(lerp(endPose.lArmRx, pIdle * 2 - skip * 0.7, follow), 0, lerp(endPose.lArmRz, -skip * 0.5, follow))
@@ -784,6 +1020,7 @@ export function createPitcherActor(
     )
     rightForearm.rotation.set(lerp(endPose.elbowRx, 0, follow), 0, lerp(endPose.elbowRz, 0, follow))
     rightHand.rotation.set(lerp(endPose.handRx, 0, follow), 0, lerp(endPose.handRz, 0, follow))
+    updateRageEffects(rage, bean, animTick, 0, effRage >= 0.4 && follow < 0.8)
   }
 
   const aftermath: PitcherActor['aftermath'] = () => {
