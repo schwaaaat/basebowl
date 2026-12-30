@@ -288,11 +288,15 @@ export function renderFeature(c:CanvasRenderingContext2D,index:number,n:number){
       const x=j*73-17
       box(x,7,70,193,'#152435')
       box(x+4,12,61,185,vertical(12,200,'#57788d','#11202b'))
-      box(x+12,51,46,71,'#a8a79b')
-      box(x+17,57,36,18,ink)
-      label('PHONE',x+35,66,10,white,33,mono)
-      for(let i=0;i<12;i++)box(x+31+7*(i%3),82+8*Math.floor(i/3),5,6,ink)
-      path('M'+(x+21)+' 83 q-9 11 0 25',null,ink,6)
+      if(j!==1){
+        transform(j===0?23:0,0)
+        box(x+12,51,46,71,'#a8a79b')
+        box(x+17,57,36,18,ink)
+        label('PHONE',x+35,66,10,white,33,mono)
+        for(let i=0;i<12;i++)box(x+31+7*(i%3),82+8*Math.floor(i/3),5,6,ink)
+        if(j!==0)path('M'+(x+21)+' 83 q-9 11 0 25',null,ink,6)
+        end()
+      }
       line(x+10,17,x+47,17,'#b1eefa',3)
       line(x,200,x-55,300,'#aceffc44',2)
     }
@@ -305,12 +309,20 @@ export function renderFeature(c:CanvasRenderingContext2D,index:number,n:number){
       oval(x,y-30,6,7,gold)
     }
     escort(x+49,118)
-    const turn=at(5.1,.7)
-    transform(111,112,1,-.13+.17*turn)
-    ball(0,0,44,0,'#4a6273')
-    for(let i=0;i<4;i++)line(-34,-13+i*10,34,-13+i*10,'#9cbebe',4)
-    if(turn>0){
-      transform(-36+43*turn,0,turn)
+    const turn=at(5.1,.7),yaw=(1-turn)*2.65+.16
+    const caller=92+19*turn
+    transform(caller,112,1,-.13+.17*turn)
+    // The rear hemisphere has no finger holes. Rotate the cap and glasses
+    // around the same axis so the caller turns over his right shoulder.
+    oval(0,0,44,44,radial(-16,-26,68,'#b4d3de','#4a6273','#19253a',ink),ink,3)
+    for(let i=0;i<5;i++){
+      const y=3+i*8,w=Math.sqrt(41*41-y*y)
+      path('M'+(-w)+' '+y+' Q0 '+(y+9)+' '+w+' '+y,null,'#9cbebe',4)
+    }
+    const facing=Math.max(0,cos(yaw))
+    if(facing>0){
+      transform(43*sin(yaw),0)
+      c.scale(facing,1)
       for(const d of [-1,1])oval(d*16,-6,15,11,ink,'#98886c',2)
       line(-5,-7,5,-7,ink,5)
       if(t>=5.8&&t<6.87){
@@ -323,11 +335,27 @@ export function renderFeature(c:CanvasRenderingContext2D,index:number,n:number){
       }
       end()
     }
-    path('M-43 -18 Q-37 -61 20 -43 L40 -23 L-43 -16Z','#252736',ink,3)
-    line(-34,-19,-57+106*turn,-19,ink,8)
+    path('M-43 -18 Q-40 -51 0 -51 Q37 -51 43 -18 Q0 -11 -43 -18Z','#252736',ink,3)
+    path('M0 -50 Q18 -40 19 -18 M0 -50 Q-18 -40 -19 -18',null,'#485464',1.6)
+    oval(0,-51,5,2,ink)
+    if(cos(yaw)<0){
+      transform(-31*sin(yaw),-19)
+      c.scale(-cos(yaw),1)
+      path('M-15 1 Q-13 -15 0 -15 Q13 -15 15 1Z','#68808c',ink,2)
+      box(-15,-5,30,6,ink)
+      for(let i=-2;i<=2;i++)oval(i*5,-2,1,1,'#a9c0c6')
+      end()
+    }
+    const brim=sin(yaw)
+    line(8*brim,-18,58*brim+24*facing,-18,ink,7)
     end()
-    path('M54 98 Q47 222 85 115',null,ink,3)
-    line(78,91,82,127,ink,10)
+    const receiver=caller-38-13*turn
+    path('M41 115 Q24 213 '+receiver+' 125',null,ink,3)
+    transform(receiver,108+17*turn,1,-.24-.38*turn)
+    path('M0 -18 Q-12 0 0 18',null,ink,9)
+    for(const d of [-1,1])oval(0,d*18,8,7,'#273649',ink,3)
+    oval(-8,3,9,11,white,ink,2)
+    end()
     const fall=at(6.87,.86)
     transform(x-24*fall,203,1,1.48*fall)
     pin(0,0,1.09,age>=0?'dead':'look')
@@ -336,7 +364,7 @@ export function renderFeature(c:CanvasRenderingContext2D,index:number,n:number){
     end()
     escort(x+75,173)
     const aim=at(5.14,.66)-.78*at(7.12,.56)
-    transform(133,136,1,1.37*(1-aim)-.32*aim-.22*Math.max(0,sin(Math.PI*sat(age/.26))))
+    transform(caller+22,136,1,1.37*(1-aim)-.32*aim-.22*Math.max(0,sin(Math.PI*sat(age/.26))))
     line(0,0,38,0,ink,12)
     box(31,-8,33,11,ink);box(35,-1,10,17,ink)
     oval(35,5,10,10,white,ink,2)
