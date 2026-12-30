@@ -6,6 +6,9 @@ import {court,renderCourt} from './court'
 import {transit,renderTransit} from './transit'
 import {diner,renderDiner} from './diner'
 import {vegas,renderVegas} from './vegas'
+import {jungle,renderJungle} from './jungle'
+import {plunder,renderPlunder} from './plunder'
+import {tabloid,renderTabloid} from './tabloid'
 import type {Foley} from './foley'
 
 export type Cue = 'clear'|'foul'|'death'|'homer'|'out'|'safe'|'split'|'dive'|'turkey'|'cleanExit'|'fielderDown'|'miss'|'whiff'
@@ -26,6 +29,9 @@ const shows=[
   pack('Road Reels',transit,renderTransit),
   pack('Last Orders',diner,renderDiner),
   pack('House Rules',vegas,renderVegas),
+  pack('Wild Kingdom',jungle,renderJungle),
+  pack('High Treason',plunder,renderPlunder),
+  pack('Prime Time',tabloid,renderTabloid),
 ]
 // Interleave the production units. Seeing the same ruling several times in a
 // row should still change the art direction and type of joke.
