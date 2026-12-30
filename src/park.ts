@@ -34,6 +34,7 @@ import { ArtRegistry, createParkTextures, tabWidth, timingColors, timingStops, t
 import { createFieldIdentity } from './parkIdentity'
 import { createRunnerActor } from './runnerActor'
 import { createBatterActor } from './batterActor'
+import { createPitcherActor } from './pitcherActor'
 import { createParkEffects } from './parkEffects'
 import { ARROW_PLATEAU_TICKS, ARROW_TARGET_Z, computeReleaseVisual, type ReleaseVisual } from './laneTiming'
 
@@ -1126,14 +1127,7 @@ export function createPark(low: boolean): Park {
   scene.add(fielderCapShadow)
 
   // Pitcher at top of center lane
-  const pitcher = createHumanoidRig(
-    reg,
-    textures,
-    { role:'pitcher', jersey: 0x172b45, pants: 0xd8dde5, accent: 0xc92a35, cap: 0x172b45, skin: 0xdca57c },
-    low,
-  )
-  pitcher.root.position.set(0, 0, -15.2)
-  scene.add(pitcher.root)
+  const pitcher = createPitcherActor(scene, reg, textures, low)
 
   // --- 3 Pooled Base Occupant Slots (1st / 2nd / 3rd: Living Baserunner OR Deadpan Memorial Cap) ---
   const mourningRingGeo = reg.geo(new T.RingGeometry(0.32, 0.48, low ? 14 : 22))
@@ -1628,6 +1622,7 @@ export function createPark(low: boolean): Park {
     crew.clear()
     fieldIdentity.reset()
     effects.reset()
+    pitcher.reset()
     ump.root.position.x = 0.32
     batter.hat.visible = slugger.bat.visible = true
     batter.root.rotation.y = Math.PI*.52
@@ -2279,16 +2274,25 @@ export function createPark(low: boolean): Park {
                       ? 0xffdc42
                       : 0xffac62,
       )
-      if (!hasContact && !insideTrailActive && Math.abs(spin)>.04) trailMat.color.setHex(0x54dbff)
-      trailMat.opacity = cleanComet ? .96 : spareInFlight ? .86 : hasContact ? .66+.24*contactQuality : .52
+      const planStuff = frame.plan?.stuff
+      const planBreak = frame.plan?.breakX ?? 0
+      const planBean = Boolean(frame.plan?.bean)
+      if (!hasContact && !insideTrailActive) {
+        if (planBean) trailMat.color.setHex(0xff3046)
+        else if (planStuff === 'curve') trailMat.color.setHex(0x52dcff)
+        else if (planStuff === 'slider') trailMat.color.setHex(0x7ef2ff)
+        else if (Math.abs(spin) > 0.04) trailMat.color.setHex(0x54dbff)
+      }
+      trailMat.opacity = cleanComet ? .96 : spareInFlight ? .86 : hasContact ? .66+.24*contactQuality : planBean ? .62 : .52
       const weightWidth = frameWeight === 16 ? 1.24 : frameWeight === 8 ? 0.9 : 1.0
       const radius = (spareInFlight ? .21 : (.145+.085*contactQuality+.055*Math.min(1,ballAlt))) * weightWidth * (cleanComet ? 1.42 : 1.0)
+      const effectiveBend = Math.abs(planBreak) > 0.02 ? clamp(planBreak * 0.42, -0.55, 0.55) : spin * 0.22
       for (let i=0;i<trailSize;i++) {
         const idx = (trailHead-i+TRAIL_COUNT)%TRAIL_COUNT
         const tp = trailPos[idx]
         const a = trailPos[(idx+1)%TRAIL_COUNT]
         const dx = i ? a.x-tp.x : bdx, dz = i ? a.z-tp.z : bdz
-        const bend = hasContact ? 0 : spin*.22*(i/trailSize)**2
+        const bend = hasContact ? 0 : effectiveBend*(i/trailSize)**2
         const r = radius*(1-i/trailSize)
         const scale = r/Math.max(.001,Math.hypot(dx,dz))
         trailVertices.setXYZ(i*4,tp.x+bend+dz*scale,tp.y,tp.z-dx*scale)
@@ -2539,42 +2543,8 @@ export function createPark(low: boolean): Park {
       slot.living.leftArm.rotation.x = slot.living.rightArm.rotation.x = -.38-readyBounce*2
     }
 
-    // --- 9. Pitcher Delivery, Step-Aside & Subtle Idle Life ---
-    const pitchT = clamp(frame.tick / Math.max(1, CONTACT * 0.22), 0, 1)
-    if (frame.tick === 0) {
-      // Ready on the rubber with calm athletic breathing before delivery
-      const pBreath = Math.sin(animTick * 0.04 + 0.7) * 0.022
-      pitcher.root.position.set(batting && !lane.guide.visible ? 0 : -1.02, 0, -15.4)
-      pitcher.root.rotation.y = 0
-      pitcher.body.position.y = pBreath
-      pitcher.body.rotation.x = 0.06
-      pitcher.leftArm.rotation.x = -0.14 + pBreath * 1.6
-      pitcher.rightArm.rotation.x = -0.14 - pBreath * 1.6
-      pitcher.leftLeg.rotation.x = 0
-      pitcher.rightLeg.rotation.x = 0
-    } else if (frame.tick < 42) {
-      pitcher.root.position.set(batting ? 0 : pitchT-1, 0, -15.4 + pitchT * 1.35)
-      pitcher.root.rotation.y = 0
-      pitcher.body.position.y = 0
-      pitcher.body.rotation.x = Math.sin(pitchT * Math.PI) * 0.45
-      pitcher.rightArm.rotation.x = -.14+1.37*Math.sin(pitchT*Math.PI)-1.34*pitchT
-      pitcher.head.rotation.x = -pitcher.body.rotation.x*.7
-      pitcher.leftArm.rotation.x = -0.35 * Math.sin(pitchT * Math.PI)
-      pitcher.leftLeg.rotation.x = -.49*Math.sin(pitchT*Math.PI)
-      pitcher.rightLeg.rotation.x = .38*Math.sin(pitchT*Math.PI)
-    } else {
-      const aside = clamp((frame.tick - 42) / 36, 0, 1)
-      const pIdle = aside >= 1 ? Math.sin(animTick * 0.042 + 0.8) * 0.022 : 0
-      pitcher.root.position.set(-1.55 * aside, 0, -14.05 - 1.15 * aside)
-      pitcher.root.rotation.y = aside * 0.35
-      pitcher.body.position.y = pIdle
-      pitcher.body.rotation.x = 0.05 * aside
-      pitcher.rightArm.rotation.x = -1.48*(1-aside)**2-pIdle*2
-      pitcher.head.rotation.x = 0
-      pitcher.leftArm.rotation.x = pIdle * 2.0
-      pitcher.leftLeg.rotation.x = 0
-      pitcher.rightLeg.rotation.x = 0
-    }
+    // --- 9. Pitcher Delivery, Tells, Step-Aside & Subtle Idle Life ---
+    pitcher.update(frame, { dt, animTick, batting, previewActive: lane.guide.visible })
 
     // --- 10. Particles, Shockwaves, Foul Gutter Glow, Crowd Wave & Scoreboard Life ---
     let chips = 0
@@ -2714,6 +2684,15 @@ export function createPark(low: boolean): Park {
       pachinkoCombo,
       isCleanExit && hasContact && !spareInFlightNow,
     )
+    const seamInFlight =
+      !windupHoldBall &&
+      !hasContact &&
+      !frame.play &&
+      Boolean(frame.plan) &&
+      frame.tick > 0 &&
+      targetBallZ > -14.8 &&
+      targetBallZ < 2.2
+    effects.updatePitchSeam(seamInFlight, ballMesh.position, frame.plan, animTick)
     effects.step(dt)
     syncFieldLighting(dt)
   }
@@ -2736,6 +2715,7 @@ export function createPark(low: boolean): Park {
       lastAftermathSec < 0 || safeSec < lastAftermathSec ? 0 : clamp(safeSec - lastAftermathSec, 0, 0.08)
     lastAftermathSec = safeSec
     officiate(frame.play,safeSec)
+    pitcher.aftermath(frame,safeSec)
     crew.animate(safeSec,frame.play?.result==='death')
     if (crew.scoring()) ump.root.position.x = 0.32+2.35*T.MathUtils.smoothstep(safeSec,.44,1.22)
     if (fielderKoActive) {
@@ -2785,5 +2765,5 @@ export function createPark(low: boolean): Park {
     syncFieldLighting(0)
   }
 
-  return { scene, update, aftermath, setInning, setBoard, setPlayMode, setPitchPreview, setDeadFans:stadium.setDeadFans, setBrokenLights, dispose }
+  return { scene, update, aftermath, setInning, setBoard, setPlayMode, setPitchPreview, setDeadFans:stadium.setDeadFans, setBrokenLights, setPitcher: pitcher.setLook, dispose }
 }

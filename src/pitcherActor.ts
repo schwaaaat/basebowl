@@ -1,0 +1,794 @@
+import * as T from 'three'
+import {
+  CONTACT,
+  MOUND,
+  type Frame,
+  type Level,
+  type PitcherLook,
+  type Stuff,
+} from './contracts'
+import type { ArtRegistry, ParkTextures } from '../art/textures'
+
+const { clamp, lerp, smoothstep } = T.MathUtils
+
+const DEFAULT_LOOK: PitcherLook = {
+  number: 7,
+  level: 1,
+  jersey: 0x172b45,
+  trim: 0xc92a35,
+  cap: 0x172b45,
+  rage: 0,
+}
+
+type ColorTag = 'jersey' | 'trim' | 'cap' | 'pants' | 'skin' | 'dark' | 'piping' | 'glove' | 'lace' | 'gold'
+
+type DynamicPart = {
+  mesh: T.Mesh
+  tags: Uint8Array
+  shades: Float32Array
+}
+
+const TAG_LIST: readonly ColorTag[] = [
+  'jersey',
+  'trim',
+  'cap',
+  'pants',
+  'skin',
+  'dark',
+  'piping',
+  'glove',
+  'lace',
+  'gold',
+]
+const TAG_INDEX: Record<ColorTag, number> = {
+  jersey: 0,
+  trim: 1,
+  cap: 2,
+  pants: 3,
+  skin: 4,
+  dark: 5,
+  piping: 6,
+  glove: 7,
+  lace: 8,
+  gold: 9,
+}
+
+class TintedParts {
+  private positions: number[] = []
+  private normals: number[] = []
+  private colors: number[] = []
+  private tags: number[] = []
+  private shades: number[] = []
+  private index: number[] = []
+  private transform = new T.Object3D()
+  private normal = new T.Matrix3()
+  private vec = new T.Vector3()
+  private cube = new T.BoxGeometry()
+  private oval = new T.SphereGeometry(0.5, 10, 7)
+
+  add(
+    tag: ColorTag,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    rx = 0,
+    ry = 0,
+    rz = 0,
+    shape: T.BufferGeometry = this.cube,
+    shade = 1,
+  ) {
+    const m = this.transform
+    m.position.set(x, y, z)
+    m.scale.set(w, h, d)
+    m.rotation.set(rx, ry, rz, 'YXZ')
+    m.updateMatrix()
+    this.normal.getNormalMatrix(m.matrix)
+    const offset = this.positions.length / 3
+    const { position, normal } = shape.attributes
+    const tIdx = TAG_INDEX[tag]
+    for (let i = 0; i < position.count; i++) {
+      const v = this.vec.fromBufferAttribute(position, i).applyMatrix4(m.matrix)
+      this.positions.push(v.x, v.y, v.z)
+      v.fromBufferAttribute(normal, i).applyNormalMatrix(this.normal)
+      this.normals.push(v.x, v.y, v.z)
+      this.colors.push(1, 1, 1)
+      this.tags.push(tIdx)
+      this.shades.push(shade)
+    }
+    const indices = shape.index
+    for (let i = 0; i < (indices?.count ?? position.count); i++) {
+      this.index.push(offset + (indices?.getX(i) ?? i))
+    }
+  }
+
+  round(
+    tag: ColorTag,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    shade = 1,
+  ) {
+    this.add(tag, x, y, z, w, h, d, 0, 0, 0, this.oval, shade)
+  }
+
+  bake(reg: ArtRegistry, mat: T.Material, low: boolean): DynamicPart {
+    const g = reg.geo(new T.BufferGeometry())
+    g.setAttribute('position', new T.Float32BufferAttribute(this.positions, 3))
+    g.setAttribute('normal', new T.Float32BufferAttribute(this.normals, 3))
+    const colAttr = new T.Float32BufferAttribute(this.colors, 3)
+    colAttr.setUsage(T.DynamicDrawUsage)
+    g.setAttribute('color', colAttr)
+    g.setIndex(this.index)
+    const tags = new Uint8Array(this.tags)
+    const shades = new Float32Array(this.shades)
+    this.positions.length = 0
+    this.normals.length = 0
+    this.colors.length = 0
+    this.tags.length = 0
+    this.shades.length = 0
+    this.index.length = 0
+    const mesh = new T.Mesh(g, mat)
+    mesh.castShadow = !low
+    return { mesh, tags, shades }
+  }
+
+  dispose() {
+    this.cube.dispose()
+    this.oval.dispose()
+  }
+}
+
+function makeNumberPlate(reg: ArtRegistry): {
+  texture?: T.CanvasTexture
+  draw: (num: number, jersey: number, trim: number) => void
+} {
+  if (typeof document === 'undefined') {
+    return { draw: () => {} }
+  }
+  const canvas = document.createElement('canvas')
+  canvas.width = 128
+  canvas.height = 128
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return { draw: () => {} }
+  const texture = new T.CanvasTexture(canvas)
+  texture.colorSpace = T.SRGBColorSpace
+  reg.tex(texture)
+
+  const hex = (n: number) => '#' + (n & 0xffffff).toString(16).padStart(6, '0')
+  let lastKey = ''
+
+  const draw = (num: number, jersey: number, trim: number) => {
+    const n = Math.max(0, Math.min(99, Math.round(num)))
+    const key = `${n}:${jersey}:${trim}`
+    if (key === lastKey) return
+    lastKey = key
+
+    ctx.clearRect(0, 0, 128, 128)
+    // Choose bright cream or dark ink outline for crisp readability on any jersey color
+    const r = (jersey >> 16) & 255
+    const g = (jersey >> 8) & 255
+    const b = jersey & 255
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b
+    const outline = lum < 115 ? '#0b1420' : '#182433'
+    const fill = lum < 115 ? '#fff3d6' : '#0f1c2e'
+
+    const text = String(n)
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = text.length > 1 ? '900 76px Impact, "Arial Narrow", sans-serif' : '900 84px Impact, "Arial Narrow", sans-serif'
+    ctx.lineJoin = 'round'
+    // Trim outer shadow glow so jersey number pops cleanly on 390px phone screens
+    ctx.strokeStyle = hex(trim)
+    ctx.lineWidth = 14
+    ctx.strokeText(text, 64, 68)
+    ctx.strokeStyle = outline
+    ctx.lineWidth = 7
+    ctx.strokeText(text, 64, 68)
+    ctx.fillStyle = fill
+    ctx.fillText(text, 64, 68)
+    texture.needsUpdate = true
+  }
+
+  return { texture, draw }
+}
+
+/** Build proportions that scale from nervous Rookie (0) to imposing Legend (4). */
+function buildProfile(level: Level, customLook: boolean) {
+  if (!customLook) {
+    return {
+      height: 1,
+      width: 1,
+      shoulders: 1,
+      armBulk: 1,
+      headScale: 1,
+      capTilt: 0,
+      fidget: 0,
+      tellAmp: 1,
+      tellDelay: 0,
+    }
+  }
+  const t = level / 4
+  return {
+    height: lerp(0.91, 1.19, t),
+    width: lerp(0.86, 1.24, t),
+    shoulders: lerp(0.86, 1.32, t),
+    armBulk: lerp(0.88, 1.24, t),
+    headScale: lerp(1.06, 0.94, t),
+    capTilt: lerp(-0.09, 0.12, t),
+    fidget: level === 0 ? 1 : level === 1 ? 0.35 : 0,
+    // Harder levels disguise the tell more, but never below 48% readability.
+    tellAmp: 1 - level * 0.13,
+    tellDelay: level * 0.04,
+  }
+}
+
+export type PitcherActor = {
+  root: T.Group
+  setLook: (look: PitcherLook) => void
+  reset: () => void
+  update: (
+    frame: Frame,
+    opts: {
+      dt: number
+      animTick: number
+      batting: boolean
+      previewActive: boolean
+    },
+  ) => void
+  aftermath: (frame: Frame, seconds: number) => void
+}
+
+export function createPitcherActor(
+  scene: T.Scene,
+  reg: ArtRegistry,
+  textures: ParkTextures,
+  low: boolean,
+): PitcherActor {
+  const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const fabric = reg.mat(
+    low
+      ? new T.MeshLambertMaterial({ vertexColors: true })
+      : new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.61 }),
+  )
+
+  const root = new T.Group()
+  root.name = 'Pitcher'
+  root.position.set(MOUND.x, MOUND.y, -15.4)
+  scene.add(root)
+
+  const body = new T.Group()
+  root.add(body)
+
+  const parts = new TintedParts()
+  const dynamicParts: DynamicPart[] = []
+  const mountPart = (parent: T.Group) => {
+    const dp = parts.bake(reg, fabric, low)
+    parent.add(dp.mesh)
+    dynamicParts.push(dp)
+    return dp.mesh
+  }
+
+  // Legs (same grounded foot y=0 geometry as createHumanoidRig)
+  const makeLeg = (side: number) => {
+    const thighGeo = new T.CylinderGeometry(0.55, 0.44, 1, 9)
+    parts.add('pants', 0, -0.17, 0, 0.245, 0.51, 0.27, 0, 0, 0, thighGeo)
+    thighGeo.dispose()
+    parts.add('cap', 0, -0.56, 0, 0.163, 0.34, 0.19)
+    parts.add('piping', 0, -0.51, 0, 0.17, 0.065, 0.2)
+    parts.add('pants', 0, -0.62, 0.098, 0.095, 0.15, 0.01)
+    parts.round('dark', 0, -0.75, 0.054, 0.235, 0.155, 0.38)
+    parts.add('trim', 0, -0.805, 0.055, 0.206, 0.035, 0.32)
+    for (const toe of [-0.055, 0.16]) parts.add('dark', 0, -0.831, toe, 0.19, 0.018, 0.04)
+    parts.add('piping', 0, -0.707, 0.149, 0.14, 0.022, 0.056)
+    const mesh = mountPart(body)
+    mesh.position.set(side * 0.155, 0.84, 0)
+    return mesh
+  }
+  const leftLeg = makeLeg(-1)
+  const rightLeg = makeLeg(1)
+
+  // Torso (upperChest group allows shoulder breadth to scale cleanly by level)
+  const torsoGroup = new T.Group()
+  body.add(torsoGroup)
+  const shirtGeo = new T.CylinderGeometry(0.365, 0.265, 0.72, 12)
+  parts.add('jersey', 0, 1.2, 0, 1, 1, 0.62, 0, 0, 0, shirtGeo)
+  shirtGeo.dispose()
+  parts.round('jersey', 0, 1.515, 0, 0.77, 0.235, 0.445)
+  parts.add('dark', 0, 0.88, 0, 0.56, 0.084, 0.35)
+  parts.add('gold', 0, 0.88, 0.18, 0.1, 0.064, 0.023)
+  parts.round('piping', 0, 1.595, 0, 0.385, 0.078, 0.326)
+  // Front trim placket & shoulder piping
+  parts.add('trim', 0, 1.27, 0.204, 0.032, 0.51, 0.026)
+  parts.add('trim', 0.145, 1.41, 0.196, 0.17, 0.072, 0.036)
+  mountPart(torsoGroup)
+
+  // Front & back jersey number plates (1 shared texture, 2 tiny decals)
+  const numSurface = makeNumberPlate(reg)
+  const numMat = reg.mat(
+    new T.MeshBasicMaterial({
+      map: numSurface.texture ?? null,
+      color: numSurface.texture ? 0xffffff : 0xffefd2,
+      transparent: true,
+      alphaTest: 0.18,
+      depthWrite: false,
+    }),
+  )
+  const numGeo = reg.geo(new T.PlaneGeometry(0.34, 0.34))
+  const frontNum = new T.Mesh(numGeo, numMat)
+  frontNum.position.set(0, 1.26, 0.238)
+  frontNum.renderOrder = 2
+  const backNum = new T.Mesh(numGeo, numMat)
+  backNum.position.set(0, 1.28, -0.228)
+  backNum.rotation.y = Math.PI
+  backNum.renderOrder = 2
+  torsoGroup.add(frontNum, backNum)
+
+  // Left arm (glove hand)
+  const leftArm = new T.Group()
+  leftArm.position.set(-0.385, 1.5, 0)
+  body.add(leftArm)
+  parts.round('jersey', 0, -0.07, 0, 0.25, 0.365, 0.3)
+  parts.add('trim', 0, -0.195, 0, 0.218, 0.067, 0.238)
+  parts.add('skin', 0, -0.36, 0.023, 0.152, 0.34, 0.162, -0.135)
+  parts.add('cap', 0, -0.485, 0.041, 0.171, 0.088, 0.18)
+  parts.round('glove', 0, -0.596, 0.073, 0.345, 0.365, 0.225)
+  parts.round('glove', 0, -0.59, 0.162, 0.232, 0.24, 0.092, 0.6)
+  for (let i = -2; i <= 2; i++) parts.add('lace', i * 0.056, -0.672, 0.184, 0.022, 0.132, 0.035, 0, 0, i * 0.18)
+  mountPart(leftArm)
+
+  // Right arm (articulated throwing arm: shoulder -> elbow -> wrist/hand so curve/slider/changeup tells pop!)
+  const rightArm = new T.Group()
+  rightArm.position.set(0.385, 1.5, 0)
+  body.add(rightArm)
+  parts.round('jersey', 0, -0.07, 0, 0.255, 0.365, 0.305)
+  parts.add('trim', 0, -0.195, 0, 0.222, 0.072, 0.242)
+  mountPart(rightArm)
+
+  const rightForearm = new T.Group()
+  rightForearm.position.set(0, -0.24, 0.01)
+  rightArm.add(rightForearm)
+  parts.add('skin', 0, -0.13, 0.012, 0.155, 0.28, 0.165, -0.08)
+  // High-contrast pitcher's wristband makes wrist turn-over & arm slot clearly readable at 15m / 390px phone!
+  parts.add('piping', 0, -0.245, 0.028, 0.188, 0.095, 0.195)
+  parts.add('trim', 0, -0.245, 0.03, 0.192, 0.036, 0.198)
+  mountPart(rightForearm)
+
+  const rightHand = new T.Group()
+  rightHand.position.set(0, -0.31, 0.04)
+  rightForearm.add(rightHand)
+  parts.round('skin', 0, -0.045, 0.015, 0.215, 0.215, 0.22)
+  parts.round('skin', -0.075, -0.025, 0.08, 0.078, 0.15, 0.085, 0.94)
+  // Visible pitch-tell cue fingers across top of hand (shows wrist pronation/snap on curves)
+  parts.add('piping', 0.02, -0.09, 0.065, 0.15, 0.075, 0.06)
+  mountPart(rightHand)
+
+  // Head & Cap
+  const head = new T.Group()
+  head.position.set(0, 1.79, 0)
+  body.add(head)
+  parts.round('skin', 0, 0, 0, 0.463, 0.505, 0.457)
+  parts.round('dark', 0, -0.029, 0.179, 0.434, 0.104, 0.151)
+  parts.add('piping', -0.084, -0.019, 0.249, 0.079, 0.018, 0.012, 0, 0, 0, undefined, 0.72)
+  parts.add('dark', 0, -0.134, 0.189, 0.108, 0.019, 0.022)
+  mountPart(head)
+
+  const capGroup = new T.Group()
+  head.add(capGroup)
+  const crownGeo = new T.SphereGeometry(0.256, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.56)
+  parts.add('cap', 0, 0.04, 0, 1, 1, 1, 0, 0, 0, crownGeo)
+  crownGeo.dispose()
+  parts.round('cap', 0, 0.055, 0.218, 0.403, 0.061, 0.332, 0.88)
+  parts.add('gold', 0, 0.14, 0.235, 0.074, 0.092, 0.032)
+  parts.round('trim', 0, 0.294, 0, 0.068, 0.042, 0.068)
+  mountPart(capGroup)
+  parts.dispose()
+
+  // Grounded contact shadow disc
+  const shadow = new T.Mesh(
+    reg.geo(new T.PlaneGeometry(1.5, 1.5)),
+    reg.mat(
+      new T.MeshBasicMaterial({
+        map: textures.shadow,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.72,
+      }),
+    ),
+  )
+  shadow.rotation.x = -Math.PI / 2
+  shadow.position.y = 0.02
+  root.add(shadow)
+
+  // Reusable color table
+  const tmpColor = new T.Color()
+  const paletteHex = new Uint32Array(TAG_LIST.length)
+
+  let currentLook: PitcherLook = { ...DEFAULT_LOOK }
+  let hasCustomLook = false
+  let profile = buildProfile(currentLook.level, false)
+
+  const applyColors = (look: PitcherLook) => {
+    paletteHex[TAG_INDEX.jersey] = look.jersey
+    paletteHex[TAG_INDEX.trim] = look.trim
+    paletteHex[TAG_INDEX.cap] = look.cap
+    paletteHex[TAG_INDEX.pants] = 0xd8dde5
+    paletteHex[TAG_INDEX.skin] = 0xdca57c
+    paletteHex[TAG_INDEX.dark] = 0x0d1828
+    paletteHex[TAG_INDEX.piping] = 0xffefd2
+    paletteHex[TAG_INDEX.glove] = 0x743715
+    paletteHex[TAG_INDEX.lace] = 0xdb9247
+    paletteHex[TAG_INDEX.gold] = 0xffdb7c
+
+    for (let p = 0; p < dynamicParts.length; p++) {
+      const { mesh, tags, shades } = dynamicParts[p]
+      const attr = mesh.geometry.getAttribute('color') as T.BufferAttribute
+      for (let i = 0; i < tags.length; i++) {
+        tmpColor.setHex(paletteHex[tags[i]]).multiplyScalar(shades[i])
+        attr.setXYZ(i, tmpColor.r, tmpColor.g, tmpColor.b)
+      }
+      attr.needsUpdate = true
+    }
+    numSurface.draw(look.number, look.jersey, look.trim)
+  }
+
+  const applyBuild = () => {
+    profile = buildProfile(currentLook.level, hasCustomLook)
+    root.scale.set(profile.width, profile.height, profile.width)
+    torsoGroup.scale.set(profile.shoulders / profile.width, 1, 1 + (profile.shoulders - 1) * 0.45)
+    const armScale = profile.armBulk / profile.width
+    leftArm.scale.set(armScale, 1, armScale)
+    rightArm.scale.set(armScale, 1, armScale)
+    leftArm.position.x = -0.385 * (profile.shoulders / profile.width)
+    rightArm.position.x = 0.385 * (profile.shoulders / profile.width)
+    head.scale.setScalar(profile.headScale)
+    capGroup.rotation.x = profile.capTilt
+  }
+
+  applyColors(currentLook)
+  applyBuild()
+
+  const setLook = (look: PitcherLook) => {
+    hasCustomLook = true
+    currentLook = { ...look }
+    applyColors(currentLook)
+    applyBuild()
+  }
+
+  const reset = () => {
+    body.position.set(0, 0, 0)
+    body.rotation.set(0, 0, 0)
+    head.rotation.set(0, 0, 0)
+    capGroup.visible = true
+    capGroup.rotation.set(profile.capTilt, 0, 0)
+    leftLeg.rotation.set(0, 0, 0)
+    rightLeg.rotation.set(0, 0, 0)
+    leftArm.rotation.set(0, 0, 0)
+    rightArm.rotation.set(0, 0, 0)
+    rightForearm.rotation.set(0, 0, 0)
+    rightHand.rotation.set(0, 0, 0)
+    shadow.position.set(0, 0.02, 0)
+    shadow.scale.setScalar(1)
+  }
+
+  // Computes the pitch delivery pose for each Stuff, returning strideZ and step-aside timing.
+  const poseDelivery = (
+    stuff: Stuff,
+    t: number,
+    amp: number,
+    delay: number,
+  ) => {
+    // Normalize tell blend after optional higher-level disguise delay
+    const tell = smoothstep(t, delay, Math.min(0.85, delay + 0.34)) * amp
+    const sinP = Math.sin(t * Math.PI)
+
+    // Default neutral baseline
+    let strideZ = t * 1.35
+    let strideX = 0
+    let bodyY = 0
+    let bodyRx = sinP * 0.42
+    let bodyRy = 0
+    let bodyRz = 0
+    let headRx = -bodyRx * 0.65
+    let headRy = 0
+    let lLegRx = -0.49 * sinP
+    let rLegRx = 0.38 * sinP
+    let lArmRx = -0.35 * sinP
+    let lArmRz = 0
+    let rArmRx = -0.14 + 1.37 * sinP - 1.34 * t
+    let rArmRy = 0
+    let rArmRz = 0
+    let elbowRx = 0
+    let elbowRz = 0
+    let handRx = 0
+    let handRz = 0
+
+    if (stuff === 'fastball') {
+      // Long athletic stride, tall coil, straight 12-o'clock over-the-top whip
+      const kick = smoothstep(t, 0, 0.32) * (1 - smoothstep(t, 0.36, 0.62))
+      const lunge = smoothstep(t, 0.32, 0.96)
+      strideZ = lerp(0, 1.35 + 0.68 * amp, lunge)
+      bodyY = kick * 0.08 - lunge * 0.1 * amp
+      bodyRx = -0.14 * kick * amp + lunge * (0.5 + 0.14 * amp)
+      bodyRy = 0.38 * kick * amp - lunge * 0.25 * amp
+      bodyRz = -0.08 * lunge * amp
+      headRx = -bodyRx * 0.72
+      headRy = -bodyRy * 0.85
+      lLegRx = -1.18 * kick * (0.7 + 0.3 * amp) - 0.58 * lunge * amp
+      rLegRx = 0.15 * kick + 0.52 * lunge * amp
+      lArmRx = -0.75 * kick - 0.45 * lunge
+      lArmRz = -0.35 * kick * amp
+      // Arm rises straight up overhead (rx -> -2.85 = 12 o'clock) then whips hard down through release
+      const raise = smoothstep(t, 0.08, 0.48)
+      const whip = smoothstep(t, 0.48, 0.96)
+      rArmRx = lerp(-0.18, -2.82, raise) + whip * 2.15
+      rArmRz = 0.12 * raise - 0.08 * whip
+      elbowRx = -0.45 * raise * (1 - whip)
+      handRx = -0.25 * whip
+    } else if (stuff === 'changeup') {
+      // Same tall start & overhead slot as fastball, then checks stride and finishes soft/open-palm
+      const kick = smoothstep(t, 0, 0.32) * (1 - smoothstep(t, 0.36, 0.64))
+      const lunge = smoothstep(t, 0.32, 0.95)
+      const soft = smoothstep(t, 0.48 + delay * 0.3, 0.96) * amp
+      strideZ = lerp(0, 1.35 + 0.68 * amp * (1 - 0.78 * soft), lunge)
+      bodyY = kick * 0.08 + soft * 0.07
+      bodyRx = -0.14 * kick * amp + lunge * (0.48 - 0.3 * soft)
+      bodyRy = 0.38 * kick * amp - lunge * (0.22 - 0.15 * soft)
+      headRx = -bodyRx * 0.7
+      headRy = -bodyRy * 0.85
+      lLegRx = -1.18 * kick * (0.7 + 0.3 * amp) - (0.46 - 0.24 * soft) * lunge
+      rLegRx = 0.15 * kick + (0.42 - 0.26 * soft) * lunge
+      lArmRx = -0.75 * kick - 0.22 * lunge
+      // Identical overhead load, then decelerates into a soft open-hand push-off
+      const raise = smoothstep(t, 0.08, 0.48)
+      const whip = smoothstep(t, 0.48, 0.98)
+      rArmRx = lerp(-0.18, -2.8, raise) + whip * (2.05 - 0.72 * soft)
+      rArmRz = 0.12 * raise + 0.22 * soft
+      elbowRx = -0.45 * raise * (1 - whip) - 0.58 * soft
+      handRx = 0.52 * soft
+      handRz = 0.35 * soft
+    } else if (stuff === 'curve') {
+      // High 1-to-7 o'clock arc: wrist visibly turned over, arm sweeps across the body
+      const load = smoothstep(t, 0.04, 0.44)
+      const sweep = smoothstep(t, 0.42, 0.98)
+      strideZ = smoothstep(t, 0.22, 0.96) * 1.42
+      bodyY = 0.05 * load * (1 - sweep) - 0.08 * sweep
+      bodyRx = -0.1 * load + 0.48 * sweep
+      bodyRy = 0.32 * load - (0.58 * tell + 0.22) * sweep
+      // Dramatic lean toward glove side as arm sweeps across
+      bodyRz = -(0.34 * tell) * sweep + 0.12 * load * (1 - sweep) * tell
+      headRx = -bodyRx * 0.6
+      headRy = -bodyRy * 0.78
+      lLegRx = -0.85 * load * (1 - sweep * 0.6) - 0.38 * sweep
+      rLegRx = 0.42 * sweep
+      lArmRx = -0.55 * load - 0.2 * sweep
+      lArmRz = -0.42 * tell * load
+      // High outward cock -> big diagonal sweep across chest to low-left
+      rArmRx = lerp(-0.18, -2.62, load) + sweep * 1.98
+      rArmRz = lerp(0.1, 0.62 * tell + 0.18, load) - sweep * (1.58 * tell + 0.28)
+      rArmRy = -0.45 * tell * sweep
+      // Bent elbow & pronounced wrist turn-over (visible before & at release!)
+      elbowRx = -0.88 * tell * load * (1 - sweep * 0.35) - 0.35 * sweep
+      elbowRz = -0.68 * tell * smoothstep(t, 0.2, 0.72)
+      handRx = -0.65 * tell * smoothstep(t, 0.24, 0.75)
+      handRz = -1.25 * tell * smoothstep(t, 0.18, 0.68)
+    } else if (stuff === 'slider') {
+      // Low side-arm sling: drops torso low, extends right arm wide horizontally and whips across the belt
+      const drop = smoothstep(t, 0.05, 0.46)
+      const whip = smoothstep(t, 0.46, 0.96)
+      strideZ = smoothstep(t, 0.2, 0.96) * 1.48
+      strideX = 0.24 * tell * drop * (1 - whip * 0.5)
+      // Distinct low crouch + tilt toward throwing side
+      bodyY = -(0.24 * tell + 0.06) * drop
+      bodyRx = 0.22 * drop + 0.26 * whip
+      bodyRy = (0.48 * tell + 0.18) * drop * (1 - whip) - (0.62 * tell + 0.2) * whip
+      bodyRz = (0.34 * tell) * drop * (1 - whip * 0.6)
+      headRx = -bodyRx * 0.55
+      headRy = -bodyRy * 0.82
+      lLegRx = -0.65 * drop - 0.25 * whip
+      rLegRx = 0.35 * drop + 0.32 * whip
+      lArmRx = -0.45 * drop
+      lArmRz = -0.48 * tell * drop
+      // Sidearm arm slot: abducted wide to +X (~90 deg), horizontal whip across waist!
+      rArmRx = lerp(-0.14, 0.52, drop * (1 - whip)) - whip * 1.65
+      rArmRz = lerp(0.12, 1.38 * tell + 0.32, drop) - whip * (1.22 * tell + 0.22)
+      rArmRy = 0.42 * tell * drop - 0.78 * tell * whip
+      elbowRx = -0.42 * tell * drop - 0.25 * whip
+      handRz = 0.55 * tell * drop - 0.85 * tell * whip
+    } else if (stuff === 'stall') {
+      // Mid-windup freeze/hitch before a sudden late snap
+      const wind = smoothstep(t, 0, 0.26)
+      const inHitch = smoothstep(t, 0.22, 0.3) * (1 - smoothstep(t, 0.58, 0.66))
+      const fire = smoothstep(t, 0.6, 0.98)
+      const pump = reduced ? 0 : Math.sin((t - 0.26) * 26) * 0.15 * tell * inHitch
+      strideZ = fire * 1.52
+      bodyY = 0.06 * wind * (1 - fire) + pump * 0.35 - 0.08 * fire
+      bodyRx = -0.18 * wind * (1 - fire) + 0.52 * fire
+      bodyRy = (0.45 * tell + 0.15) * wind * (1 - fire) - 0.32 * fire
+      bodyRz = (0.12 * tell) * inHitch + pump * 0.4
+      headRx = -bodyRx * 0.65
+      headRy = -bodyRy * 0.85
+      // High frozen leg-hang during the hitch!
+      lLegRx = -(1.25 * tell + 0.45) * wind * (1 - fire) + pump * 1.4 - 0.42 * fire
+      rLegRx = 0.48 * fire
+      lArmRx = -0.82 * wind * (1 - fire) - 0.35 * fire
+      lArmRz = -0.35 * tell * inHitch
+      // Arm cocks back, pauses with a visible double-pump hitch, then snaps forward late
+      rArmRx = lerp(-0.14, 1.15 * tell + 0.55, wind * (1 - fire)) + pump * 2.2 - 2.15 * fire
+      rArmRz = (0.42 * tell) * inHitch - 0.12 * fire
+      elbowRx = -(0.92 * tell + 0.25) * inHitch - 0.2 * fire
+      handRx = 0.35 * inHitch - 0.3 * fire
+    }
+
+    return {
+      strideZ,
+      strideX,
+      bodyY,
+      bodyRx,
+      bodyRy,
+      bodyRz,
+      headRx,
+      headRy,
+      lLegRx,
+      rLegRx,
+      lArmRx,
+      lArmRz,
+      rArmRx,
+      rArmRy,
+      rArmRz,
+      elbowRx,
+      elbowRz,
+      handRx,
+      handRz,
+    }
+  }
+
+  const update: PitcherActor['update'] = (frame, { animTick, batting, previewActive }) => {
+    const plan = frame.plan
+    const level: Level = plan?.level ?? currentLook.level
+    const effectiveProfile = buildProfile(level, hasCustomLook || Boolean(plan))
+
+    // Legacy behavior when no plan & no custom look is active
+    if (!plan) {
+      const pitchT = clamp(frame.tick / Math.max(1, CONTACT * 0.22), 0, 1)
+      const baseX = batting && !previewActive ? 0 : -1.02
+      if (frame.tick === 0) {
+        const pBreath = reduced ? 0 : Math.sin(animTick * 0.04 + 0.7) * 0.022
+        const fidget = reduced ? 0 : effectiveProfile.fidget
+        const glance = fidget > 0 ? Math.sin(animTick * 0.085) * 0.22 * fidget : 0
+        const shiftX = fidget > 0 ? Math.sin(animTick * 0.052) * 0.06 * fidget : 0
+        root.position.set(baseX + shiftX, 0, -15.4)
+        root.rotation.set(0, 0, 0)
+        body.position.set(0, pBreath, 0)
+        body.rotation.set(0.06 + (fidget > 0 ? 0.04 : 0), glance * 0.25, shiftX * 0.6)
+        head.rotation.set(0, glance, 0)
+        leftArm.rotation.set(-0.14 + pBreath * 1.6, 0, 0)
+        rightArm.rotation.set(-0.14 - pBreath * 1.6, 0, 0)
+        rightForearm.rotation.set(0, 0, 0)
+        rightHand.rotation.set(0, 0, 0)
+        leftLeg.rotation.set(0, 0, 0)
+        rightLeg.rotation.set(0, 0, 0)
+      } else if (frame.tick < 42) {
+        root.position.set(batting ? 0 : pitchT - 1, 0, -15.4 + pitchT * 1.35)
+        root.rotation.set(0, 0, 0)
+        body.position.set(0, 0, 0)
+        body.rotation.set(Math.sin(pitchT * Math.PI) * 0.45, 0, 0)
+        rightArm.rotation.set(-0.14 + 1.37 * Math.sin(pitchT * Math.PI) - 1.34 * pitchT, 0, 0)
+        rightForearm.rotation.set(0, 0, 0)
+        rightHand.rotation.set(0, 0, 0)
+        head.rotation.set(-body.rotation.x * 0.7, 0, 0)
+        leftArm.rotation.set(-0.35 * Math.sin(pitchT * Math.PI), 0, 0)
+        leftLeg.rotation.set(-0.49 * Math.sin(pitchT * Math.PI), 0, 0)
+        rightLeg.rotation.set(0.38 * Math.sin(pitchT * Math.PI), 0, 0)
+      } else {
+        const aside = clamp((frame.tick - 42) / 36, 0, 1)
+        const pIdle = aside >= 1 && !reduced ? Math.sin(animTick * 0.042 + 0.8) * 0.022 : 0
+        root.position.set(-1.55 * aside, 0, -14.05 - 1.15 * aside)
+        root.rotation.set(0, aside * 0.35, 0)
+        body.position.set(0, pIdle, 0)
+        body.rotation.set(0.05 * aside, 0, 0)
+        rightArm.rotation.set(-1.48 * (1 - aside) ** 2 - pIdle * 2, 0, 0)
+        rightForearm.rotation.set(0, 0, 0)
+        rightHand.rotation.set(0, 0, 0)
+        head.rotation.set(0, 0, 0)
+        leftArm.rotation.set(pIdle * 2.0, 0, 0)
+        leftLeg.rotation.set(0, 0, 0)
+        rightLeg.rotation.set(0, 0, 0)
+      }
+      return
+    }
+
+    // Plan-driven delivery with readable pitch tells
+    const stuff = plan.stuff
+    const speedMult = clamp(plan.speed || 1, 0.75, 1.35)
+    const releaseTick = stuff === 'stall' ? 54 : clamp(Math.round(42 / Math.pow(speedMult, 0.35)), 34, 48)
+    const baseX = batting && !previewActive ? 0 : -1.02
+
+    if (frame.tick === 0) {
+      const pBreath = reduced ? 0 : Math.sin(animTick * 0.04 + 0.7) * 0.022
+      const fidget = reduced ? 0 : effectiveProfile.fidget
+      const glance = fidget > 0 ? Math.sin(animTick * 0.09) * 0.28 * fidget : 0
+      const shiftX = fidget > 0 ? Math.sin(animTick * 0.055) * 0.075 * fidget : 0
+      const footTap = fidget > 0 ? Math.max(0, Math.sin(animTick * 0.22)) * 0.14 * fidget : 0
+      root.position.set(baseX + shiftX, 0, -15.4)
+      root.rotation.set(0, 0, 0)
+      body.position.set(0, pBreath, 0)
+      body.rotation.set(0.06 + (level >= 3 ? 0.05 : 0), glance * 0.25, shiftX * 0.55)
+      head.rotation.set(level >= 3 ? 0.06 : 0, glance, 0)
+      leftArm.rotation.set(-0.22 + pBreath * 1.6, 0, 0)
+      rightArm.rotation.set(-0.22 - pBreath * 1.6, 0, 0)
+      rightForearm.rotation.set(-0.25, 0, 0)
+      rightHand.rotation.set(0, 0, 0)
+      leftLeg.rotation.set(-footTap, 0, 0)
+      rightLeg.rotation.set(0, 0, 0)
+      return
+    }
+
+    if (frame.tick <= releaseTick) {
+      const t = clamp(frame.tick / releaseTick, 0, 1)
+      const p = poseDelivery(stuff, t, effectiveProfile.tellAmp, effectiveProfile.tellDelay)
+      root.position.set((batting ? 0 : t - 1) + p.strideX, 0, -15.4 + p.strideZ)
+      root.rotation.set(0, 0, 0)
+      body.position.set(0, p.bodyY, 0)
+      body.rotation.set(p.bodyRx, p.bodyRy, p.bodyRz, 'YXZ')
+      head.rotation.set(p.headRx, p.headRy, 0)
+      leftLeg.rotation.set(p.lLegRx, 0, 0)
+      rightLeg.rotation.set(p.rLegRx, 0, 0)
+      leftArm.rotation.set(p.lArmRx, 0, p.lArmRz)
+      rightArm.rotation.set(p.rArmRx, p.rArmRy, p.rArmRz, 'YXZ')
+      rightForearm.rotation.set(p.elbowRx, 0, p.elbowRz)
+      rightHand.rotation.set(p.handRx, 0, p.handRz)
+      return
+    }
+
+    // Post-release follow-through -> hold finish briefly, then skip aside on ordinary balls up the middle
+    const endPose = poseDelivery(stuff, 1, effectiveProfile.tellAmp, effectiveProfile.tellDelay)
+    const follow = clamp((frame.tick - releaseTick) / 28, 0, 1)
+    // Skip further aside if a batted ball comes straight back through the box (when not hit)
+    const battedBack =
+      frame.ballVel !== undefined &&
+      frame.ballVel.z < -4 &&
+      frame.ball.z < -2 &&
+      frame.ball.z > -18 &&
+      Math.abs(frame.ball.x) < 2.2
+    const dodgeDir = frame.ball.x >= 0 ? -1 : 1
+    const skip = battedBack ? smoothstep(frame.ball.z, -2, -11) : 0
+
+    const settleX = lerp(endPose.strideX, -1.55, follow) + dodgeDir * skip * 1.15
+    const settleZ = lerp(-15.4 + endPose.strideZ, MOUND.z, follow)
+    const pIdle = follow >= 1 && !reduced ? Math.sin(animTick * 0.042 + 0.8) * 0.022 : 0
+
+    root.position.set(settleX, skip * 0.14, settleZ)
+    root.rotation.set(0, follow * 0.35 - dodgeDir * skip * 0.45, 0)
+    body.position.set(0, lerp(endPose.bodyY, pIdle, follow), 0)
+    body.rotation.set(
+      lerp(endPose.bodyRx, 0.05, follow),
+      lerp(endPose.bodyRy, 0, follow),
+      lerp(endPose.bodyRz, dodgeDir * skip * 0.28, follow),
+      'YXZ',
+    )
+    head.rotation.set(lerp(endPose.headRx, 0, follow), lerp(endPose.headRy, 0, follow), 0)
+    leftLeg.rotation.set(lerp(endPose.lLegRx, -skip * 0.55, follow), 0, 0)
+    rightLeg.rotation.set(lerp(endPose.rLegRx, skip * 0.55, follow), 0, 0)
+    leftArm.rotation.set(lerp(endPose.lArmRx, pIdle * 2 - skip * 0.7, follow), 0, lerp(endPose.lArmRz, -skip * 0.5, follow))
+    rightArm.rotation.set(
+      lerp(endPose.rArmRx, -pIdle * 2 - skip * 0.7, follow),
+      lerp(endPose.rArmRy, 0, follow),
+      lerp(endPose.rArmRz, skip * 0.5, follow),
+      'YXZ',
+    )
+    rightForearm.rotation.set(lerp(endPose.elbowRx, 0, follow), 0, lerp(endPose.elbowRz, 0, follow))
+    rightHand.rotation.set(lerp(endPose.handRx, 0, follow), 0, lerp(endPose.handRz, 0, follow))
+  }
+
+  const aftermath: PitcherActor['aftermath'] = () => {
+    // Extended in Item 5 (stretcher carry / knockdown recovery)
+  }
+
+  return { root, setLook, reset, update, aftermath }
+}
