@@ -1,6 +1,5 @@
 import type { Arm, Inning, Level, LineScore, Play } from './contracts'
-import { clampLevel, hash, noGrudge, remember, relief, type Colors, type Grudge, type Relief } from './bullpen'
-import { armFor } from './bullpen'
+import { armFor, clampLevel, hash, noGrudge, remember, relief, type Colors, type Grudge, type Relief } from './bullpen'
 
 export type Length=3|6|9
 export type Half='top'|'bottom'
@@ -47,12 +46,18 @@ export function openHalf(m:Match):Inning{
   return {runs:0,outs:0,strikes:0,deaths:[...t.dead],batter:t.batter,bases:[null,null,null],over:false}
 }
 
+/** The order picks up after the man who made the last out. */
+function onDeck(s:Inning){
+  if(!s.over)return s.batter
+  for(let i=1;i<=FALLEN;i++){const id=(s.batter+i-1)%FALLEN+1;if(!s.deaths.includes(id))return id}
+  return s.batter
+}
 /** Fold the live half-inning into the line score. Safe to call after every play. */
 export function record(m:Match,s:Inning,hits:number):Match{
   const key=m.half==='top'?'away':'home', t=m[key]
   const runs=[...t.runs]
   runs[m.inning-1]=s.runs
-  return {...m,[key]:{...t,runs,hits:t.hits+hits,dead:[...s.deaths],batter:s.batter}}
+  return {...m,[key]:{...t,runs,hits:t.hits+hits,dead:[...s.deaths],batter:onDeck(s)}}
 }
 
 /** The pitcher's side of the same play. Returns a change when somebody has to come in. */

@@ -55,7 +55,7 @@
     </nav>
   </header>
   <div id="course" hidden></div>
-  <div id="status"><span id="batter"></span><span id="lost"></span><span id="streak" hidden></span><span id="daily-tag" hidden>Daily</span><span id="replay-tag" hidden>Replay</span><span id="bonus" hidden></span></div>
+  <div id="status"><span id="batter"></span><span id="lost"></span><span id="streak" hidden></span><span id="daily-tag" hidden>Daily</span><span id="replay-tag" hidden>Replay</span><span id="bonus" hidden></span><span id="grudge" hidden></span></div>
   <aside id="live" hidden><div id="leave"></div><strong id="call"></strong><span id="detail"></span><div id="race"><i></i><s id="dive-zone"></s></div><div id="dive-cue" hidden>Dive now! <kbd>Space</kbd></div></aside>
   <section id="panel">
     <div id="verdict" aria-live="polite" hidden>
@@ -95,13 +95,27 @@
 <dialog id="how-to-play" closedby="any" aria-labelledby="how-title">
   <h2 id="how-title">Game modes</h2>
   <div id="mode-picker">
-    <button data-mode="bat">Bat</button><button data-mode="pitch">Pitch</button><button data-mode="challenges">Challenges</button>
+    <button data-mode="game">Full Game</button><button data-mode="bat">Bat</button><button data-mode="pitch">Pitch</button><button data-mode="challenges">Challenges</button>
     <button data-mode="rush">Rack Rush</button><button data-mode="practice">Practice</button><button data-mode="duel">2P Duel</button>
   </div>
   <p id="mode-note">Changing modes starts a fresh inning.</p>
+  <div id="game-setup" hidden>
+    <p>You are the home side. Pitch the top of each inning, bat the bottom. The dead stay dead until the last out.</p>
+    <div class="picks">
+      <label>Innings <select id="game-length"><option value="3">3</option><option value="6">6</option><option value="9">9</option></select></label>
+      <label>Opponent <select id="game-level"></select></label>
+    </div>
+    <button id="play-ball" type="button">Play ball</button>
+    <div id="game-record"></div>
+  </div>
   <div id="challenges" hidden></div>
+  <label id="cap-row">Toughest pitcher <select id="pitcher-cap" aria-describedby="cap-note"></select></label>
+  <p id="cap-note">Pitchers get better as you wear out the bullpen. Nobody above this level will face you.</p>
   <button id="clear-stands" hidden>Clear stands</button>
   <h2>Rules &amp; controls</h2>
+  <p><b>Full Game</b> · Three, six or nine innings against a rival club. Pitch the top, bat the bottom. Ties go to extra innings. Lose all nine players and you forfeit.</p>
+  <p><b>Reading a pitch</b> · Every pitcher has his own speed and his own list. Watch his arm, then the spin. Pitches in on you must be met early, pitches away from you late, and the bands on the plate slide to show it. Faster pitches leave narrower bands. A full swing that just misses a gold diamond pops up.</p>
+  <p><b>Grudges</b> · Keep taking one pitcher deep with the same batter and he will throw at that batter. Hit a hard one straight back at him and he may not need relieving so much as replacing.</p>
   <p><b>Rack Rush</b> · Ten pitches. Reach the called base for a 10-point bonus. Consecutive calls multiply the payout up to ×3. Safe scores 10, all ten scores 20, a homer scores 15 and breaks the chain.</p>
   <p><b>2P Duel</b> · Take turns on the same device. Both players face the same five Rack Rush pitches and build separate chains. Most points wins.</p>
   <p><b>Practice</b> · Repeat a pitch, switch speeds or try the next weight. No outs or records. The white pointer after each swing marks your release.</p>
@@ -111,7 +125,7 @@
   <p><b>Pitch</b> · Keep the AI from scoring. Choose a weight and swipe up the lane. Curve the swipe to add spin. Or use 1 / 2 / 3 for weight, ← / → for aim, Q / E for spin and Space to bowl.</p>
   <p><b>Home runs</b> · Release on a <b>gold diamond</b> between zones. Max power rockets <b>clean out of the park</b> with a metallic bat ping. Dialing back slightly (~78–92% power) drops the ball straight into the bleachers for <b>+1 Diehard run per fan hit</b>.</p>
   <p><b>Dead-ball chaos</b> · Scorching line drives can knock out the fielder (no spare throw!). Dead teammates dragged onto first base stay on the field and can deflect future balls away from—or into—the pins.</p>
-  <p><b>Watch for inside pitches.</b> Bail with Esc or slide your finger up to take a strike. Lean too long and your batter is killed by the pitch and hauled to first.</p>
+  <p><b>Watch for inside pitches.</b> Bail with <kbd>Esc</kbd>, <kbd>↑</kbd> or a swipe up. Early is a strike. At the last moment it is a ball, and he owes you an honest one. Lean too long and your batter is killed by the pitch and hauled to first.</p>
   <p><b>Drop all ten</b> to secure the base. Leave pins up and the defense bowls them back. Beat the last pin to stay safe. A tie is yours.</p>
   <p><b>Run</b> · On a double or triple, tap when Sprint lights up. Tap again in the gold zone near the bag to dive. Use Space, A or the field. An early dive costs time.</p>
   <p>Score runs by crossing home. A fair miss is an out. Three strikes make an out. Three outs or nine deaths end the inning. Press <kbd>R</kbd> for instant replay or <kbd>M</kbd> to toggle sound.</p>

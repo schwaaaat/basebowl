@@ -1,0 +1,119 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { armFor, callPitch, noGrudge, rageAt, relief, remember } from '../src/bullpen'
+import { afterPitch, batting, finishGame, newMatch, nextHalf, openHalf, playerBats, readRecord, record, settle, tension, total, type Match } from '../src/match'
+import { apply, fresh } from '../src/rules'
+import type { Inning, Level, Play } from '../src/contracts'
+
+const names=['A. One','B. Two','C. Three','D. Four','E. Five','F. Six','G. Seven']
+const homer:Play={result:'homer',down:0,tick:1}, out:Play={result:'miss',down:0,tick:1}
+const quiet={runs:0,bean:false,killed:false}
+/** Play a half with these results and fold it in, as the game does. */
+function half(m:Match,...plays:Play[]){
+  let s=openHalf(m)
+  for(const p of plays){s=apply(s,p);m=settle(record(m,s,Number(p.result==='homer')),s);if(m.over)break}
+  return {m,s}
+}
+const three=[out,out,out]
+
+test('better arms carry more pitches and nobody above the cap ever comes in',()=>{
+  for(let seed=1;seed<60;seed++)for(const level of [0,1,2,3,4] as Level[]){
+    const arm=armFor(seed,0,level,names)
+    assert.ok(arm.repertoire.includes('fastball') && arm.repertoire.length<=level+1)
+    if(level)assert.ok(arm.repertoire.length>=2)
+  }
+  let m=nextHalf(newMatch(9,4,9,2,names))
+  assert.equal(m.level,2)
+  for(let i=0;i<12;i++){
+    const next=afterPitch(m,1,homer,{...quiet,killed:true},2,names)
+    assert.equal(next.change?.kind,'killed')
+    assert.notEqual(next.change?.in.name,next.change?.out.name)
+    m=next.match
+    assert.ok(m.away.arm.level<=2)
+  }
+  assert.equal(m.away.lost,12)
+})
+
+test('a call is repeatable, stays in range and gets faster with level',()=>{
+  const count={strikes:0,rage:0,rattled:false,pitch:1}
+  let last=0
+  for(const level of [0,2,4] as Level[]){
+    let sum=0
+    for(let seed=2000;seed<2300;seed++){
+      const arm={...armFor(5,0,level,names),pace:1,repertoire:['fastball'] as const}
+      const p=callPitch(arm,seed,count)
+      assert.deepEqual(p,callPitch(arm,seed,count))
+      assert.ok(p.speed>=.75 && p.speed<=1.35 && Math.abs(p.aimX+p.breakX)<=.61 && !p.bean)
+      sum+=p.speed
+    }
+    assert.ok(sum>last);last=sum
+  }
+})
+
+test('one homer is baseball, two by the same man is personal, and a killing settles it',()=>{
+  const arm={...armFor(3,0,2,names),temper:.8}
+  const hit={homer:true,runs:1,killed:false,dodgedBean:false}
+  const one=remember(noGrudge(),4,hit), two=remember(one,4,hit)
+  assert.ok(rageAt(arm,one,4)>0 && rageAt(arm,one,4)<rageAt(arm,two,4))
+  assert.ok(rageAt(arm,two,4)>=.85,'the second homer should have him throwing')
+  assert.ok(rageAt(arm,two,5)<.5,'the next man is not the one he is angry with')
+  const count={strikes:0,rage:rageAt(arm,two,4),rattled:false,pitch:0}
+  assert.equal(callPitch(arm,2001,count).bean,true)
+  assert.ok(!callPitch(arm,2001,{...count,rattled:true}).bean,'a brave dodge earns an honest pitch')
+  assert.equal(rageAt(arm,remember(two,4,{...hit,homer:false,killed:true}),4),0)
+  const warned=remember(remember(two,4,{...hit,homer:false,dodgedBean:true}),4,{...hit,homer:false,dodgedBean:true})
+  assert.equal(relief(arm,warned,false),'ejected')
+  assert.equal(relief(arm,warned,true),'killed')
+})
+
+test('a brave dodge is a ball, an early bail is still a strike',()=>{
+  const taken:Play={result:'taken',down:0,tick:9}
+  assert.equal(apply(fresh(),taken).strikes,1)
+  assert.deepEqual(apply({...fresh(),strikes:2},{...taken,dodged:true}),{...fresh(),strikes:2})
+})
+
+test('home bats last, skips a half it does not need, and can walk it off',()=>{
+  let m=newMatch(1,1,3,4,names)
+  assert.ok(!playerBats(m))
+  for(const inning of [1,2]){
+    m=nextHalf(half(m,...three).m);assert.ok(playerBats(m))
+    m=nextHalf(half(m,...three).m);assert.equal(m.inning,inning+1)
+  }
+  m=nextHalf(half(m,homer,...three).m)
+  assert.equal(total(m.away),1)
+  const tied=half(m,homer,...three).m
+  assert.ok(!tied.over,'a tie plays on')
+  assert.deepEqual([nextHalf(tied).inning,nextHalf(tied).half],[4,'top'])
+  const won=half(m,homer,homer,out).m
+  assert.deepEqual([won.over,won.won,won.reason,total(won.home)],[true,true,'walkoff',2])
+  assert.equal(half(m,...three).m.won,false)
+  let ahead=nextHalf(half(newMatch(1,1,3,4,names),...three).m)
+  ahead=half(ahead,homer,...three).m
+  ahead=nextHalf(half(nextHalf(half(nextHalf(ahead),...three).m),...three).m)
+  assert.deepEqual([ahead.inning,ahead.half],[3,'top'])
+  assert.equal(half(ahead,...three).m.reason,'score','no bottom half when already ahead')
+})
+
+test('the dead stay dead and the order carries on between innings',()=>{
+  let m=newMatch(1,1,3,4,names)
+  const {m:after,s}=half(m,{result:'death',down:0,tick:1},...three)
+  assert.deepEqual(after.away.dead,[1])
+  assert.equal(s.batter,4)
+  const later=openHalf(nextHalf(nextHalf(after)))
+  assert.deepEqual([later.batter,later.deaths,later.outs,later.runs],[5,[1],0,0])
+  const wiped:Inning={...fresh(),deaths:[1,2,3,4,5,6,7,8,9],over:true}
+  const lost=settle(record({...m,half:'bottom'},wiped,0),wiped)
+  assert.deepEqual([lost.over,lost.won,lost.reason],[true,false,'roster'])
+  assert.equal(batting(m).name,m.away.name)
+})
+
+test('tension rises late and close, and records survive bad storage',()=>{
+  const m=newMatch(1,1,9,4,names), bases:Inning={...fresh(),bases:[1,2,3],outs:2}
+  assert.ok(tension(m,fresh())<.2)
+  assert.ok(tension({...m,inning:9,half:'bottom'},bases)>.9)
+  assert.ok(tension({...m,inning:9,away:{...m.away,runs:[12]}},bases)<.1)
+  assert.deepEqual(readRecord('{"wins":"x","beaten":9}'),{wins:0,losses:0,streak:0,bestStreak:0,beaten:4})
+  assert.deepEqual(readRecord('nope').wins,0)
+  const r=finishGame(readRecord(null),{...m,over:true,won:true})
+  assert.deepEqual([r.wins,r.streak,r.beaten],[1,1,1])
+})

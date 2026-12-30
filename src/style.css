@@ -410,3 +410,20 @@ dialog button:focus{outline:3px solid var(--sun);outline-offset:2px}
 #build-meta{margin-top:10px;text-align:right;font:700 12px/1 'Barlow Condensed',sans-serif;letter-spacing:.08em;text-transform:uppercase;color:#93adc488}
 @media(max-width:850px){#finish-review{top:calc(112px + max(10px,env(safe-area-inset-top)));font-size:18px}}
 @media(max-height:550px){#finish-review{top:57px;font-size:16px;padding:5px 12px}}
+#grudge{color:#fff;background:var(--hot);padding:2px 8px;border-radius:3px;font-size:13px;letter-spacing:.06em}
+#game-setup{margin:14px 0;padding:14px 16px;border-radius:8px;background:#0b1726}
+#game-setup p{margin:0 0 12px}
+#game-setup .picks{display:flex;flex-wrap:wrap;gap:12px 22px}
+#game-setup label,#cap-row{display:flex;align-items:center;gap:10px;font:700 17px/1 'Barlow Condensed',sans-serif;letter-spacing:.05em;text-transform:uppercase}
+#cap-row{margin-top:14px;justify-content:space-between}
+#cap-note{margin-top:6px;color:#a8c1d6;font-size:14px}
+dialog select{font:700 18px/1 'Barlow Condensed',sans-serif;color:var(--paper);background:#1d3349;border:1px solid #456076;border-radius:5px;padding:9px 12px;min-height:44px}
+#play-ball{margin-top:14px;width:100%;min-height:48px;border-radius:6px;background:var(--sun);color:var(--ink);font:italic 900 25px/1 'Barlow Condensed',sans-serif;text-transform:uppercase;box-shadow:inset 0 -4px #ed9a27}
+#game-record{margin-top:10px;color:#a8c1d6;font:700 14px/1.2 'Barlow Condensed',sans-serif;letter-spacing:.05em;text-transform:uppercase}
+.line{width:100%;border-collapse:collapse;font:700 17px/1 'Barlow Condensed',sans-serif;font-variant-numeric:tabular-nums;color:var(--paper)}
+.line th,.line td{padding:5px 3px;text-align:center;min-width:18px}
+.line thead th{color:#a8c1d6;font-size:13px}
+.line tbody th{text-align:left;color:var(--sun);letter-spacing:.06em}
+.line .sum{color:var(--sun);border-left:1px solid #456076}
+.line .now{background:#2c4a66;border-radius:3px}
+.line abbr{text-decoration:none}

@@ -1,10 +1,12 @@
 import css from './style.css?inline'
 document.head.appendChild(document.createElement('style')).textContent=css
-import { CONTACT,HZ,STADIUM_LIGHTS,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
+import { CONTACT,HZ,LEVELS,PITCH_RATE,STADIUM_LIGHTS,type Level,type PitchPlan,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
 import { decideAiSwing } from './aiBatter'
 import { COURSE, freshDuel, freshRush, multiplier, rounds, scoreShot, scoreTurn, targetName, winner } from './rush'
 import { CAMPAIGN } from './campaign'
 import { nextChallenge } from './challenges'
+import { armFor,callPitch,clampLevel,lookOf,mph,noGrudge,rageAt,relief,remember,scoutingReport,STUFF_NAME,VISITORS } from './bullpen'
+import { afterPitch,batting,fielding,finishGame,lineScore,newMatch,nextHalf,openHalf,playerBats,readRecord,record as recordHalf,settle,tension,total,type Change,type Length,type Match } from './match'
 import { controller,feedbackMotor } from './pad'
 import { strike,closeRace,finishCamera } from './impact'
 import { ARROW_PLATEAU_TICKS, computeReleaseVisual } from './laneTiming'
@@ -22,7 +24,7 @@ import flightTrack from './flight.mp3?inline'
 import { createBowlingScreen, sideBySide, type BowlingClip } from './bowlingScreen'
 import { schedule, type Cue } from './channel'
 import { BUILD_VERSION } from './version'
-import { battingCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,lightShatterCall,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
+import { battingCall,beanCall,dodgeCall,extraInnings,gameOver,pitcherAngry,pitcherDownCall,pitcherIntro,pitchingChange,PITCHER_NAMES,popupCall,sideChange,walkoffCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,lightShatterCall,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
 import { dailySeed,loadCareer,recordInning,saveCareer } from './stats'
 import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,formatWeightBadge } from './hud'
 
@@ -33,14 +35,21 @@ const verdict=$('#verdict'), live=$('#live'), meterEl=$('#meter'), powerBar=$('#
 const boxEl=$('#box'), streakEl=$('#streak'), replayTag=$('#replay-tag'), replayBtn=$<HTMLButtonElement>('#replay')
 const diveCue=$('#dive-cue'), diveZone=$('#dive-zone'), telemetryEl=$('#telemetry')
 const dailyTag=$('#daily-tag'), dailyBtn=$<HTMLButtonElement>('#daily-btn'), almanacEl=$('#almanac')
-const scout=$('#scout'),impact=$('#impact'),flash=$('#flash'),field=$('#field')
+const grudgeEl=$('#grudge'),scout=$('#scout'),impact=$('#impact'),flash=$('#flash'),field=$('#field')
 const pitchBtn=$<HTMLButtonElement>('#pitch-btn'), weights=$('#weights'), modes=$('#modes')
 const highlight=$('#highlight'),mission=$('#mission'),bonus=$('#bonus'),clearStands=$('#clear-stands')
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const reads={left:'Shifted left · 1st & 2nd open',right:'Shifted right · 2nd & 3rd open',center:'Deep center'}
 // The arrows are a place on the lane, so a faster ball reaches them sooner.
 const arrowTick=(f:Frame)=>f.arrowTick??arrowTickFor(f.contactTick)
-const lockPower=(f:Frame)=>powerAtTick(f.tick,f.contactTick)
+const lockPower=(f:Frame)=>f.plan?powerAtTick(f.tick,f.contactTick,f.arrowTick,f.plan.level):powerAtTick(f.tick,f.contactTick)
+/** The same release on a level house pitch, where the bands sit at -18, -9, 0, 9 and 18. */
+const evenTick=(f:Frame,tick:number)=>{
+  const ct=f.contactTick??CONTACT,{shift,scale}=f.plate??{shift:0,scale:1}
+  return Math.round(ct+(tick-ct-shift)/scale)
+}
+/** Ticks before the plate when a bail counts as nerve. The engine decides; this only times the prompt. */
+const BRAVE={from:22,to:8}
 const isSplit=(up:Pin[])=>up.length===2 && Math.hypot(up[0].pos.x-up[1].pos.x,up[0].pos.z-up[1].pos.z)>1.5
 
 // Sits beside the far end of the lane, so the next instruction is already in view.
@@ -87,6 +96,9 @@ const headlines:Record<Result,string>={
 }
 const load=(k:string)=>{try{return Number(localStorage.getItem('dbl.'+k))||0}catch{return 0}}
 function save(k:string,v:number){try{localStorage.setItem('dbl.'+k,String(v))}catch{}}
+const setting=(k:string,fallback:number)=>{try{const v=localStorage.getItem('dbl.'+k);return v===null||!Number.isFinite(+v)?fallback:+v}catch{return fallback}}
+/** The toughest pitcher the player will ever be shown. */
+let cap=clampLevel(setting('pitcherCap',4))
 let career=loadCareer(), best=career.bestRuns, muted=!!load('mute')
 function volume(){
   audio.mute(muted)
@@ -174,6 +186,18 @@ async function start(){
   let duel=startMode==='duel'?freshDuel():null
   let rush=duel?.players[0]??(startMode==='rush'?freshRush():null), rushBest=load('rushBest')
   let practice=startMode==='practice',drillSeed=1013,slow=true
+  const lengths:Length[]=[3,6,9]
+  let gameLength=lengths.find(n=>n===setting('gameLength',3))??3,gameLevel=clampLevel(Math.min(cap,setting('gameLevel',1)))
+  const freshMatch=()=>newMatch(1+Math.floor(Math.random()*999999),gameLevel,gameLength,cap,PITCHER_NAMES)
+  let match:Match|null=startMode==='game'?freshMatch():null
+  if(match)pitching=!playerBats(match)
+  let gameRecord=readRecord((()=>{try{return localStorage.getItem('dbl.games')}catch{return null}})())
+  // Free batting has its own bullpen. It gets better every time you wear one out.
+  const freshPen=()=>{const seed=1+Math.floor(Math.random()*999999);return {seed,index:0,arm:armFor(seed,0,clampLevel(Math.min(cap,1)),PITCHER_NAMES),grudge:noGrudge()}}
+  let lastPitched=lookOf(armFor(1,0,0,PITCHER_NAMES),0)
+  let pen=freshPen(),plan:PitchPlan|undefined,rattled=false,atBat={batter:0,pitch:0},swap:Change|undefined,lastLook=lookOf(pen.arm,0)
+  const arm=()=>match?fielding(match).arm:pen.arm
+  const rage=()=>pitching?0:rageAt(arm(),match?fielding(match).grudge:pen.grudge,state.batter)
   const arcade=()=>!!rush||practice
   const target=$('#target'),strip=$('#course')
   const drill=$('#drill')
@@ -191,13 +215,16 @@ async function start(){
   let swipe:SwipeSample[]=[]
   let dailyInfo=dailySeed()
   const nextPitch=()=>1+Math.floor(Math.random()*999999999)
-  let state=fresh(), beforeState=state, box=freshBox(), bestBeforeInning=best, recordChimed=false
+  let state=match?openHalf(match):fresh(), beforeState=state, box=freshBox(), bestBeforeInning=best, recordChimed=false
   if(rush)bestBeforeInning=rushBest
   let seed=replay?Number(requested):dailyMode?dailyInfo.seed:nextPitch()
   if(!replay && !dailyMode && seed%5===0)seed++
   if(rush)seed=COURSE[0].seed
   if(practice)seed=drillSeed
-  let sim=createSimulation(seed,decisions)
+  /** Fixed puzzles keep the house ball. Everybody else has to face a pitcher. */
+  const facing=()=>!pitching && !challenge && !replay && !dailyMode && !arcade()
+  if(facing())plan=callPitch(arm(),seed,{strikes:0,rage:0,rattled:false,pitch:0})
+  let sim=createSimulation(seed,decisions,plan?{plan}:{})
   let input:Swing={seed,holdTick:0,releaseTick:null}, lastInput:Swing|null=null
   let mode:'ready'|'pitch'|'flight'|'result'='ready', replaying=false, replayCoasting=false, replayCoastElapsed=0
   let previous=performance.now(),remaining=0,freeze=0,returnTick=0
@@ -219,14 +246,31 @@ async function start(){
   }
   let pointer:number|null=null,origin=0,originX=0
   /** The release on the 12 lb clock the coaching is written for. Other weights cross the plate sooner or later. */
-  const releaseRead=()=>input.releaseTick===null?null:input.releaseTick+CONTACT-(sim.frame.contactTick??CONTACT)
+  const releaseRead=()=>input.releaseTick===null?null:evenTick(sim.frame,input.releaseTick)+CONTACT-(sim.frame.contactTick??CONTACT)
   const shift=()=>challenge?challenge.shift:replay||dailyMode||arcade()?undefined:nextShift
+  function makeSim(){
+    sim.dispose()
+    if(atBat.batter!==state.batter)atBat={batter:state.batter,pitch:0}
+    plan=facing()?callPitch(arm(),seed,{strikes:state.strikes,rage:rage(),rattled,pitch:atBat.pitch}):undefined
+    sim=createSimulation(seed,decisions,{shift:shift(),...(plan&&{plan})})
+  }
+  function showPitcher(){
+    lastLook=lookOf(arm(),rage(),match?fielding(match).colors:VISITORS)
+    view.setPitcher?.(lastLook)
+    const late=match?tension(match,state):facing()?Math.min(.55,.18*state.outs+(state.runs>0 && state.runs>=bestBeforeInning-1?.2:0)):0
+    const stakes={tension:late,rage:rage()}
+    view.setStakes?.(stakes);audio.setStakes?.(stakes)
+    const angry=!pitching && (facing()||!!match) && stakes.rage>=.3
+    grudgeEl.hidden=!angry
+    if(angry)grudgeEl.textContent=arm().name+(stakes.rage>=.5?' is throwing at you':' remembers you')
+  }
   const currentWeight=():BallWeight|undefined=>pitching?delivery.weight:seed>1000?sim.frame.weight??weightForSeed(seed):undefined
   function syncJumbotron(headline?:string,detail?:string){
     view.setBoard?.({
       runs:rush?.points??state.runs,outs:state.outs,strikes:state.strikes,
       deaths:state.deaths.length,batter:state.batter,
       fanKills:deadFans.size,fanBonus:diehardBonus,lightsOut:outLights().size,weight:currentWeight(),
+      ...(match?{line:lineScore(match)}:{}),
       ...(headline?{headline}:{}),...(detail?{detail}:{}),
     })
   }
@@ -236,13 +280,13 @@ async function start(){
   }
   function board(){
     game.dataset.seed=String(seed)
-    if(!pitching && !challenge && !arcade() && state.runs>best){best=state.runs;save('best',best)}
+    if(!pitching && !challenge && !arcade() && !match && state.runs>best){best=state.runs;save('best',best)}
     bonus.hidden=!diehardBonus
     bonus.textContent='Diehard +'+diehardBonus
-    $('#runs').textContent=String(duel?.players[0].points??rush?.points??(practice?box.hits:state.runs))
-    $('.score span').textContent=duel?'P1':rush?'Pts':practice?'Hits':pitching?'AI runs':state.runs===1?'Run':'Runs'
-    $('#record-label').textContent=duel?'P2':'Best'
-    $('#best').textContent=String(duel?.players[1].points??(rush?rushBest:best))
+    $('#runs').textContent=String(match?total(match.home):duel?.players[0].points??rush?.points??(practice?box.hits:state.runs))
+    $('.score span').textContent=match?match.home.short:duel?'P1':rush?'Pts':practice?'Hits':pitching?'AI runs':state.runs===1?'Run':'Runs'
+    $('#record-label').textContent=match?match.away.short:duel?'P2':'Best'
+    $('#best').textContent=String(match?total(match.away):duel?.players[1].points??(rush?rushBest:best))
     updateCourse()
     $('#batter').textContent='Batter #'+String(state.batter).padStart(2,'0')
     $('#lost').textContent=state.deaths.length+' / 9 dead'
@@ -258,10 +302,15 @@ async function start(){
       dot.setAttribute('aria-label',names[i+1]+(b===null?' empty':' runner '+b))
     })
     view.setInning?.(state)
+    showPitcher()
     syncJumbotron()
   }
   function updateCourse(){
-    target.hidden=!arcade()
+    target.hidden=!arcade() && !match
+    if(match){
+      target.textContent=(match.half==='top'?'▲ ':'▼ ')+match.inning+(match.inning>match.innings?' · Extras':' of '+match.innings)
+      target.setAttribute('aria-label',(match.half==='top'?'Top':'Bottom')+' of inning '+match.inning)
+    }
     strip.hidden=!rush
     if(practice)target.textContent='Practice · '+(slow?'Slow':'Live')+' · '+box.clears+' clears'
     if(!rush)return
@@ -281,6 +330,11 @@ async function start(){
   }
   function renderBox(){
     boxEl.hidden=!state.over || !!challenge || !!duel
+    if(match && state.over){
+      highlight.hidden=!formatReelSummary(reel)
+      boxEl.innerHTML=lineHtml(match)
+      return
+    }
     const top=formatReelSummary(reel)
     highlight.hidden=boxEl.hidden || !top
     if(boxEl.hidden)return
@@ -310,25 +364,42 @@ async function start(){
     const mileRow=lastMilestones.length?`<div class="milestone">${escapeHtml(lastMilestones[0])}</div>`:''
     boxEl.innerHTML=`${recordBadge}<div class="stats">${parts.join('')}</div>${chipsRow}${dead}${mileRow}`
   }
+  function lineHtml(m:Match){
+    const n=Math.max(m.innings,m.inning)
+    const row=(t:Match['home'],half:'top'|'bottom')=>'<tr><th scope="row">'+escapeHtml(t.short)+'</th>'+Array.from({length:n},(_,i)=>
+      '<td class="'+(!m.over&&i+1===m.inning&&m.half===half?'now':'')+'">'+(t.runs[i]??(m.over&&half==='bottom'&&i+1===m.inning?'×':'·'))+'</td>').join('')+
+      '<td class="sum">'+total(t)+'</td><td>'+t.hits+'</td><td>'+t.dead.length+'</td></tr>'
+    const lost=m.home.lost+m.away.lost
+    return '<table class="line"><thead><tr><th></th>'+Array.from({length:n},(_,i)=>'<th>'+(i+1)+'</th>').join('')+
+      '<th>R</th><th>H</th><th><abbr title="Dead">D</abbr></th></tr></thead><tbody>'+row(m.away,'top')+row(m.home,'bottom')+'</tbody></table>'+
+      (lost?'<div class="memorial">Pitchers lost to comebackers: '+lost+'</div>':'')+
+      (m.over?'<div class="milestone">Career '+gameRecord.wins+'–'+gameRecord.losses+(gameRecord.streak>1?' · '+gameRecord.streak+' straight':'')+'</div>':'')
+  }
+  /** The button after a half-inning says what happens next, not just "next". */
+  function afterHalf(){
+    if(!match)return 'New inning'
+    if(match.over)return 'New game'
+    return match.half==='top'?'Batter up':'Take the field'
+  }
   function change(next:typeof mode,label='',hint=''){
     mode=next
     if(next==='ready'||next==='pitch')cancelEffects()
     const idle=next==='ready'||next==='result'
-    pitchBtn.hidden=pitching || next==='pitch'
+    pitchBtn.hidden=(pitching && !(match && state.over)) || next==='pitch'
     pitchBtn.disabled=!idle
-    $('#pitch-btn span').textContent=progress==='won'?'Next goal':progress==='lost'?'Retry':state.over?(rush?'Run again':'New inning'):next==='result'?(practice?'Repeat':'Next pitch'):'Pitch'
+    $('#pitch-btn span').textContent=progress==='won'?'Next goal':progress==='lost'?'Retry':state.over?(rush?'Run again':afterHalf()):next==='result'?(practice?'Repeat':'Next pitch'):'Pitch'
     drill.hidden=!practice||!idle
     if(duel&&idle)$('#pitch-btn span').textContent=state.over?'Rematch':'P'+(duel.turn+1)+' · Pitch'
     weights.hidden=!pitching
     for(const el of weights.querySelectorAll('button'))el.disabled=!idle
     if(idle){
       delete game.dataset.batStep
-      label=state.over&&!rush?'New inning':'Swing'
+      label='Swing'
       hint=matchMedia('(pointer: coarse)').matches
         ?'Tap Pitch, hold at the 7 arrows, then release on a band'
         :'Press Enter for next pitch · Hold Space at the 7 arrows · Release on a band'
     }
-    if(pitching && !replaying){
+    if(pitching && !replaying && !(match && state.over)){
       delete game.dataset.batStep
       label=idle?'Bowl':'AI batting'
       hint=idle?(matchMedia('(pointer: coarse)').matches?'Swipe up to bowl · Bend for spin':'Swipe up to bowl · ← → aim · Q / E spin · 1 / 2 / 3 weight · Space bowls'):'Watch the batter'
@@ -351,6 +422,13 @@ async function start(){
   }
   function scouting(f:Frame){
     if(pitching){showDelivery(delivery);return}
+    if(f.plan){
+      const who=arm()
+      const top=reads[f.shift??'center'],low=who.name+' · '+LEVELS[who.level]+' · '+scoutingReport(who)
+      if(scout.firstElementChild!.textContent!==top)scout.firstElementChild!.textContent=top
+      if(scout.lastElementChild!.textContent!==low)scout.lastElementChild!.textContent=low
+      return
+    }
     // Only advertise a lateral shift once the engine confirms its position.
     const positioning=reads[f.shift??'center']
     const pitch=f.inside?'inside':f.pitchZone
@@ -405,6 +483,52 @@ async function start(){
     const v=f.ballVel, spd=v?Math.hypot(v.x,v.y,v.z):0
     return elapsed>=2.2 || (elapsed>=.45 && spd<=.75)
   }
+  function leaveReplay(){
+    replaying=false;replayCoasting=false;replayCoastElapsed=0
+    view.setInning?.(state)
+    view.setDeadFans(fallenFans())
+    view.setBrokenLights(outLights())
+    showPitcher()
+  }
+  /** Fold runs into the game. True when that ends it. */
+  function scoreGame(hits=0){
+    if(!match || match.over)return false
+    match=settle(recordHalf(match,state,hits),state)
+    if(!match.over)return false
+    state={...state,over:true}
+    gameRecord=finishGame(gameRecord,match)
+    try{localStorage.setItem('dbl.games',JSON.stringify(gameRecord))}catch{}
+    audio.fanfare?.(match.reason==='walkoff'?'walkoff':match.won?'gamewon':'gamelost')
+    return true
+  }
+  function gameHeadline(m:Match){
+    const score=total(m.home)+'–'+total(m.away)
+    return m.reason==='walkoff'?'Walk-off! '+score:m.won?'You win '+score:m.reason==='roster'?'Out of players '+score:'You lose '+score
+  }
+  function gameRuling(m:Match){
+    return m.reason==='walkoff'?walkoffCall(state.runs-beforeState.runs,seed):gameOver(!!m.won,total(m.home),total(m.away),m.home.dead.length,seed)
+  }
+  /** What the pitcher made of that, and whether he is still the pitcher. */
+  function judgePitcher(play:Play){
+    swap=undefined
+    const down=sim.frame.pitcherDown
+    const facts={runs:state.runs-beforeState.runs,bean:!!plan?.bean,killed:!!down?.fatal}
+    if(match){
+      const next=afterPitch(match,beforeState.batter,play,facts,cap,PITCHER_NAMES)
+      match=next.match;swap=next.change
+    }else if(facing()){
+      const grudge=remember(pen.grudge,beforeState.batter,{homer:play.result==='homer',runs:facts.runs,killed:play.result==='death',dodgedBean:facts.bean&&!!play.dodged})
+      const kind=relief(pen.arm,grudge,facts.killed)
+      pen={...pen,grudge}
+      if(kind){
+        const index=pen.index+1,next=armFor(pen.seed,index,clampLevel(Math.min(cap,1+index)),PITCHER_NAMES)
+        swap={kind,out:pen.arm,in:next}
+        pen={...pen,index,arm:next,grudge:noGrudge()}
+      }
+    }
+    rattled=!!play.dodged && !swap
+    atBat={batter:state.batter,pitch:state.batter===beforeState.batter && state.strikes+Number(!!play.dodged)>0?atBat.pitch+1:0}
+  }
   function finish(play:Play){
     liveCoast=!replaying && play.result==='homer'
     combo=0
@@ -417,10 +541,7 @@ async function start(){
     }
     if(replaying){
       const coasted=replayCoastElapsed>0
-      replaying=false;replayCoasting=false;replayCoastElapsed=0
-      view.setInning?.(state)
-      view.setDeadFans(fallenFans())
-      view.setBrokenLights(outLights())
+      leaveReplay()
       change('result')
       telemetryEl.textContent=lastTelemetry
       renderBox()
@@ -445,6 +566,8 @@ async function start(){
     }
     state=apply(state,play)
     if(arcade())state={...state,over:!!shot?.done}
+    judgePitcher(play)
+    const decided=scoreGame(['safe','clear','homer'].includes(play.result)?1:0)
     const dived=Boolean(sim.frame.dive)
     const diveSaved=dived && sim.frame.dive?.quality==='perfect' && play.result==='safe'
     box=recordPlay(box,beforeState,play,state,{bailed:Boolean(input.bailTick),dived,diveSaved})
@@ -466,7 +589,7 @@ async function start(){
       if(beforeState.strikes===2 && ['whiff','taken','foul'].includes(play.result))inningPitchK++
     }
     if(state.over && !challenge && !arcade()){
-      if(!pitching){
+      if(!pitching && !match){
         const rec=recordInning(career,state,{...box,fanKills:inningFanKills,bestFanCombo:inningBestCombo,fanBonus:inningFanBonus,lightsBroken:inningLightsBroken},dailyMode?{dailyDate:dailyInfo.date,dailySeed:dailyInfo.seed}:{})
         career=rec.next
         best=Math.max(best,career.bestRuns)
@@ -485,7 +608,7 @@ async function start(){
       }
     }
     board()
-    if(!pitching && !challenge && !arcade() && !recordChimed && state.runs>bestBeforeInning && state.runs>0){
+    if(!pitching && !challenge && !arcade() && !match && !recordChimed && state.runs>bestBeforeInning && state.runs>0){
       recordChimed=true
       audio.fanfare?.('record')
     }
@@ -493,6 +616,8 @@ async function start(){
     const deadScorer=beforeState.bases.find(id=>id!==null && beforeState.deaths.includes(id) && !state.bases.includes(id))
     if(deadMoved)audio.fanfare?.('drag')
     if(box.turkeys>prevTurkeys){audio.fanfare?.('turkey');punch('Turkey!')}
+    if(match && state.over && !decided)audio.fanfare?.('sidechange')
+    else if(swap)audio.fanfare?.('pitchingchange')
     const prevShift=nextShift
     nextShift=chooseShift(box.history,state)
     if(!pitching && !challenge && !arcade() && !replay && !dailyMode && nextShift!==prevShift)audio.fanfare?.('shift')
@@ -510,10 +635,10 @@ async function start(){
       :play.result==='taken'?undefined:play.result
     const runs=state.runs-beforeState.runs
     const title=state.outs>beforeState.outs && beforeState.strikes===2 && ['whiff','taken','foul'].includes(play.result)
-      ? 'Strikeout' : play.result==='homer' && sim.frame.cleanExit ? 'Out of the park!' : headlines[play.result]
+      ? 'Strikeout' : play.dodged ? 'Ball. Dodged!' : play.caught ? 'Popped up' : play.result==='homer' && sim.frame.cleanExit ? 'Out of the park!' : headlines[play.result]
     change('result')
     game.dataset.tone=play.result==='death'?'death':state.outs>beforeState.outs?(pitching?'win':'out'):['safe','clear','homer'].includes(play.result)?(pitching?'out':'win'):'neutral'
-    $('#headline').textContent=state.over?'Inning over • '+state.runs+(state.runs===1?' run':' runs'):title+(runs?' +'+runs:'')
+    $('#headline').textContent=match?.over?gameHeadline(match):match&&state.over?'Side retired':state.over?'Inning over • '+state.runs+(state.runs===1?' run':' runs'):title+(runs?' +'+runs:'')
     const outMargin=play.result==='out' && sim.frame.arrivalTick?(sim.frame.arrivalTick-play.tick)/HZ:Infinity
     let line=pitching
       ? pitchModeCall(play.result,input.pitch?.weight??delivery.weight,input.pitch?.spin??0,seed)
@@ -534,10 +659,18 @@ async function start(){
         line=streakCall(box.currentStreak,box.clearStreak,seed)
       else if(play.result==='out' && outMargin<=.15)line=closeFinishCall(false,outMargin,seed)
     }
-    $('#ruling').textContent=state.over?title+' — '+inningSummary(state.runs,state.outs,state.deaths.length,seed):line
+    const beaned=!pitching && play.result==='death' && plan?.bean
+    if(beaned)line=beanCall(beforeState.batter,seed)
+    if(play.dodged)line=dodgeCall(true,seed)
+    if(play.caught)line=popupCall(seed)
+    const hurt=sim.frame.pitcherDown
+    if(hurt && !hurt.fatal)line=pitcherDownCall(swap?.out.name??arm().name,false,seed)
+    if(swap)line=pitchingChange(swap.out.name,swap.in.name,swap.kind==='killed',seed)
+    else if(!pitching && play.result==='homer' && rage()>=.3)line=pitcherAngry(arm().name,beforeState.batter,(match?fielding(match).grudge:pen.grudge).homers[beforeState.batter]??1,seed)
+    $('#ruling').textContent=match?.over?gameRuling(match):match&&state.over?sideChange(match.half,match.inning,total(match.away),total(match.home),seed):state.over?title+' — '+inningSummary(state.runs,state.outs,state.deaths.length,seed):line
     const tel=formatSwingTelemetry({
-      releaseTick:input.releaseTick,expectedContactTick:sim.frame.contactTick,
-      powerTick:input.powerTick,contactTick,lean:sim.frame.lean,quality:contactQuality,
+      releaseTick:input.releaseTick===null?null:evenTick(sim.frame,input.releaseTick),expectedContactTick:sim.frame.contactTick,
+      powerTick:evenLock(),contactTick,lean:sim.frame.lean,quality:contactQuality,
       exitSpeed,play,arrivalTick:sim.frame.arrivalTick,dive:sim.frame.dive,
       returnTick:returnTick||undefined,leaveAtThrow:returnTick?leaveAtThrow.length:undefined,
       bailed:Boolean(input.bailTick),
@@ -555,6 +688,13 @@ async function start(){
       if(progress==='won'&&!next)$('#pitch-btn span').textContent='Goals'
       game.dataset.tone=progress==='won'?'win':'out'
     }
+    if(plan){
+      const pitched=STUFF_NAME[plan.stuff]+' · '+mph(sim.frame.contactTick??CONTACT)+' mph'
+      if(!play.dodged)$('#coaching').textContent+=($('#coaching').textContent?' · ':'')+pitched
+      else $('#coaching').textContent='No strike · He owes you a straight one'
+      if(play.result==='taken' && !play.dodged && sim.frame.inside)$('#coaching').textContent='Bailed early · Strike · Wait for the last moment'
+    }
+    if(hurt)$('#coaching').textContent=hurt.fatal?'Comebacker · Pitcher killed':'Comebacker · Pitcher down'
     if(pitching)$('#coaching').textContent=title+' · '+(state.runs-beforeState.runs)+' runs allowed'
     if(shot){
       $('#headline').textContent=shot.done?'Rack Rush · '+shot.next.points+' pts':title+' · +'+shot.points
@@ -573,6 +713,11 @@ async function start(){
     syncJumbotron(lastBoardTitle,lastBoardDetail)
     coastRemaining=0
   }
+  /** The lock, moved to where a house ball would cross the arrows, so the coaching stays true. */
+  function evenLock(){
+    const f=sim.frame
+    return input.powerTick===undefined?undefined:input.powerTick-arrowTick(f)+arrowTickFor(f.contactTick)
+  }
   /** Comment on the swing when it was the story. Otherwise the plain ruling says more. */
   function swingRuling(play:Play){
     const power=input.power??sim.frame.lean,q=contactQuality
@@ -585,6 +730,7 @@ async function start(){
     if(dialog.open || mode!=='result' || !source)return
     dismissClip()
     audio.unlock()
+    view.setPitcher?.(lastPitched)
     if(top)audio.fanfare?.('highlight')
     replaying=true;replayCoasting=false;replayCoastElapsed=0
     sim.dispose()
@@ -619,14 +765,25 @@ async function start(){
     if(challenge)mission.textContent=challenge.title+' · '+challenge.brief
   }
   function setRole(){
-    const role=duel?'duel':rush?'rush':practice?'practice':pitching?'pitch':challenge?'challenges':'bat'
+    const role=match?'game':duel?'duel':rush?'rush':practice?'practice':pitching?'pitch':challenge?'challenges':'bat'
     game.dataset.role=role
-    modes.textContent=duel?'Duel':rush?'Rush':practice?'Drill':challenge?'Clutch':pitching?'Pitch':'Bat'
+    modes.textContent=match?'Game':duel?'Duel':rush?'Rush':practice?'Drill':challenge?'Clutch':pitching?'Pitch':'Bat'
     view.setPlayMode(pitching?'pitch':'bat')
     view.setDeadFans(fallenFans())
     view.setBrokenLights(outLights())
     showMission()
     showWeights()
+  }
+  /** After three outs in a game: other side, or a new game. */
+  function advanceHalf(){
+    if(!match)return
+    if(!match.over){
+      match=nextHalf(match)
+      if(match.inning>match.innings && match.half==='top')audio.fanfare?.('extras')
+    }else match=freshMatch()
+    pitching=!playerBats(match)
+    resetToNewInning()
+    $('#hint').textContent=match.inning>match.innings&&match.half==='top'?extraInnings(match.inning,seed):$('#hint').textContent
   }
   function resetToNewInning(){
     dismissClip()
@@ -635,7 +792,9 @@ async function start(){
     arcadeLights.clear()
     progress='continue';attemptPitch=0;reel=freshReel();diehardBonus=0
     inningFanKills=0;inningBestCombo=0;inningFanBonus=0;inningLightsBroken=0;inningPitchK=0;inningPitchOuts=0
-    state=challenge?createChallengeInning(challenge):fresh()
+    state=challenge?createChallengeInning(challenge):match?openHalf(match):fresh()
+    if(!match)pen=freshPen()
+    rattled=false;swap=undefined;atBat={batter:0,pitch:0}
     beforeState=state;box=freshBox();bestBeforeInning=best;recordChimed=false
     markRelease(null);nextShift='center';lastInput=null;lastMilestones=[];lastBoardTitle='';lastBoardDetail='';lastTelemetry=''
     rest=0
@@ -646,8 +805,7 @@ async function start(){
     else if(dailyMode){dailyInfo=dailySeed();seed=dailyInfo.seed}
     else if(replay){seed=Number(requested)}
     else{seed=nextPitch();if(seed%5===0)seed++}
-    sim.dispose()
-    sim=createSimulation(seed,decisions,{shift:shift()})
+    makeSim()
     input={seed,holdTick:0,releaseTick:null}
     setRole()
     view.setPitchPreview(null)
@@ -657,10 +815,11 @@ async function start(){
     change('ready')
   }
   function switchMode(role:string,choice?:Challenge){
+    match=role==='game'?freshMatch():null
     duel=role==='duel'?freshDuel():null
     rush=duel?.players[0]??(role==='rush'?freshRush():null)
     practice=role==='practice'
-    pitching=role==='pitch'
+    pitching=role==='pitch' || (!!match && !playerBats(match))
     dailyMode=role==='daily'
     challenge=choice
     dialog.close()
@@ -679,7 +838,28 @@ async function start(){
     resetToNewInning()
   }
   dailyBtn.onclick=()=>switchMode(dailyMode?'bat':'daily')
-  const challenges=$('#challenges')
+  const challenges=$('#challenges'),gameSetup=$('#game-setup')
+  const lengthPick=$<HTMLSelectElement>('#game-length'),levelPick=$<HTMLSelectElement>('#game-level'),capPick=$<HTMLSelectElement>('#pitcher-cap')
+  function showPicks(){
+    if(gameLevel>cap)gameLevel=cap
+    lengthPick.value=String(gameLength);capPick.value=String(cap)
+    levelPick.replaceChildren(...LEVELS.slice(0,cap+1).map((name,i)=>new Option(name,String(i),false,i===gameLevel)))
+    $('#game-record').textContent=gameRecord.wins+gameRecord.losses?'Career '+gameRecord.wins+'–'+gameRecord.losses+(gameRecord.beaten>=0?' · Best win: '+LEVELS[gameRecord.beaten]:''):'No games on the books.'
+  }
+  capPick.replaceChildren(...LEVELS.map((name,i)=>new Option(name,String(i))))
+  lengthPick.onchange=()=>{gameLength=Number(lengthPick.value) as Length;save('gameLength',gameLength)}
+  levelPick.onchange=()=>{gameLevel=clampLevel(Number(levelPick.value));save('gameLevel',gameLevel)}
+  // Applies to the next pitcher through the gate. Nobody is pulled mid-pitch.
+  capPick.onchange=()=>{
+    cap=clampLevel(Number(capPick.value));save('pitcherCap',cap)
+    showPicks()
+    if(!match && pen.arm.level>cap){
+      pen={...pen,arm:armFor(pen.seed,pen.index,cap,PITCHER_NAMES)}
+      if(mode==='ready')makeSim()
+      board()
+    }
+  }
+  $('#play-ball').onclick=()=>switchMode('game')
   function showChallenges(){
     challenges.hidden=false
     const section=(title:string)=>{
@@ -703,6 +883,13 @@ async function start(){
   for(const button of document.querySelectorAll<HTMLButtonElement>('#mode-picker button')){
     button.onclick=()=>{
       const role=button.dataset.mode!
+      if(role==='game'){
+        challenges.hidden=true
+        gameSetup.hidden=false
+        $('#play-ball').focus()
+        return
+      }
+      gameSetup.hidden=true
       if(role==='challenges'){
         showChallenges()
         const choice=nextChallenge(undefined,completed)
@@ -730,6 +917,8 @@ async function start(){
     if(mode==='pitch' && input.releaseTick===null)bail()
     if(challenge)showChallenges()
     else challenges.hidden=true
+    gameSetup.hidden=!match
+    showPicks()
     for(const b of document.querySelectorAll<HTMLButtonElement>('#mode-picker button'))
       b.setAttribute('aria-pressed',String(b.dataset.mode===game.dataset.role))
     clearStands.hidden=!fallenFans().size && !outLights().size
@@ -760,10 +949,7 @@ async function start(){
     if(dialog.open)return false
     dismissClip()
     if(replaying){
-      replaying=false;replayCoasting=false;replayCoastElapsed=0
-      view.setInning?.(state)
-      view.setDeadFans(fallenFans())
-      view.setBrokenLights(outLights())
+      leaveReplay()
       contactTick=0
       change('result')
       return begin(deliverOnly,bowl)
@@ -803,10 +989,10 @@ async function start(){
         resetToNewInning()
         return false
       }
+      if(match && state.over){advanceHalf();return false}
       if(state.over || progress!=='continue'){
         resetToNewInning()
       }else{
-        sim.dispose()
         if(arcade()){
           state=fresh()
           if(duel)box=freshBox()
@@ -814,12 +1000,14 @@ async function start(){
         }
         seed=rush?COURSE[rush.shots.length].seed:practice?drillSeed:challenge?challengeSeed(challenge,++attemptPitch):(replay||dailyMode)?seed+1:nextPitch()
         game.dataset.seed=String(seed)
-        sim=createSimulation(seed,decisions,{shift:shift()})
+        makeSim()
       }
     }
     splitSeen=false;liveCoast=false
     view.setPitchPreview(null)
-    input=bowl?decideAiSwing(bowl,seed,state):{seed,holdTick:deliverOnly?Infinity:0,releaseTick:null,weight:currentWeight()}
+    input=bowl?decideAiSwing(bowl,seed,state,match?.level):{seed,holdTick:deliverOnly?Infinity:0,releaseTick:null,weight:currentWeight()}
+    if(plan&&!bowl){input.plan=plan;delete input.weight}
+    lastPitched=lastLook
     input.shift=shift()
     input.deadFans=[...fallenFans()]
     input.brokenLights=[...outLights()]
@@ -884,7 +1072,7 @@ async function start(){
     for(const button of weights.querySelectorAll('button'))
       button.setAttribute('aria-pressed',String(Number(button.dataset.weight)===delivery.weight))
   }
-  const canBowl=()=>pitching && (mode==='ready'||mode==='result')
+  const canBowl=()=>pitching && !(match && state.over) && (mode==='ready'||mode==='result')
   function preview(p:PitchDelivery|null){
     view.setPitchPreview(p?{...p,active:true}:null)
     showDelivery(p??delivery)
@@ -918,6 +1106,7 @@ async function start(){
   }
   pitchBtn.onclick=()=>{
     pitchBtn.blur()
+    if(match && state.over && mode==='result'){if(rest>=.24)advanceHalf();return}
     if(!pitching && (mode==='ready'||mode==='result'))begin(true)
   }
   game.onpointerdown=e=>{
@@ -928,6 +1117,7 @@ async function start(){
     if(e.button || !e.isPrimary || el.closest('nav') || pointer!==null)return
     if(document.activeElement instanceof HTMLElement && document.activeElement.closest('nav'))document.activeElement.blur()
     e.preventDefault()
+    if(match && state.over && !replaying)return
     if(pitching){
       if(replaying || el.closest('#swing')){bowl(delivery);return}
       if(!canBowl() || el.closest('#panel'))return
@@ -979,6 +1169,7 @@ async function start(){
     if(code==='KeyM'){toggleMute();return}
     if(code==='KeyR' && mode==='result'){startReplay();return}
     if(code==='Escape'){cancelInput();return}
+    if(code==='ArrowUp' && !pitching && mode==='pitch'){prevent();bail();return}
     if(canBowl() && pointer===null){
       const key=code
       if(key==='ArrowLeft'||key==='ArrowRight'){
@@ -990,6 +1181,7 @@ async function start(){
     }
     if(code==='Enter'||code==='KeyN'){
       if(document.activeElement?.matches('nav button:focus-visible,#drill button:focus-visible,#verdict-actions button:focus-visible'))return
+      if(match && state.over && mode==='result'){prevent();if(rest>=.24)advanceHalf();return}
       if(!pitching && (mode==='ready'||mode==='result'||replaying)){
         prevent()
         if(pointer===null)begin(true)
@@ -1002,10 +1194,7 @@ async function start(){
     if(pointer!==null)return
     if(pitching){bowl(delivery);return}
     if(replaying){
-      replaying=false;replayCoasting=false;replayCoastElapsed=0
-      view.setInning?.(state)
-      view.setDeadFans(fallenFans())
-      view.setBrokenLights(outLights())
+      leaveReplay()
       contactTick=0
       change('result')
       telemetryEl.textContent=lastTelemetry
@@ -1072,14 +1261,20 @@ async function start(){
     if(replaying || pitching || mode!=='pitch' || input.releaseTick!==null || input.bailTick!==undefined){setCue();return}
     const locked=input.powerTick!==undefined
     const pct=Math.round((input.power??0)*100)
-    if(f.inside && f.tick>=44){
+    const left=(f.contactTick??CONTACT)-f.tick
+    if(plan && f.inside && left<=62){
+      // Good pitchers do not come with subtitles.
+      const brave=left<=BRAVE.from && left>=BRAVE.to
+      setCue('danger',plan.level>=3?'':brave?'Dodge now!':left>BRAVE.from?'Wait for it…':'')
+    }
+    else if(!plan && f.inside && f.tick>=44){
       if(challenge?.id==='team-player')setCue('danger','Hold on!')
       else if(challenge?.id==='first-alive')setCue('danger','Tap on 1B!')
       else if(challenge?.id==='last-standing'||(challenge?.id==='inside-survivor'&&state.strikes===2))setCue('danger','Swing early!')
       else setCue('danger','Bail!')
     }
     else if(locked){
-      const aim=computeReleaseVisual(f.tick,f.contactTick)
+      const aim=computeReleaseVisual(f.tick,f.contactTick,f.plate)
       const label=aim.isHomerGap?'◆ HR':aim.targetBase+'B'
       setCue(pct>=95?'crush':'aim',aim.inWindow?label+' · Release!':aim.releaseOffset<0?'Release on band!':'Late',pct)
     }
@@ -1095,13 +1290,13 @@ async function start(){
     scouting(f)
     $('#needle').style.left=needleX(f.tick,ct)+'%'
     powerBar.style.width=Math.round(Math.max(0,Math.min(1,input.power??f.lean))*100)+'%'
-    const zone=computeReleaseVisual(f.tick,ct).targetBase
+    const zone=computeReleaseVisual(f.tick,ct,f.plate).targetBase
     if(zone)meterEl.dataset.zone=String(zone)
     else meterEl.removeAttribute('data-zone')
-    if(!replaying && f.inside && f.tick>=44 && !input.bailTick && input.releaseTick===null){
+    if(!replaying && f.inside && f.tick>=(plan?ct-62:44) && !input.bailTick && input.releaseTick===null){
       game.classList.add('danger')
       $('#swing span').textContent='Inside pitch!'
-      $('#hint').textContent=challenge?.id==='team-player'?'Hold through impact':challenge?.id==='first-alive'?'Skip the lock · Tap late':state.strikes===2?'Last strike · Release before the ball hits you':'Release early or bail • Swipe up / Esc'
+      $('#hint').textContent=challenge?.id==='team-player'?'Hold through impact':challenge?.id==='first-alive'?'Skip the lock · Tap late':plan?'Dodge late for a ball · Early is a strike · ↑ / Esc / swipe up':state.strikes===2?'Last strike · Release before the ball hits you':'Release early or bail • Swipe up / Esc'
     }
   }
   function advance(){
@@ -1141,6 +1336,14 @@ async function start(){
         punch('Fielder down!')
         syncJumbotron('FIELDER DOWN!','NO SPARE ATTEMPT')
       }
+      if(e.kind==='pitcherHit'){
+        const fatal=!!f.pitcherDown?.fatal
+        if(!replaying && !reduced.matches)motor.pulse(fatal?1:.7,.5,fatal?190:110,true)
+        punch(fatal?'Pitcher killed!':'Pitcher down!')
+        syncJumbotron(fatal?'PITCHER KILLED':'PITCHER DOWN',fatal?'BULLPEN NOTIFIED':'PLAY CONTINUES')
+      }
+      if(e.kind==='dodge' && e.quality)punch('Olé!')
+      if(e.kind==='popup')punch('Popped up!')
       if(e.kind==='corpseHit'){
         corpseHitBase=e.base
         if(!replaying && !reduced.matches)motor.pulse(.44,.32,70)
@@ -1225,6 +1428,8 @@ async function start(){
   }
   function playbackRate(t:number){
     if(mode==='pitch'){
+      // One steady clock from before the arrows to the plate. Better arms leave you less of it.
+      if(sim.frame.plan)return t<arrowTick(sim.frame)-45?.95:PITCH_RATE[sim.frame.plan.level]
       if(input.holdTick===Infinity || input.powerTick!==undefined){
         const rate=t<70?.95:t<135?.55:.46
         return practice&&slow&&t>=70?rate*.6:rate
@@ -1244,6 +1449,13 @@ async function start(){
     if(!pitching && sim.frame.arrivalTick && !sim.frame.dive && sim.frame.arrivalTick-t<=90)return .86
     if(returnTick)return t-returnTick>165?4:1.1
     return 1.65
+  }
+  /** A fan or a floodlight just decided the game. */
+  function announceEnd(){
+    if(!match)return
+    $('#headline').textContent=gameHeadline(match)
+    $('#ruling').textContent=gameRuling(match)
+    change('result');renderBox()
   }
   function coast(f:Frame){
     for(const e of f.events){
@@ -1266,6 +1478,7 @@ async function start(){
         inningFanBonus+=award
         inningLightsBroken++
         state={...state,runs:state.runs+award}
+        if(scoreGame())announceEnd()
         board()
         const call=blackout?'TOTAL BLACKOUT! +8!':'LIGHTS OUT! +3!'
         punch(call)
@@ -1279,8 +1492,8 @@ async function start(){
         }
         if(f.play){
           const tel=formatSwingTelemetry({
-            releaseTick:input.releaseTick,expectedContactTick:f.contactTick,
-            powerTick:input.powerTick,contactTick,lean:f.lean,quality:contactQuality,
+            releaseTick:input.releaseTick===null?null:evenTick(f,input.releaseTick),expectedContactTick:f.contactTick,
+            powerTick:evenLock(),contactTick,lean:f.lean,quality:contactQuality,
             exitSpeed,play:f.play,powerLocked:input.powerTick!==undefined?input.power:undefined,
             weight:currentWeight(),lightHitName:towerName,
           })
@@ -1305,6 +1518,7 @@ async function start(){
       combo++
       inningBestCombo=Math.max(inningBestCombo,combo)
       state={...state,runs:state.runs+1}
+      if(scoreGame())announceEnd()
       board()
       const call=combo===1?'Diehard bonk +1!':'Pachinko ×'+combo+'!'
       const section=e.section===undefined?'':' Section '+e.section+'!'
@@ -1312,8 +1526,8 @@ async function start(){
       if(!state.over)$('#ruling').textContent=pachinkoCall(combo,e.section??104,deadFans.size,seed+combo)
       if(f.play){
         const tel=formatSwingTelemetry({
-          releaseTick:input.releaseTick,expectedContactTick:f.contactTick,
-          powerTick:input.powerTick,contactTick,lean:f.lean,quality:contactQuality,
+          releaseTick:input.releaseTick===null?null:evenTick(f,input.releaseTick),expectedContactTick:f.contactTick,
+          powerTick:evenLock(),contactTick,lean:f.lean,quality:contactQuality,
           exitSpeed,play:f.play,powerLocked:input.powerTick!==undefined?input.power:undefined,
           weight:currentWeight(),fanHits:combo,
         })

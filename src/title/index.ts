@@ -2,6 +2,7 @@ import './title.css'
 import {createScene,type Scene} from './gpu'
 import {soundtrack} from './sound'
 import {BUILD_VERSION} from '../version'
+import {LEVELS} from '../contracts'
 
 const clamp=(x:number)=>Math.max(0,Math.min(x,1))
 function ease(t:number){const x=clamp(t);return x*x*(3-2*x)}
@@ -23,12 +24,14 @@ export function mount(root:HTMLElement){
  <div id="title-board" hidden>
    <h1 id="brand"><span id="league"><b>★</b> Dead Ball League <b>★</b></span><img src="./brand/basebowl.svg" alt="Basebowl"></h1>
    <div id="choices" hidden><button id="play">Play</button>
+     <button id="play-game">Full Game</button>
      <div id="side-games"><button id="play-pitch">Pitch Mode</button><button id="play-rush">Rack Rush</button></div>
      <button id="how">How to Play</button><button id="options">Settings</button></div>
    <section id="title-panel" hidden>
     <div id="rules"><h2>How to play</h2>
      <p>Tap Pitch. Hold Swing at the arrows for power. Release on a plate band to aim.</p>
      <p>In Pitch Mode, swipe up the lane. Bend your swipe to add spin.</p>
+     <p>In a Full Game you pitch the top of each inning and bat the bottom.</p>
      <p>Rack Rush gives you ten pitches. Reach the called base to build a multiplier. Find Practice and Challenges under Game modes in the park.</p>
      <p>Bat the ball into a rack. Knock down all ten or beat the defense to the last pin.</p>
      <p>A pitch that hits you is fatal.</p></div>
@@ -36,6 +39,7 @@ export function mount(root:HTMLElement){
      <label>Volume <input type="range" id="volume" aria-label="Volume"></label>
      <label>Mute <input type="checkbox" id="mute"></label>
      <label>Quality <select id="quality"><option>Low</option><option>Medium</option><option>High</option></select></label>
+     <label>Toughest pitcher <select id="cap">${LEVELS.map((name,i)=>`<option value="${i}">${name}</option>`).join('')}</select></label>
      <button id="watch" hidden>Replay intro</button></div>
     <button id="back">Back</button>
    </section>
@@ -47,6 +51,7 @@ export function mount(root:HTMLElement){
  const load=get('#load'), rack=get('#rack'), burst=get('#burst'), board=get('#title-board'), brand=get('#brand')
  const choices=get('#choices'),panel=get('#title-panel'),skip=get('#skip'),shade=get('#shade')
  const vol=get<HTMLInputElement>('#volume'),mute=get<HTMLInputElement>('#mute'),quality=get<HTMLSelectElement>('#quality')
+ const cap=get<HTMLSelectElement>('#cap')
  const audio=soundtrack(), events=new AbortController(), signal=events.signal
  const reduced=matchMedia('(prefers-reduced-motion: reduce)')
  let state:'loading'|'intro'|'menu'|'play'|'dead'='loading'
@@ -57,8 +62,10 @@ export function mount(root:HTMLElement){
  vol.value=read('volume','80')
  mute.checked=read('mute')==='1'
  quality.value=read('quality','High')
+ cap.value=read('pitcherCap','4')
+ if(!cap.value)cap.value='4'
  function settings(){
-   save('volume',vol.value);save('mute',String(+mute.checked));save('quality',quality.value)
+   save('volume',vol.value);save('mute',String(+mute.checked));save('quality',quality.value);save('pitcherCap',cap.value)
    audio.volume(mute.checked?0:+vol.value/100)
    scale=Math.min(devicePixelRatio,[.64,.82,1.35][quality.selectedIndex])
  }
@@ -107,7 +114,7 @@ export function mount(root:HTMLElement){
    state='dead';events.abort();cancelAnimationFrame(raf)
    audio.destroy();scene?.destroy();root.remove()
  }
- function start(mode:'bat'|'pitch'|'rush'='bat'){
+ function start(mode:'bat'|'pitch'|'rush'|'game'='bat'){
    if(state!=='menu')return
    document.body.dataset.playMode=mode
    state='play';t=0
@@ -136,7 +143,7 @@ export function mount(root:HTMLElement){
    if(state!=='menu')return
    if(e.key==='Escape'&&!panel.hidden)close()
    if(e.key==='ArrowDown'||e.key==='ArrowUp'){
-     if(document.activeElement===quality)return
+     if(document.activeElement===quality||document.activeElement===cap)return
      e.preventDefault();move(e.key==='ArrowDown'?1:-1)
    }
    if((e.key==='Enter'||e.key===' ')&&!root.contains(document.activeElement)){
@@ -149,6 +156,7 @@ export function mount(root:HTMLElement){
    if(el.id==='play')start()
    if(el.id==='play-pitch')start('pitch')
    if(el.id==='play-rush')start('rush')
+   if(el.id==='play-game')start('game')
    if(el.id==='watch')intro()
    if(el.id==='back')close()
    if(el.id==='options'||el.id==='how')open(el)
@@ -180,6 +188,7 @@ export function mount(root:HTMLElement){
    const active=document.activeElement as HTMLElement
    if(key==='a'){
      if(active===quality)quality.selectedIndex=(quality.selectedIndex+1)%3
+     else if(active===cap)cap.selectedIndex=(cap.selectedIndex+1)%5
      else if(active===vol)move(1)
      else (root.contains(active)?active:get('#play')).click()
    }
@@ -188,6 +197,7 @@ export function mount(root:HTMLElement){
    if(key==='left'||key==='right'){
      const step=key==='left'?-1:1
      if(active===quality)quality.selectedIndex=(quality.selectedIndex+step+3)%3
+     if(active===cap)cap.selectedIndex=(cap.selectedIndex+step+5)%5
      if(active===vol)vol.value=String(+vol.value+step*10)
    }
    settings()
