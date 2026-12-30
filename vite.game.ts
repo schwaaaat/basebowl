@@ -1,5 +1,5 @@
 import {defineConfig} from 'vite'
-import {execSync} from 'node:child_process'
+import {buildVersion} from './build-version'
 
 // Separate classic script keeps the file:// launch path working without module fetches.
 export default defineConfig({
