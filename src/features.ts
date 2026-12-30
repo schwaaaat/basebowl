@@ -60,7 +60,7 @@ export function renderFeature(c:CanvasRenderingContext2D,index:number,n:number){
     const age=t-6.28,walk=at(.1,3.4)
     const close=at(2.82,.97)-at(5.96,.32)
     const shake=age<0?0:9*Math.exp(-4*age)
-    camera(180+shake*sin(t*90),135-8*close+shake*cos(t*80),1+1.08*close+.09*at(5.9,.5))
+    camera(180+shake*sin(t*90),135-19*close+shake*cos(t*80),1+.91*close+.09*at(5.9,.5))
     set('#211243','#fa7954','#9b5d45',105)
     oval(276,64,31,31,'#ffe296')
     for(let i=0;i<17;i++){
@@ -98,12 +98,29 @@ export function renderFeature(c:CanvasRenderingContext2D,index:number,n:number){
       transform(180,262-93*walk+3*sin(t*17)*(1-walk))
       shadow(0,10,1.5)
       for(const d of [-1,1])shoe(17*d,5+d*9*sin(t*16)*(1-walk))
-      ball(0,-34,41,0,'#405572','angry',t>3.92?.6+.4*sin(27*t):0)
+      const shout=t>3.97&&t<6.06&&(t<5.09||t>5.31)?.65+.35*sin(24*t):0
+      transform(0,-47-2*shout)
+      ball(0,0,41,0,'#405572','angry',shout)
+      const cloth=vertical(-64,-16,white,'#f5dca7','#a67f71')
+      path('M-41 -10 Q-55 -42 -30 -50 Q-23 -65 9 -61 Q48 -61 45 -24 L39 -10 Q0 -27 -41 -10Z',cloth,ink,3)
+      path('M-44 -27 Q-4 -30 28 -56 Q53 -42 41 -15 Q7 -27 -41 -10Z',cloth,ink,2)
+      path('M-39 -44 Q-14 -54 41 -15 Q10 -26 -41 -10 Q-51 -31 -39 -44Z',cloth,ink,2)
+      path('M-40 -31 Q-9 -38 31 -19 M-33 -45 Q-10 -44 14 -30 M9 -40 L29 -51',null,'#a77d62',1.5)
+      end()
       path('M-39 -28 L-26 -20 H26 L39 -28 L32 -2 H-32Z','#4f6043',ink,3)
       for(let j=-3;j<=3;j++){
         box(j*9-4,-20,8,18,'#912437')
         box(j*9-3,-19,3,14,'#ff6032')
       }
+      transform(0,-47-2*shout)
+      path('M-38 -6 Q-27 6 -15 2 Q-13 23 0 23 Q13 23 15 2 Q27 6 38 -6 Q37 18 26 24 L29 19 Q28 33 16 36 L17 32 L0 43 L-17 32 L-16 36 Q-30 31 -29 19 L-26 24 Q-38 17 -38 -6Z',vertical(1,42,'#412d31','#1a1422',ink),ink,2)
+      for(const d of [-1,1]){
+        transform(0,0);c.scale(d,1)
+        path('M2 4 Q9 -2 21 5 L14 7 L2 6Z',ink)
+        path('M32 8 Q31 17 23 20 M21 15 Q20 23 12 28 M12 25 L4 34',null,'#694842',1.7)
+        end()
+      }
+      end()
       box(-12,-15,24,12,ink)
       label('0:0'+Math.ceil(-age),0,-9,8,red,22,mono)
       end()
@@ -111,7 +128,7 @@ export function renderFeature(c:CanvasRenderingContext2D,index:number,n:number){
     guests(true)
     burst(180,143,age,1.45)
     end()
-    if(t>3.93&&age<0)label(t<5.15?'ALLAHU':'ALLAHU ACKBOWL!',180,228,35,gold,319,undefined,ink)
+    if(t>3.93&&age<0)label(t<5.16?'ALLAHU':'ALLAHU ACKBOWL!',180,228,35,gold,319,undefined,ink)
     impact(age)
   }else if(index===1){
     const hit=t-6.27

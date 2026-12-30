@@ -6,8 +6,9 @@ import {nature} from './nature'
 import {strikeChorus} from './strikeChorus'
 export const effects=['vest','crossing','pond','terminal','automation','crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue',...newsreel.map(e=>e.sound),...nature.map(e=>e.sound)] as const
 export type Foley = typeof effects[number]
-const narration:Partial<Record<Foley,string>>={}
-export function setNarration(kind:Foley,data:string){narration[kind]=data}
+type VoiceCue='migration'|'chopper'|'vest'|'strike'
+const narration:Partial<Record<VoiceCue,string>>={}
+export function setNarration(kind:VoiceCue,data:string){narration[kind]=data}
 
 export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,offset=0){
   const start=ctx.currentTime-offset
@@ -101,17 +102,20 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
     voice(sec,1.12,96,29,.61,'sine')
     for(let i=0;i<9;i++)knock(sec+.08+i*i*.019,130+71*Math.sin(i*21),.21-i*.012)
   }
-  const track=narration[kind]
-  if(track){
-    const cue=start+(kind==='chopper'?speechStart:kind==='vest'?3.94:0)
+  function say(key:VoiceCue,seconds:number,rate=1){
+    const track=narration[key]
+    if(!track||stopped)return
+    const cue=start+seconds
     const bytes=Uint8Array.from(atob(track.slice(track.indexOf(',')+1)),ch=>ch.charCodeAt(0))
     void ctx.decodeAudioData(bytes.buffer).then(buffer=>{
       const now=ctx.currentTime
-      if(stopped||now>=cue+buffer.duration)return
+      const elapsed=Math.max(0,now-cue)*rate
+      if(stopped||elapsed>=buffer.duration)return
       const src=ctx.createBufferSource()
       src.buffer=buffer
       src.connect(out)
-      src.start(Math.max(now,cue),Math.max(0,now-cue))
+      src.playbackRate.value=rate
+      src.start(Math.max(now,cue),elapsed)
       nodes.push(src)
     }).catch(()=>{/* Keep playing the animation if decoding fails. */})
   }
@@ -122,6 +126,7 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
     case 'terminal':{
       title=9.07;off=10.99
       if(kind==='vest'){
+        say('vest',3.94)
         bed(.02,5.85,412,172,.12)
         for(let j=0;j<9;j++)knock(.15+j*.36,125,.18)
         for(let j=0;j<4;j++)voice(2.42+j*.4,.11,1285,1220,.12,'sine')
@@ -155,18 +160,12 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
           if(kind==='pond')voice(sec,.19,241+j*23,850,.15,'sine')
           else knock(sec,304+99*Math.sin(j*21),.16)
         }
-        const delta=Math.max(0,offset-8.04)
-        if(delta<1.55){
-          const src=ctx.createBufferSource()
-          src.buffer=strikeChorus(ctx)
-          src.connect(out)
-          src.start(Math.max(ctx.currentTime,start+8.04),delta)
-          nodes.push(src)
-        }
+        say('strike',8,kind==='pond'?.9:kind==='crossing'?1.08:1)
       }
       break
     }
     case 'migration':{
+      say('migration',0)
       title=12.12;off=14.65
       bed(.1,11.61,734,223,.09)
       for(let j=0;j<26;j++)voice(.1+j*.14,.11,166,53,.09,'triangle')
@@ -403,6 +402,7 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
       knock(5.43,143,.22);ring(5.73,1154,.12)
       break
     case 'chopper':{
+      say('chopper',speechStart)
       title=extractionTitle;off=extractionOff
       function rotor(start:number,duration:number,level:number){
         bed(start,duration,142,325,level*.55)

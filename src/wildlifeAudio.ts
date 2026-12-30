@@ -1,3 +1,4 @@
+import strike from './strike-call.mp3?inline'
 import call from './ackbowl.mp3?inline'
 import phone from './phone.webp?inline'
 import {phoneScreen} from './features'
@@ -10,6 +11,7 @@ import {setNarration} from './foley'
 setNarration('migration',track)
 setNarration('chopper',speech)
 setNarration('vest',call)
+setNarration('strike',strike)
 const image=new Image()
 image.onload=()=>phoneScreen(image)
 image.src=phone
