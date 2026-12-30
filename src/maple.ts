@@ -4,7 +4,7 @@ import type {Frame} from './contracts'
 // Render just the moving objects reflected across the plane of the boards.
 // Same camera and projection (including mobile view offset), two unlit draws.
 // Blur predominantly along the boards so the reflection breaks up in the oil.
-export function maplePass(renderer:T.WebGLRenderer,scene:T.Scene,banks:T.Vector4[],sweep=new T.Vector2()){
+export function maplePass(renderer:T.WebGLRenderer,scene:T.Scene,banks:T.Vector4[],sweep:T.Vector2,tension:{value:number}){
   const lane=scene.getObjectByName('Pitch maple') as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>
   const decks=scene.getObjectByName('Rack maple') as T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>
   const pins=scene.getObjectByName('Live pins') as T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>
@@ -37,6 +37,7 @@ export function maplePass(renderer:T.WebGLRenderer,scene:T.Scene,banks:T.Vector4
       Object.assign(shader.uniforms,{
         impactSweep:{value:sweep},
         lightBanks:{value:banks},
+        tension,
         mirrorImage:{value:target.texture},drawingSize:{value:size},oilTrack:{value:track},pitchLine:{value:path},
       })
       shader.vertexShader='varying vec3 boardPosition;\n'+shader.vertexShader.replace('#include <project_vertex>',`
@@ -55,6 +56,7 @@ export function maplePass(renderer:T.WebGLRenderer,scene:T.Scene,banks:T.Vector4
         uniform vec2 pitchLine;
         uniform vec2 impactSweep;
         uniform vec4 lightBanks[6];
+        uniform float tension;
       `+shader.fragmentShader.replace('#include <opaque_fragment>',`
         vec2 uvMirror=gl_FragCoord.xy/drawingSize;
         float crossGrain=boardPosition.x;
@@ -86,7 +88,9 @@ export function maplePass(renderer:T.WebGLRenderer,scene:T.Scene,banks:T.Vector4
           polish+=lightBanks[i].w*exp(-dot(diff,diff));
         }
         float lacquer=.72+.19*fibre+.09*sin(boardPosition.z*86.+fibre);
-        outgoingLight+=vec3(.52,.48,.38)*polish*lacquer*(1.-.63*gleam.a);
+        float clearLane=1.-smoothstep(-5.6,-2.9,boardPosition.z);
+        outgoingLight+=vec3(.36,.34,.28)*polish*lacquer*(1.-.63*gleam.a)*clearLane;
+        outgoingLight*=1.+.14*tension*clearLane;
         float rake=abs(boardPosition.z+impactSweep.y+.26*crossGrain);
         outgoingLight+=impactSweep.x*vec3(1.,.72,.32)*exp(-rake*.78)*(.64+.22*fibre);
         #include <opaque_fragment>

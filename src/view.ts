@@ -3,8 +3,9 @@ import {maplePass} from './maple'
 import {liveResin} from './shade/resin'
 import {broadcast} from './shade/broadcast'
 import {nightSky} from './shade/air'
+import {comet} from './shade/comet'
 import {strike, closeRace} from './impact'
-import { center,CONTACT,type BallWeight,type Base,type BoardState,type Frame,type Inning,type Park,type PitchPreview } from './contracts'
+import { center,CONTACT,type BallWeight,type Base,type BoardState,type Frame,type Inning,type Park,type PitcherLook,type PitchPreview,type Stakes } from './contracts'
 import { sampleLaneCurve } from './swipe'
 import { createPark } from './park'
 import { followPlay, overhead } from './overhead'
@@ -23,8 +24,9 @@ export function createView(host:HTMLElement){
   const resin=low?undefined:liveResin(park.scene,reduced)
   let previewWeight:BallWeight|undefined,boardWeight:BallWeight=12
   const grade=low?undefined:broadcast(renderer,park.scene,reduced)
-  const maple=resin && maplePass(renderer,park.scene,resin.banks,grade?.sweep)
-  const sky=resin && nightSky(park.scene,resin.volume)
+  const maple=resin && grade && maplePass(renderer,park.scene,resin.banks,grade.sweep,grade.tension)
+  const tail=low?undefined:comet(park.scene,reduced)
+  const sky=resin && tail && nightSky(park.scene,resin.volume,tail.color)
   let seconds=0
   window.addEventListener('pagehide',e=>{
     if(e.persisted)return
@@ -32,6 +34,7 @@ export function createView(host:HTMLElement){
     maple?.dispose()
     resin?.dispose()
     grade?.dispose()
+    tail?.dispose()
     park.dispose()
     renderer.dispose()
   })
@@ -60,7 +63,15 @@ export function createView(host:HTMLElement){
   const offset=new T.Vector3()
   let force=0, direction=0, reviewAngle=false, jolt=0, sprintFov=0
   const recoil=new T.Vector3()
+  let downTick=-1,downAge=1
   return {
+    setStakes(stakes:Stakes){
+      park.setStakes?.(stakes)
+      grade?.stakes(stakes)
+    },
+    setPitcher(look:PitcherLook){
+      park.setPitcher?.(look)
+    },
     setPlayMode(mode:'bat'|'pitch'){
       pitching=mode==='pitch'
       park.setPlayMode?.(mode)
@@ -88,6 +99,11 @@ export function createView(host:HTMLElement){
     update(f:Frame){
       follow.update(f)
       grade?.update(f)
+      if(!f.tick){downTick=-1;downAge=1}
+      if(f.pitcherDown && f.pitcherDown.tick!==downTick){
+        downTick=f.pitcherDown.tick
+        downAge=0
+      }
       if(f.tick===0){force=0;jolt=0;sprintFov=0;lastTick=-1;aftermath=fovKick=push=0;loft=false}
       const contact=f.events.find(e=>e.kind==='contact')
       if(contact){
@@ -125,7 +141,7 @@ export function createView(host:HTMLElement){
       // before the first warning or timing input and hold it steady.
       if(!reduced && !behind && !travel && f.tick<44){
         const rise=T.MathUtils.smootherstep(f.tick,0,44)
-        const lowX=narrow?-1.8:-2.36
+        const lowX=narrow?-3.35:-2.36
         position.lerpVectors(offset.set(lowX,2.52,narrow?8.1:6.1),position,rise)
         target.lerpVectors(offset.set(.35,.91,-7.5),target,rise)
       }
@@ -167,6 +183,14 @@ export function createView(host:HTMLElement){
               target.set(b.x+(v?.x??0)*lead,Math.max(4,b.y+(v?.y??0)*lead),b.z+(v?.z??0)*lead)
               const soar=T.MathUtils.smoothstep(Math.hypot(b.x,b.z),12,56)
               position.set(T.MathUtils.lerp(-2.4,b.x*.16,soar),T.MathUtils.lerp(4.2,6.6,soar),T.MathUtils.lerp(6.8,-4.5,soar))
+              // See the side of the arc instead of looking up its tail.
+              if(!reduced && !low){
+                const side=T.MathUtils.smoothstep(Math.hypot(b.x,b.z),10,42)
+                // Keep above the dugout roofs on either foul line.
+                position.x-=Math.sign(b.x||1)*side*15
+                position.y-=side*1.5
+                position.z-=side*5
+              }
             }
           } else {
             // Lead by roughly one smoothing interval. Follow the arc before the fence ruling.
@@ -206,6 +230,16 @@ export function createView(host:HTMLElement){
           offset.set(Math.sin(yaw)*Math.cos(tilt),Math.sin(tilt),Math.cos(yaw)*Math.cos(tilt))
           position.copy(target).addScaledVector(offset,Math.max(11,5.7/camera.aspect))
         }
+      }
+      const beat=1-T.MathUtils.smoothstep(downAge,.09,.58)
+      const drain=beat*(f.pitcherDown?.fatal?.87:.58)
+      downAge+=dt
+      // A small pull back buys space for the fallen pitcher. Limit the
+      // glance to half a metre and release it before framing a rack.
+      const glance=!reduced && !review && !f.base ? beat : 0
+      if(glance && f.pitcherDown){
+        offset.copy(f.pitcherDown.pos).sub(target).clampLength(0,.5)
+        target.addScaledVector(offset,glance)
       }
       // Pitch mode cuts across the diamond on the hit, avoiding a 180-degree
       // orbit through the action. Otherwise keep the optical axis continuous.
@@ -256,7 +290,7 @@ export function createView(host:HTMLElement){
       sprintFov+=(sprinting-sprintFov)*(1-Math.exp(-Math.min(dt,.08)*(sprinting?12:5)))
       if(Math.abs(sprintFov-sprinting)<.004)sprintFov=sprinting
       fovKick=Math.abs(fovKick)>.02?fovKick*Math.exp(-Math.min(dt,.08)*11):0
-      const fov=baseFov+fovKick-push*2.6+sprintFov*3.8
+      const fov=baseFov+fovKick-push*2.6+sprintFov*3.8+glance*2.2
       if(camera.fov!==fov){
         camera.fov=fov
         camera.updateProjectionMatrix()
@@ -266,11 +300,17 @@ export function createView(host:HTMLElement){
       else slow=Math.max(0,slow-1)
       if(slow>24 && scale>.71){scale=Math.max(.7,scale*.82);resize();slow=0}
       if(f.play)park.aftermath(f,aftermath+=dt)
-      resin?.draw(f,previewWeight??f.weight??boardWeight)
-      sky?.draw(reduced?0:seconds+=dt)
+      const weight=previewWeight??f.weight??boardWeight
+      resin?.draw(f,weight)
+      tail?.draw(f,camera,weight,loft && travel)
+      if(!reduced)seconds+=dt
+      sky?.draw(seconds,f,camera)
       maple?.draw(f,camera)
-      if(grade)grade.draw(camera,dt)
-      else renderer.render(park.scene,camera)
+      if(grade)grade.draw(camera,dt,drain)
+      else {
+        canvas.style.filter=drain?`grayscale(${drain})`:''
+        renderer.render(park.scene,camera)
+      }
     }
   }
 }
