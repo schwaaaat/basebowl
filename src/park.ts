@@ -2928,6 +2928,7 @@ export function createPark(low: boolean): Park {
     const isPitchIncoming = batting && !lane.guide.visible &&
       !hasContact &&
       !hasSwung &&
+      !frame.dodge &&
       !frame.play &&
       runnerDistFromHome < 0.3 &&
       frame.ball.z > -15.5 &&
