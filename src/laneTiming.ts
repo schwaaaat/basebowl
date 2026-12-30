@@ -1,4 +1,4 @@
-import { CONTACT, type Base } from './contracts'
+import { CONTACT, type Base, type Plate } from './contracts'
 
 export const RELEASE_WINDOW = 24
 export const RACK_SPACING = 18
@@ -11,7 +11,7 @@ export const ARROW_TARGET_Z = -5.05
 export type TimingStrip = 0 | 1 | 2 | 3 | 4
 
 export type ReleaseVisual = {
-  /** Signed ticks from contact if released on this frame: f.tick + 1 - (f.contactTick ?? 180). */
+  /** Effective ticks from the sweet spot if released on the next simulation step. */
   releaseOffset: number
   /** True iff releasing on this frame makes contact (|releaseOffset| <= 24). */
   inWindow: boolean
@@ -25,7 +25,7 @@ export type ReleaseVisual = {
   plateZ: number
   /** Exact aim fan yaw in radians (+PI/4 = 3B, +PI/8 = HR-L, 0 = 2B, -PI/8 = HR-R, -PI/4 = 1B). */
   fanYaw: number
-  /** Current-tick arrow lock center: round(contactTick * 115 / 180). */
+  /** Current-tick arrow lock center, including any change of pace. */
   arrowTick: number
   /** Signed ticks from arrow lock center at current tick: f.tick - arrowTick. */
   arrowDelta: number
@@ -43,8 +43,22 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t
 }
 
+export function effectiveOffset(offset: number, plate?: Plate) {
+  return plate ? (offset - plate.shift) / plate.scale : offset
+}
+
+/** Nearest playable absolute tick at a given effective offset. */
+export function releaseTickFor(contactTick: number, offset: number, plate?: Plate) {
+  return Math.round(contactTick + (plate ? plate.shift + offset * plate.scale : offset))
+}
+
 /** Show the gold diamond only when the swing can lift the ball for a homer. */
-export function stripForReleaseOffset(releaseOffset: number): TimingStrip {
+export function stripForReleaseOffset(offset: number, plate?: Plate): TimingStrip {
+  const releaseOffset = effectiveOffset(offset, plate)
+  if (plate) {
+    const d = Math.abs(releaseOffset)
+    return d < 8 ? 2 : d <= 10 ? (releaseOffset < 0 ? 1 : 3) : releaseOffset < 0 ? 0 : 4
+  }
   if (releaseOffset <= -RACK_SPACING + RACK_HALF_BAND) return 0
   if (releaseOffset < -RACK_HALF_BAND) return 1
   if (releaseOffset <= RACK_HALF_BAND) return 2
@@ -58,7 +72,8 @@ export function stripForReleaseOffset(releaseOffset: number): TimingStrip {
  * lands strictly inside its exact engine band and centers (-18, -9, 0, +9, +18) align
  * with the painted band midpoints (-1.40, -0.675, 0, +0.675, +1.40).
  */
-export function plateZForReleaseOffset(releaseOffset: number): number {
+export function plateZForReleaseOffset(offset: number, plate?: Plate): number {
+  const releaseOffset = effectiveOffset(offset, plate)
   const stepZ = 14 / CONTACT
   if (releaseOffset < -RELEASE_WINDOW) {
     return -1.92 + (releaseOffset + RELEASE_WINDOW) * stepZ
@@ -67,28 +82,27 @@ export function plateZForReleaseOffset(releaseOffset: number): number {
     return 1.92 + (releaseOffset - RELEASE_WINDOW) * stepZ
   }
   const d=Math.abs(releaseOffset)
+  // A fractional tick can fall between two of the old integer stops.
+  if (plate && d > 7 && d < 8) return Math.sign(releaseOffset) * .41
+  if (plate && d > 10 && d < 11) return Math.sign(releaseOffset) * .94
   const z=d<=7 ? .41*d/7 : d<=10 ? lerp(.5,.85,(d-8)/2)
     : d<=18 ? lerp(.94,1.4,(d-11)/7) : lerp(1.4,1.86,(d-18)/6)
   return Math.sign(releaseOffset)*z
 }
 
-/**
- * Computes exact tick-locked visual targets for both batting phases:
- * - Step 1 (arrows): locks at current tick `tick` against `round(contactTick * 115 / 180)`.
- * - Step 2 (plate glow, tabs, aim fan, rack/fence highlight): locks to the exact release outcome
- *   tick `releaseOffset = tick + 1 - (contactTick ?? 180)`.
- */
-export function computeReleaseVisual(tick: number, contactTick?: number): ReleaseVisual {
+/** The lock uses the current tick. Release takes effect on the next tick. */
+export function computeReleaseVisual(tick: number, contactTick?: number, plate?: Plate, crossingTick?: number): ReleaseVisual {
   const ct = contactTick ?? CONTACT
-  const releaseOffset = tick + 1 - ct
+  const raw = tick + 1 - ct
+  const releaseOffset = effectiveOffset(raw, plate)
   const inWindow = Math.abs(releaseOffset) <= RELEASE_WINDOW
-  const strip = stripForReleaseOffset(releaseOffset)
+  const strip = stripForReleaseOffset(raw, plate)
   const isHomerGap = inWindow && (strip === 1 || strip === 3)
   const targetBase: Base | null =
     !inWindow || isHomerGap ? null : strip === 0 ? 3 : strip === 2 ? 2 : 1
-  const plateZ = plateZForReleaseOffset(releaseOffset)
+  const plateZ = plateZForReleaseOffset(raw, plate)
   const fanYaw = -(Math.PI / 4) * clamp(releaseOffset / RACK_SPACING, -1.34, 1.34)
-  const arrowTick = Math.round((ct * ARROW_BASE_TICK) / CONTACT)
+  const arrowTick = crossingTick ?? Math.round((ct * ARROW_BASE_TICK) / CONTACT)
   const arrowDelta = tick - arrowTick
   const arrowZ = ARROW_TARGET_Z + arrowDelta * (14 / CONTACT)
   const hudZ = releaseOffset >= -30 ? plateZ : arrowZ

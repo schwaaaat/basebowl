@@ -1,8 +1,10 @@
 import R from '@dimforge/rapier3d-compat'
+import { effectiveOffset } from '../laneTiming'
+import { arrowCrossing, rollPitch } from './flight'
 import { stepBleacherPachinko, stepFlight, type PachinkoState } from '../bleachers'
 import {
   BALL_RADIUS as radius, BASES, center, CONTACT, deadBodyPose, FENCE, HZ, PIN_HEIGHT, rack, STADIUM_LIGHTS,
-  type Base, type Decisions, type Frame, type GameEvent, type Pin, type Play,
+  type Base, type Decisions, type Frame, type GameEvent, type Level, type Pin, type Play,
   type BallWeight, type PitchZone, type Shift, type Simulation, type Swing, type Throw, type Vec,
 } from '../contracts'
 
@@ -21,8 +23,13 @@ const clamp = (n:number,min:number,max:number)=>Math.max(min,Math.min(max,n))
 export function arrowTickFor(contactTick = CONTACT){
   return Math.round(contactTick*ARROW_TICK/CONTACT)
 }
-export function powerAtTick(tick:number,contactTick = CONTACT){
-  const late = Math.max(0,Math.abs(tick-arrowTickFor(contactTick))-ARROW_PLATEAU)
+export function powerAtTick(tick:number,contactTick = CONTACT,arrowTick = arrowTickFor(contactTick),level?:Level){
+  const delta = Math.abs(tick-arrowTick)
+  if(level!=null){
+    const width = 6-level
+    return Math.max(.25,1-.06*(delta/width)**2)
+  }
+  const late = Math.max(0,delta-ARROW_PLATEAU)
   return clamp(1-.45*(late/(ARROW_WINDOW-ARROW_PLATEAU))**2,.45,1)
 }
 
@@ -121,14 +128,13 @@ const flight = {
   12:{homer:.76,oldHomer:.88,rise:1,drive:1},
   16:{homer:.78,oldHomer:.9,rise:.985,drive:1},
 }
-function liveLaunch(frame:Frame, variation:number, carryZone:PitchZone|undefined, batting:boolean,
+function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:PitchZone|undefined, batting:boolean,
                     playerPitch:boolean, legacyLock:boolean, hook?:Swing['hook']){
-  const offset = frame.tick-(frame.contactTick??CONTACT)
   const lane = Math.round(offset/SIDE)
   const error = offset-lane*SIDE
   // One tick beyond a rack band, the bat can still clip the outside row.
   // Keep the old flight for showcase locks and the AI facing a player pitch.
-  const edge = batting && Math.abs(error)===BAND+1
+  const edge = batting && (frame.plan ? Math.abs(error)>BAND && Math.abs(error)<8 : Math.abs(error)===BAND+1)
   const gap = Math.abs(error)>BAND && !edge
   const weight = frame.weight??12, profile = weights[weight], power = frame.lean
   const target = center((2-lane) as Base)
@@ -158,13 +164,14 @@ function liveLaunch(frame:Frame, variation:number, carryZone:PitchZone|undefined
     return {x:Math.sin(launchAngle)*speed,y,z:-Math.cos(launchAngle)*speed}
   }
   const drive = 12+(1-.35*(1-power))*(18+(gap||lane?0:12*Math.max(0,1-Math.abs(offset)/14)))
+  const transfer = frame.plan ? .35+.65*power : 1
   const speed = homer ? 30*profile.exit
-    : (drive+2.4*square)*(1-.025*Math.abs(error))*carry*flight[weight].drive
+    : (drive+2.4*square)*(1-.025*Math.abs(error))*carry*flight[weight].drive*transfer
   const lift = edge ? 0 : Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*power*profile.loft*19
   return {x:Math.sin(angle)*speed,y:homer?flight[weight].rise*(21.5+variation):lift,z:-Math.cos(angle)*speed}
 }
 
-type Options = Pick<Swing,'shift'|'pitchZone'|'weight'|'pitch'|'deadFans'|'deadBases'|'brokenLights'>
+type Options = Pick<Swing,'shift'|'pitchZone'|'weight'|'pitch'|'plan'|'deadFans'|'deadBases'|'brokenLights'>
 export function createSimulation(seed:number, decisions:Decisions, opts:Options={}):Simulation{
   const random = Math.imul(seed ^ 0x51ac,0x9e3779b1) >>> 0
   const variation = random/2**31-1
@@ -180,7 +187,8 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     ballVel:{x:0,y:0,z:14*HZ/CONTACT},
     fielder:{x:0,y:0,z:-18},runner:{...home},lean:0,inside:false,events:[],
   }
-  function configure({shift,pitchZone:override,weight,pitch}:Options){
+  function configure({shift,pitchZone:override,weight,pitch,plan}:Options){
+    if(seed<=1000) plan = undefined
     playerPitch = !!pitch
     batting = seed>1000 && !pitch
     if(shift){
@@ -189,14 +197,20 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     }
     frame.weight = weightForSeed(seed,weight??pitch?.weight)
     const profile = weights[frame.weight]
-    const speed = pitch ? clamp(pitch.speed,.78,1.25) : profile.speed
+    const speed = plan ? profile.speed*plan.speed : pitch ? clamp(pitch.speed,.78,1.25) : profile.speed
     contactTick = Math.max(120,Math.round(CONTACT/speed))
     frame.contactTick = contactTick
-    frame.arrowTick = arrowTickFor(contactTick)
+    frame.arrowTick = plan ? arrowCrossing(plan,contactTick) : arrowTickFor(contactTick)
     let zone = pitchZoneFor(seed,override)
     aimX = 0
     frame.spin = 0
-    if(pitch){
+    if(plan){
+      const end = plan.aimX+plan.breakX
+      zone = plan.bean || end<-.45 ? 'inside' : end>.18 ? 'outside' : 'middle'
+      frame.plan = plan
+      frame.plate = {shift:clamp(end*16,-7,7),scale:clamp(1-.8*(speed-1),.75,1.2)}
+      frame.spin = plan.breakX/profile.hook
+    } else if(pitch){
       aimX = pitch.aimX
       frame.spin = pitch.spin
       pitchX = pitch.spin*profile.hook
@@ -211,7 +225,8 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         pitchX = frame.spin*profile.hook
       }
     }
-    frame.ballVel = {x:aimX*HZ/contactTick,y:0,z:14*HZ/contactTick}
+    if(plan) rollPitch(frame,plan,contactTick)
+    else frame.ballVel = {x:aimX*HZ/contactTick,y:0,z:14*HZ/contactTick}
     frame.pitchZone = zone
     frame.inside = zone==='inside'
     carryZone = seed>1000 || override ? zone : undefined
@@ -275,7 +290,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     const t = frame.tick
     if(t===1){
       configure({shift:input.shift??opts.shift,pitchZone:input.pitchZone??opts.pitchZone,
-        weight:input.weight??opts.weight,pitch:input.pitch??opts.pitch})
+        weight:input.weight??opts.weight,pitch:input.pitch??opts.pitch,plan:input.plan??opts.plan})
       const mass = weights[frame.weight!].mass
       if(mass!==initialMass){
         sphere.setMass(mass)
@@ -289,24 +304,28 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     }
     if(input.bailTick!=null && input.bailTick<=t) bailed = true
     if(frame.powerLocked==null && (input.power!=null || input.powerTick!=null) && t>=(input.powerTick??1)){
-      frame.powerLocked = clamp(input.power??powerAtTick(input.powerTick!,contactTick),.25,1)
+      frame.powerLocked = clamp(input.power??powerAtTick(input.powerTick!,contactTick,frame.arrowTick,frame.plan?.level),.25,1)
       // Historical balance replays override a perfect arrow tick with a weaker
       // lock. The playable meter always produces 1 at that tick.
-      legacyLock = input.powerTick===arrowTickFor(contactTick) && frame.powerLocked<1
+      legacyLock = !frame.plan && input.powerTick===arrowTickFor(contactTick) && frame.powerLocked<1
       emit('powerLock',{power:frame.powerLocked})
     }
     if(!swung) frame.lean = frame.powerLocked??clamp((t-input.holdTick)/144,0,1)
     if(bailed) frame.lean = 0
-    const u = t/contactTick
-    frame.ball = {x:aimX*u+pitchX*u**2,y:radius,z:14*(u-1)}
-    frame.ballVel = {x:aimX*HZ/contactTick+2*pitchX*t*HZ/contactTick**2,y:0,z:14*HZ/contactTick}
+    if(frame.plan) rollPitch(frame,frame.plan,contactTick)
+    else {
+      const u = t/contactTick
+      frame.ball = {x:aimX*u+pitchX*u**2,y:radius,z:14*(u-1)}
+      frame.ballVel = {x:aimX*HZ/contactTick+2*pitchX*t*HZ/contactTick**2,y:0,z:14*HZ/contactTick}
+    }
+    const offset = effectiveOffset(t-contactTick,frame.plate)
     if(!swung && !bailed && input.releaseTick!=null && input.releaseTick<=t){
       swung = true
       emit('swing',{power:frame.lean})
-      if(Math.abs(t-contactTick)<=WINDOW){
+      if(Math.abs(offset)<=WINDOW){
         hit = t
         const velocity = live()
-          ? liveLaunch(frame,variation,carryZone,batting,playerPitch,legacyLock,input.hook)
+          ? liveLaunch(frame,offset,variation,carryZone,batting,playerPitch,legacyLock,input.hook)
           : launch(frame,variation,carryZone)
         ball.setTranslation(frame.ball,true)
         ball.applyImpulse({x:velocity.x*ball.mass(),y:velocity.y*ball.mass(),z:velocity.z*ball.mass()},true)
@@ -323,7 +342,6 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
           },true)
         }
         frame.ballVel = {...ball.linvel()}
-        const offset = t-contactTick
         const error = offset-Math.round(offset/SIDE)*SIDE
         // A diamond is a deliberate target, too. Give a centered drive the
         // same crack and camera response as a centered shot at a rack.
@@ -335,7 +353,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       }
     }
     if(frame.inside && !swung && t>=contactTick+12 && frame.lean>.72) return result('death')
-    if(t>contactTick+WINDOW) return result(swung?'whiff':'taken')
+    if(offset>WINDOW) return result(swung?'whiff':'taken')
     return frame
   }
 
@@ -397,7 +415,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     const sideShift = (frame.shift==='left' || frame.shift==='right') && speed>=22 && d<=radius+.38
     // A center fielder only gets obliterated on a blistering near-max rocket straight through the box;
     // normal off-center or moderate-power grounders let second-base spare races play out.
-    const rocket = speed>=33 && frame.lean>=.96 && d<=radius+.36 && Math.abs(hit-(frame.contactTick??CONTACT))<=1
+    const rocket = speed>=33 && frame.lean>=.96 && d<=radius+.36 && Math.abs(effectiveOffset(hit-contactTick,frame.plate))<=1
     if(!airborne && !sideShift && !rocket) return
     const dir = {x:v.x/speed,y:0,z:v.z/speed}
     frame.fielderDown = {tick,pos:{...fielder},dir}

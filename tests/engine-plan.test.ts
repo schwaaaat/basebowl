@@ -1,0 +1,120 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import type { PitchPlan, Swing } from '../src/contracts'
+import { createSimulation, initEngine, powerAtTick, replay } from '../src/engine'
+import { computeReleaseVisual, releaseTickFor } from '../src/laneTiming'
+import { decide } from '../src/defense'
+import { resolve } from '../src/rules'
+
+await initEngine()
+const decisions = {decide,resolve}
+const plan:PitchPlan = {level:2,stuff:'fastball',aimX:0,breakX:0,speed:1}
+const base:Swing = {seed:2001,weight:12,plan,holdTick:0,releaseTick:null}
+
+test('house pitches retain complete frames from 3a8ad8a, including player deliveries',()=>{
+  const hash = createHash('sha256')
+  const cases:Swing[] = [
+    {seed:1001,weight:8,shift:'left',holdTick:107,powerTick:107,releaseTick:150},
+    {seed:1002,weight:16,shift:'right',holdTick:124,powerTick:124,releaseTick:203},
+    {seed:1005,holdTick:0,releaseTick:null,bailTick:135},
+    {seed:2097,holdTick:0,releaseTick:180,pitch:{weight:12,aimX:0,spin:0,speed:1},power:1},
+    {seed:1000,holdTick:0,releaseTick:180},
+  ]
+  for(const input of cases){
+    const sim = createSimulation(input.seed,decisions,input)
+    try {
+      hash.update(JSON.stringify(sim.frame))
+      while(!sim.frame.play) hash.update(JSON.stringify(sim.step(input)))
+    } finally { sim.dispose() }
+  }
+  assert.equal(hash.digest('hex'),'87f911c532ed22f334cfbea3cf1585daf18bc2b533f9d1aff3a5deb471bc4d3f')
+})
+
+test('showcase seeds ignore a plan even when supplied on tick one',()=>{
+  const input = {...base,seed:1000,releaseTick:180}
+  assert.deepEqual(replay(input,decisions),replay({...input,plan:undefined},decisions))
+})
+
+test('every delivery crosses the arrows once and comes home on the weight-adjusted line',()=>{
+  for(const stuff of ['fastball','changeup','curve','slider','stall'] as const){
+    const delivery = {...plan,stuff,aimX:-.2,breakX:.4,speed:1.24}
+    const input = {...base,weight:8 as const,plan:delivery}
+    const sim = createSimulation(input.seed,decisions,input)
+    try {
+      const f = sim.frame, ct = Math.round(180/(1.07*delivery.speed))
+      assert.equal(f.contactTick,ct)
+      assert.deepEqual(f.plan,delivery)
+      assert.equal(f.ball.x,delivery.aimX)
+      const velocities:number[] = []
+      while(f.tick<ct){
+        const prev = f.ball
+        sim.step(input)
+        assert.ok(f.ball.z>prev.z && f.ball.z-prev.z<.2)
+        velocities.push(f.ball.z-prev.z)
+        assert.equal(f.ball.z>=14*(115/180-1),f.tick>=f.arrowTick!)
+        if(f.tick>=ct-30) assert.ok(Math.abs(f.ball.z-14*(f.tick/ct-1))<1e-10)
+        if(f.tick===Math.floor(ct*.6)){
+          if(stuff==='slider') assert.equal(f.ball.x,-.2)
+          if(stuff==='curve') assert.ok(f.ball.x>0)
+        }
+      }
+      assert.equal(f.ball.z,0)
+      assert.equal(f.ball.x,.2)
+      if(stuff==='changeup') assert.ok(velocities[0]>1.25*14/ct && Math.min(...velocities)<14/ct)
+      else if(stuff==='stall') assert.ok(Math.min(...velocities)<.1*14/ct)
+      else assert.ok(Math.max(...velocities)-Math.min(...velocities)<1e-10)
+    } finally { sim.dispose() }
+  }
+})
+
+test('shifted plate predicts both edges, all targets and quality at the actual release tick',()=>{
+  for(const [aimX,speed] of [[-.4,.75],[.6,1.35]]){
+    const input = {...base,plan:{...plan,aimX,speed},power:1}
+    for(const aim of [-26,-23,-18,-9,0,9,18,23,25]){
+      const sim = createSimulation(input.seed,decisions,input)
+      try {
+        const f = sim.frame, ct = f.contactTick!, plate = f.plate!
+        assert.equal(plate.scale,speed>1?.75:1.2)
+        assert.equal(plate.shift,aimX>0?7:-6.4)
+        const releaseTick = releaseTickFor(ct,aim,plate)
+        const v = computeReleaseVisual(releaseTick-1,ct,plate,f.arrowTick)
+        const swing = {...input,releaseTick}
+        while(f.tick<releaseTick && !f.play) sim.step(swing)
+        const contact = f.events.find(e=>e.kind==='contact')
+        assert.equal(!!contact,v.inWindow)
+        assert.equal(v.inWindow,Math.abs(aim)<=24)
+        if(!contact) continue
+        assert.equal(v.isHomerGap,Math.abs(aim)===9)
+        assert.equal(contact.cleanExit===true,v.isHomerGap)
+        if(Math.abs(aim)<=18) assert.ok(contact.quality!>.92)
+        if(!v.isHomerGap) {
+          const yaw = Math.atan2(f.ballVel!.x,-f.ballVel!.z)
+          assert.ok(Math.abs(yaw-(2-v.targetBase!)*Math.PI/4)<.25)
+        }
+      } finally { sim.dispose() }
+    }
+  }
+})
+
+test('locks follow the moving arrows and lose carry when mistimed',()=>{
+  const input = {...base,plan:{...plan,stuff:'stall' as const},releaseTick:162}
+  const speeds:number[] = []
+  for(const delta of [0,16]){
+    const sim = createSimulation(input.seed,decisions,input)
+    try {
+      const f = sim.frame, arrow = f.arrowTick!
+      assert.notEqual(arrow,115)
+      assert.equal(computeReleaseVisual(arrow,180,f.plate,arrow).arrowDelta,0)
+      for(const level of [0,2,4] as const){
+        assert.ok(powerAtTick(arrow+6-level,180,arrow,level)>=.94)
+        assert.ok(powerAtTick(arrow-7+level,180,arrow,level)<.94)
+      }
+      const swing = {...input,powerTick:arrow+delta}
+      while(f.tick<input.releaseTick) sim.step(swing)
+      assert.equal(f.powerLocked,powerAtTick(arrow+delta,180,arrow,2))
+      speeds.push(Math.hypot(f.ballVel!.x,f.ballVel!.z))
+    } finally { sim.dispose() }
+  }
+  assert.ok(speeds[1]<.6*speeds[0])
+})
