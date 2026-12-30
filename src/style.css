@@ -397,6 +397,8 @@ dialog button:focus{outline:3px solid var(--sun);outline-offset:2px}
    text-align:left;max-height:calc(100dvh - 178px)
  }
  #game[data-role=practice][data-mode=result] #verdict:has(#box[hidden]){bottom:122px;max-height:calc(100dvh - 186px)}
+ /* On defense the ball weights make the panel taller, in Pitch and in a Full Game. */
+ #game[data-role][data-mode=result]:has(#weights:not([hidden])) #verdict:has(#box[hidden]){bottom:98px;max-height:calc(100dvh - 176px)}
  #game[data-mode=result] #headline{font-size:23px}
  #game[data-mode=result] #trace{margin-top:10px}
  #game[data-mode=result] #verdict{touch-action:pan-y}

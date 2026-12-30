@@ -184,6 +184,13 @@ test.describe('bowling waits at the lane between plays',()=>{
     await advance(page,3000)
     await mode(page,'ready')
   })
+  test('the ruling never covers the ball weights',async({page})=>{
+    for(const [width,height] of [[844,390],[667,375],[568,320],[390,844],[320,568],[1280,800]] as const){
+      await page.setViewportSize({width,height})
+      await advance(page,64)
+      await expect.poll(()=>overlap(page,'#verdict','#weights'),{message:width+'x'+height}).toBe(false)
+    }
+  })
   test('one swipe can still line up and throw',async({page})=>{
     await page.mouse.move(640,420)
     await page.mouse.down()
