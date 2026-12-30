@@ -300,7 +300,7 @@ async function start(){
     if(!reduced.matches)motor.pulse(locked?.7:.3,.3,70,true)
   })
   const fieldLevel=():Level=>match?.level??1
-  /** Every ball a fielder picks up is the player's to throw, unless the rack is already finishing itself off. */
+  /** Every ball a fielder picks up is the player's to throw. Only a rack that is flat before he can let go is left alone. */
   function lookForThrow(){
     const scout=pitching && !replaying && seed>1000 && picked && sim.scout?.()
     if(scout)search={scout,lines:linesToTry(picked!),since:performance.now()}

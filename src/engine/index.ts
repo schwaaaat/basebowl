@@ -710,25 +710,38 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     }
     const waiting = new Set(up), copy = R.World.restoreSnapshot(world.takeSnapshot())
     for(let i=0;i<RELAY_DRAW;i++){copy.step();fell(copy,waiting)}
-    const field = copy.takeSnapshot(), toppling = new Set(waiting)
-    // If the rack is going to finish itself off there is no play to make.
-    for(let i=0;i<latest && toppling.size;i++){copy.step();fell(copy,toppling)}
+    const field = copy.takeSnapshot(), contacts = new R.EventQueue(true)
     copy.free()
-    if(!toppling.size) return null
+    // The rack is down before anybody can let go of the ball.
+    if(!waiting.size){contacts.free();return null}
+    /** The umpire's test for whether a throw still had anything to do. */
+    const upright = (on:R.World,standing:Set<number>)=>[...standing].some(handle=>{
+      const {x,z} = on.getRigidBody(handle).rotation()
+      return 1-2*(x*x+z*z)>.82
+    })
     return {
       left(angle,speed=RELAY_SPEED){
         const trial = R.World.restoreSnapshot(field), standing = new Set(waiting), thrown = trial.getRigidBody(ball.handle)
         thrown.setEnabled(true)
         thrown.setAngvel(zero,true)
         thrown.setLinvel({x:Math.sin(angle)*speed,y:0,z:Math.cos(angle)*speed},true)
+        // A rack that finishes itself off is the batter's. The throw has to get there while something is still up.
+        let hit = false, earned = false, up = upright(trial,standing)
         for(let i=0;i<latest && standing.size;i++){
-          trial.step();fell(trial,standing)
+          trial.step(contacts)
+          if(!hit) contacts.drainCollisionEvents((a,b,started)=>{
+            const other = a===sphere.handle ? b : b===sphere.handle ? a : undefined
+            if(hit || !started || other===undefined || pins.get(other)?.base!==base) return
+            hit = true;earned = up
+          })
+          fell(trial,standing)
+          if(!hit) up = upright(trial,standing)
           if(i>=36 && i%6===0 && settled(trial,standing,thrown)) break
         }
         trial.free()
-        return standing.size
+        return earned ? standing.size : Math.max(1,standing.size)
       },
-      dispose(){},
+      dispose(){contacts.free()},
     }
   }
   function coast(){

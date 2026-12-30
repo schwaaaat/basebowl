@@ -15,16 +15,18 @@ function visit(input:Swing,look=false){
   const sim = createSimulation(input.seed,{decide:p=>{pick = structuredClone(p); return decide(p)},resolve})
   try {
     assert.equal(sim.scout!(),null,'nobody has the ball yet')
-    let looked = false
+    let looked = false, asked = false, threw = false
     while(!sim.frame.play){
       sim.step(input)
+      threw ||= sim.frame.events.some(e=>e.kind==='return')
       if(look && !looked && sim.frame.windup){
         looked = true
         const scout = sim.scout!()
+        asked = !!scout
         if(scout) for(const at of linesToTry(pick!)) if(!scout.left(at.angle,at.speed)){line = at; break}
       }
     }
-    return {frame:structuredClone(sim.frame),pick,line}
+    return {frame:structuredClone(sim.frame),pick,line,asked,threw}
   } finally { sim.dispose() }
 }
 const chances:Chance[] = []
@@ -42,6 +44,19 @@ test('the gold line always gets the runner, however late it is tapped',()=>{
     const {frame} = visit({...input,relay:{tick:pick.tick+wait,...line!}})
     assert.equal(frame.play!.result,'out',`seed ${input.seed}, ${wait} ticks after the pickup`)
   }
+})
+
+test('no fielder ever throws without asking the player first',()=>{
+  // Justin, 2026-12-30: "my fielders are still auto throwing". They were, on racks that were already going down.
+  let throws = 0
+  for(let k=0;k<70;k++){
+    const roll = (n:number)=>{const x = Math.sin((k*17+n)*91.7)*43758.5453; return x-Math.floor(x)}
+    const pitch:PitchDelivery = {aimX:(roll(1)-.5)*.5,spin:(roll(2)-.5)*1.2,speed:.85+.35*roll(3),weight:([8,12,16] as const)[k%3]}
+    // Odd ones are Pitch mode, whose batters have no level.
+    const {asked,threw} = visit(decideAiSwing(pitch,7000+k*53,fresh(),k%2 ? undefined : 2),true)
+    if(threw){throws++;assert.ok(asked,`pitch ${k}`)}
+  }
+  assert.ok(throws>=12,`${throws} throws`)
 })
 
 test('looking for a throw changes nothing, and neither does calling one too late',()=>{
