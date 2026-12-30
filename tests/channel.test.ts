@@ -66,9 +66,13 @@ test('rewinding Second Bowler restores the pin and slow motion hits it again',as
   assert.ok(tilt(8.5)>.6&&tilt(9.4)>1,`hit twice more, ${tilt(8.5)} and ${tilt(9.4)}`)
 })
 
-test('Ice Breaker draws every frame cleanly for its whole twelve seconds',async()=>{
-  const ep=episodes.find(e=>e.title==='ICE BREAKER')!
-  assert.equal(ep.duration,12000)
-  const {renderNature}=await import('../src/nature')
-  for(let n=0;n<=1;n+=1/288)lettering(c=>renderNature(c,1,n))
+test('the two closing Lost Tapes render all frames through their scheduled cues',()=>{
+  const tapes=episodes.filter(e=>e.series==='Lost Tapes')
+  for(const [title,cue,seconds] of [['ICE BREAKER','clear',10],['FULL AUTOMATION','death',14]] as const){
+    const ep=tapes.find(e=>e.title===title)!
+    assert.equal(ep.duration,seconds*1000)
+    assert.ok(episodes.some((_,visit)=>schedule(cue,visit)===ep))
+    const frames=seconds*24
+    for(let i=0;i<=frames;i++)lettering(c=>ep.draw(c,i/frames))
+  }
 })

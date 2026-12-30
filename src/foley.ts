@@ -3,7 +3,7 @@
 import {newsreel} from './newsreel'
 import {nature} from './nature'
 import {strikeChorus} from './strikeChorus'
-export const effects=['crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue',...newsreel.map(e=>e.sound),...nature.map(e=>e.sound)] as const
+export const effects=['automation','crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue',...newsreel.map(e=>e.sound),...nature.map(e=>e.sound)] as const
 export type Foley = typeof effects[number]
 let narration=''
 export function setNarration(data:string){narration=data}
@@ -126,27 +126,47 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
       for(let j=0;j<17;j++)knock(9.69+j*.054,312+63*Math.sin(17*j),.06)
       break
     }
+    case 'automation':
+      title=10.57;off=13.45
+      for(let i=0;i<18;i++)voice(.1+i*.09,.08,410+i*55,880,.09,'triangle')
+      voice(1.77,.6,780,1900,.22,'sine')
+      for(let i=0;i<3;i++)voice(2.6+i*.12,.35,244,85,.13,'sawtooth')
+      voice(3.37,.8,132,74,.19,'triangle')
+      for(let i=0;i<3;i++){
+        const s=4.7+i*.81
+        voice(s,2.3,76,215,.14,'sawtooth')
+        // The ball gains 168 pixels per second on the fleeing pins.
+        for(let j=0;j<4;j++){
+          const hit=s+(169+70*j+13*i*.81-35*(.46+i*.26))/168
+          if(hit>=8.45)continue
+          voice(hit,.42,212,32,.52,'sine')
+          for(let k=0;k<8;k++)voice(hit+.012*k,.09,1630+401*k,135,.065,'square')
+        }
+      }
+      for(let i=0;i<24;i++)voice(8.46+i*.055,.51,132+i*7,36,.24,'triangle')
+      voice(12.24,.31,970,970,.17,'sine')
+      break
     case 'orca':
-      title=9.73;off=10.99
-      bed(.04,10.7,413,157,.12)
-      bed(.12,.95,240,820,.17)
+      title=7.55;off=9.16
+      bed(.03,8.92,413,157,.12)
+      bed(.1,.79,240,820,.17)
       // Two side-eyes, each with its own opinion.
-      bed(1.15,.42,1900,420,.22)
-      voice(1.55,.34,212,151,.2,'triangle')
-      voice(2.42,.17,612,548,.14,'triangle');voice(2.63,.24,520,431,.13,'triangle')
+      bed(.96,.35,1900,420,.22)
+      voice(1.29,.28,212,151,.2,'triangle')
+      voice(2.02,.14,612,548,.14,'triangle');voice(2.19,.2,520,431,.13,'triangle')
       // The pod keeps time, then sprints.
-      for(let j=0;j<8;j++)voice(3.12+j*.17,.1,1640,1210,.075,'sine')
-      for(let j=0;j<3;j++)voice(3.2+j*.4,.52,74+j*9,112+j*12,.17,'sine')
-      bed(4.4,.95,190,2350,.4)
-      for(let j=0;j<9;j++){knock(4.58+j*.062,410+37*(j%4),.28);ring(4.6+j*.071,1290+j*143,.05)}
-      bed(4.62,1.2,2900,480,.2)
-      bed(6.5,1.32,170,2700,.47)
-      voice(7.2,.58,1240,310,.14,'triangle')
-      bed(7.77,.46,2600,420,.31);knock(7.78,168,.4)
-      bed(8.38,.55,320,2500,.4)
-      knock(8.72,96,.85);knock(8.75,430,.4)
-      for(let j=0;j<5;j++)knock(9.17+Math.abs(j-2)*.09,236+j*21,.12)
-      voice(9.5,.21,128,83,.23,'sawtooth')
+      for(let j=0;j<8;j++)voice(2.6+j*.142,.083,1640,1210,.075,'sine')
+      for(let j=0;j<3;j++)voice(2.67+j*.333,.43,74+j*9,112+j*12,.17,'sine')
+      bed(3.67,.79,190,2350,.4)
+      for(let j=0;j<9;j++){knock(3.82+j*.052,410+37*(j%4),.28);ring(3.83+j*.059,1290+j*143,.05)}
+      bed(3.85,1,2900,480,.2)
+      bed(5.42,1.1,170,2700,.47)
+      voice(6,.48,1240,310,.14,'triangle')
+      bed(6.48,.38,2600,420,.31);knock(6.48,168,.4)
+      bed(6.98,.46,320,2500,.4)
+      knock(7.27,96,.85);knock(7.29,430,.4)
+      for(let j=0;j<5;j++)knock(7.64+Math.abs(j-2)*.075,236+j*21,.12)
+      voice(7.92,.175,128,83,.23,'sawtooth')
       break
     case 'cigar':
       bed(1.34,2.14,1990,347,.19)
