@@ -2274,16 +2274,25 @@ export function createPark(low: boolean): Park {
                       ? 0xffdc42
                       : 0xffac62,
       )
-      if (!hasContact && !insideTrailActive && Math.abs(spin)>.04) trailMat.color.setHex(0x54dbff)
-      trailMat.opacity = cleanComet ? .96 : spareInFlight ? .86 : hasContact ? .66+.24*contactQuality : .52
+      const planStuff = frame.plan?.stuff
+      const planBreak = frame.plan?.breakX ?? 0
+      const planBean = Boolean(frame.plan?.bean)
+      if (!hasContact && !insideTrailActive) {
+        if (planBean) trailMat.color.setHex(0xff3046)
+        else if (planStuff === 'curve') trailMat.color.setHex(0x52dcff)
+        else if (planStuff === 'slider') trailMat.color.setHex(0x7ef2ff)
+        else if (Math.abs(spin) > 0.04) trailMat.color.setHex(0x54dbff)
+      }
+      trailMat.opacity = cleanComet ? .96 : spareInFlight ? .86 : hasContact ? .66+.24*contactQuality : planBean ? .62 : .52
       const weightWidth = frameWeight === 16 ? 1.24 : frameWeight === 8 ? 0.9 : 1.0
       const radius = (spareInFlight ? .21 : (.145+.085*contactQuality+.055*Math.min(1,ballAlt))) * weightWidth * (cleanComet ? 1.42 : 1.0)
+      const effectiveBend = Math.abs(planBreak) > 0.02 ? clamp(planBreak * 0.42, -0.55, 0.55) : spin * 0.22
       for (let i=0;i<trailSize;i++) {
         const idx = (trailHead-i+TRAIL_COUNT)%TRAIL_COUNT
         const tp = trailPos[idx]
         const a = trailPos[(idx+1)%TRAIL_COUNT]
         const dx = i ? a.x-tp.x : bdx, dz = i ? a.z-tp.z : bdz
-        const bend = hasContact ? 0 : spin*.22*(i/trailSize)**2
+        const bend = hasContact ? 0 : effectiveBend*(i/trailSize)**2
         const r = radius*(1-i/trailSize)
         const scale = r/Math.max(.001,Math.hypot(dx,dz))
         trailVertices.setXYZ(i*4,tp.x+bend+dz*scale,tp.y,tp.z-dx*scale)
@@ -2675,6 +2684,15 @@ export function createPark(low: boolean): Park {
       pachinkoCombo,
       isCleanExit && hasContact && !spareInFlightNow,
     )
+    const seamInFlight =
+      !windupHoldBall &&
+      !hasContact &&
+      !frame.play &&
+      Boolean(frame.plan) &&
+      frame.tick > 0 &&
+      targetBallZ > -14.8 &&
+      targetBallZ < 2.2
+    effects.updatePitchSeam(seamInFlight, ballMesh.position, frame.plan, animTick)
     effects.step(dt)
     syncFieldLighting(dt)
   }

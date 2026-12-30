@@ -1,5 +1,5 @@
 import * as T from 'three'
-import type { BallWeight, Vec } from './contracts'
+import { BALL_RADIUS, type BallWeight, type PitchPlan, type Vec } from './contracts'
 import type { ArtRegistry, ParkTextures } from '../art/textures'
 
 const CHEVRON_COUNT = 6
@@ -107,6 +107,12 @@ export type ParkEffects = {
     isHomer: boolean,
     combo: number,
     cleanExit?: boolean,
+  ) => void
+  updatePitchSeam: (
+    active: boolean,
+    ballPos: Vec,
+    plan: PitchPlan | undefined,
+    animTick: number,
   ) => void
   step: (dt: number) => void
   reset: () => void
@@ -558,6 +564,51 @@ export function createParkEffects(
   cometCore.visible = false
   cometCore.renderOrder = 7
   scene.add(cometCore)
+
+  // 9. Faint Pitch Seam Streak (twin rotating seam ribbons bending with curve / slider flight; 1 draw call)
+  const reduced = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const SEAM_STEPS = low ? 10 : 18
+  const seamPos: T.Vector3[] = Array.from({ length: SEAM_STEPS }, () => new T.Vector3())
+  let seamHead = 0
+  let seamSize = 0
+  const seamGeo = reg.geo(new T.BufferGeometry())
+  const seamVerts = new T.Float32BufferAttribute(new Float32Array(2 * SEAM_STEPS * 2 * 3), 3)
+  seamVerts.setUsage(T.DynamicDrawUsage)
+  const seamCols = new T.Float32BufferAttribute(new Float32Array(2 * SEAM_STEPS * 2 * 4), 4)
+  const seamIndices: number[] = []
+  for (let r = 0; r < 2; r++) {
+    const baseOff = r * SEAM_STEPS * 2
+    for (let i = 0; i < SEAM_STEPS; i++) {
+      const u = i / Math.max(1, SEAM_STEPS - 1)
+      const alpha = Math.pow(1 - u, 1.55) * (i === 0 ? 0.55 : 1) * (r === 0 ? 1 : 0.72)
+      const vi = baseOff + i * 2
+      seamCols.setXYZW(vi, 1, 1, 1, alpha)
+      seamCols.setXYZW(vi + 1, 1, 1, 1, alpha)
+      if (i > 0) {
+        seamIndices.push(vi - 2, vi - 1, vi, vi, vi - 1, vi + 1)
+      }
+    }
+  }
+  seamGeo.setIndex(seamIndices)
+  seamGeo.setAttribute('position', seamVerts)
+  seamGeo.setAttribute('color', seamCols)
+  const seamMat = reg.mat(
+    new T.MeshBasicMaterial({
+      color: 0x74e8ff,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.36,
+      side: T.DoubleSide,
+      depthWrite: false,
+      blending: T.AdditiveBlending,
+    }),
+  )
+  seamMat.forceSinglePass = true
+  const seamMesh = new T.Mesh(seamGeo, seamMat)
+  seamMesh.frustumCulled = false
+  seamMesh.visible = false
+  seamMesh.renderOrder = 6
+  scene.add(seamMesh)
 
   // Animation state
   let contactAge = 999
@@ -1104,6 +1155,118 @@ export function createParkEffects(
     }
   }
 
+  const updatePitchSeam: ParkEffects['updatePitchSeam'] = (active, ballPos, plan, animTick) => {
+    if (!active || !plan) {
+      seamSize = 0
+      seamMesh.visible = false
+      return
+    }
+    if (seamSize > 0) {
+      const last = seamPos[seamHead]
+      const dist = Math.hypot(ballPos.x - last.x, ballPos.y - last.y, ballPos.z - last.z)
+      if (dist > 2.6) {
+        seamSize = 0
+      } else if (dist > 0.012) {
+        seamHead = (seamHead + 1) % SEAM_STEPS
+        seamPos[seamHead].set(ballPos.x, ballPos.y, ballPos.z)
+        seamSize = Math.min(seamSize + 1, SEAM_STEPS)
+      }
+    } else {
+      seamHead = 0
+      seamPos[0].set(ballPos.x, ballPos.y, ballPos.z)
+      seamSize = 1
+    }
+
+    if (seamSize < 3) {
+      seamMesh.visible = false
+      return
+    }
+
+    const stuff = plan.stuff
+    const bean = Boolean(plan.bean)
+    const isCurve = stuff === 'curve'
+    const isSlider = stuff === 'slider'
+    const breakDir = Math.abs(plan.breakX) > 0.02 ? Math.sign(plan.breakX) : isSlider ? 1 : -1
+    const breakMag = clamp(Math.abs(plan.breakX), 0, 1.4)
+
+    if (bean) {
+      seamMat.color.setHex(0xff384c)
+      seamMat.opacity = 0.48
+    } else if (isCurve) {
+      seamMat.color.setHex(0x66e4ff)
+      seamMat.opacity = 0.44
+    } else if (isSlider) {
+      seamMat.color.setHex(0x8ff5ff)
+      seamMat.opacity = 0.42
+    } else if (stuff === 'changeup') {
+      seamMat.color.setHex(0xffe0a3)
+      seamMat.opacity = 0.24
+    } else if (stuff === 'stall') {
+      seamMat.color.setHex(0xdcb8ff)
+      seamMat.opacity = 0.26
+    } else {
+      seamMat.color.setHex(0xe8f6ff)
+      seamMat.opacity = 0.24
+    }
+
+    const spinRate = reduced ? 0 : isCurve ? 0.38 : isSlider ? 0.52 : stuff === 'fastball' ? 0.42 : 0.2
+    const helixTwist = isCurve ? 4.4 : isSlider ? 5.6 : 1.8
+    const helixR = BALL_RADIUS * (isCurve ? 0.72 : isSlider ? 0.62 : 0.42)
+    const ribHalfW = isCurve || isSlider || bean ? 0.042 : 0.026
+    const phase0 = animTick * spinRate * breakDir
+
+    // Rebuild both twin seam ribbons inside the single dynamic buffer
+    for (let r = 0; r < 2; r++) {
+      const baseOff = r * SEAM_STEPS * 2
+      const rPhase = r * Math.PI
+      for (let i = 0; i < SEAM_STEPS; i++) {
+        const clampedI = i < seamSize ? i : seamSize - 1
+        const idx = (seamHead - clampedI + SEAM_STEPS) % SEAM_STEPS
+        const p = seamPos[idx]
+        const nextIdx = (seamHead - Math.max(0, clampedI - 1) + SEAM_STEPS) % SEAM_STEPS
+        const prevIdx = (seamHead - Math.min(seamSize - 1, clampedI + 1) + SEAM_STEPS) % SEAM_STEPS
+        const pNext = seamPos[nextIdx]
+        const pPrev = seamPos[prevIdx]
+        let dx = pNext.x - pPrev.x
+        let dz = pNext.z - pPrev.z
+        const len = Math.hypot(dx, dz)
+        if (len > 1e-4) {
+          dx /= len
+          dz /= len
+        } else {
+          dx = 0
+          dz = 1
+        }
+        // Horizontal perpendicular to travel direction
+        const rx = -dz
+        const rz = dx
+
+        const u = clampedI / Math.max(1, seamSize - 1)
+        const taper = 1 - u * 0.75
+        const ang = phase0 + u * helixTwist * breakDir + rPhase
+
+        // Subtle arc exaggeration so curve (sweeping high-to-low) and slider (sharp lateral bite) read clearly
+        const lateralArc = (isCurve ? 0.24 : isSlider ? 0.28 : 0.04) * (0.45 + breakMag * 0.55) * breakDir * u * u
+        const verticalArc = isCurve ? Math.sin(u * Math.PI) * 0.22 : stuff === 'changeup' ? Math.sin(u * Math.PI) * 0.09 : 0
+
+        const hRad = helixR * taper * (reduced ? 0.4 : 1)
+        const hx = Math.cos(ang) * hRad * (isSlider ? 1.15 : 0.95)
+        const hy = Math.sin(ang) * hRad * (isSlider ? 0.42 : 0.95)
+
+        const cx = p.x + rx * (hx + lateralArc)
+        const cy = Math.max(0.06, p.y + hy + verticalArc)
+        const cz = p.z + rz * (hx + lateralArc)
+
+        const w = i < seamSize ? ribHalfW * (1 - u * 0.65) : 0
+        const vi = baseOff + i * 2
+        seamVerts.setXYZ(vi, cx + rx * w, cy + w * 0.35, cz + rz * w)
+        seamVerts.setXYZ(vi + 1, cx - rx * w, cy - w * 0.35, cz - rz * w)
+      }
+    }
+    seamVerts.needsUpdate = true
+    seamMesh.visible = true
+  }
+
   const step: ParkEffects['step'] = (dt) => {
     if (cometSparkCooldown > 0) cometSparkCooldown -= dt
     wood.visible = chipAge < .86
@@ -1295,6 +1458,8 @@ export function createParkEffects(
     spareRing.visible = false
     ballShell.visible = false
     cometCore.visible = false
+    seamSize = 0
+    seamMesh.visible = false
     dizzyGroup.visible = false
     streakMesh.visible = false
     streakMesh.count = 0
@@ -1322,6 +1487,7 @@ export function createParkEffects(
     updateRunnerChevrons,
     updateSpareBallMarker,
     updateBallShell,
+    updatePitchSeam,
     step,
     reset,
   }
