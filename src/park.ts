@@ -36,7 +36,16 @@ import { createRunnerActor } from './runnerActor'
 import { createBatterActor } from './batterActor'
 import { createPitcherActor } from './pitcherActor'
 import { createParkEffects } from './parkEffects'
-import { ARROW_PLATEAU_TICKS, ARROW_TARGET_Z, computeReleaseVisual, type ReleaseVisual } from './laneTiming'
+import {
+  ARROW_PLATEAU_TICKS,
+  ARROW_TARGET_Z,
+  RACK_SPACING,
+  RELEASE_WINDOW,
+  computeReleaseVisual,
+  plateZForReleaseOffset,
+  stripForReleaseOffset,
+  type ReleaseVisual,
+} from './laneTiming'
 
 type LaneMesh = T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>
 
@@ -90,6 +99,50 @@ const DIAMOND_PATH: readonly [number, number][] = [
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v
+}
+
+/**
+ * Single adapter so swapping to Codex 2's plate-aware computeReleaseVisual is a one-line change.
+ * Applies frame.plate = {shift, scale} and frame.arrowTick when present; untouched on legacy frames.
+ */
+function releaseVisualForFrame(frame: Frame): ReleaseVisual {
+  const base = computeReleaseVisual(frame.tick, frame.contactTick)
+  const ct = frame.contactTick ?? CONTACT
+  const arrowTick = frame.arrowTick ?? base.arrowTick
+  const arrowDelta = frame.tick - arrowTick
+  const arrowZ = ARROW_TARGET_Z + arrowDelta * (14 / CONTACT)
+  if (!frame.plate) {
+    if (frame.arrowTick == null) return base
+    return {
+      ...base,
+      arrowTick,
+      arrowDelta,
+      arrowZ,
+      hudZ: base.releaseOffset >= -30 ? base.plateZ : arrowZ,
+    }
+  }
+  const scale = Math.max(0.25, frame.plate.scale)
+  const effective = (frame.tick + 1 - ct - frame.plate.shift) / scale
+  const inWindow = Math.abs(effective) <= RELEASE_WINDOW
+  const strip = stripForReleaseOffset(effective)
+  const isHomerGap = inWindow && (strip === 1 || strip === 3)
+  const targetBase: Base | null =
+    !inWindow || isHomerGap ? null : strip === 0 ? 3 : strip === 2 ? 2 : 1
+  const plateZ = plateZForReleaseOffset(effective)
+  const fanYaw = -(Math.PI / 4) * clamp(effective / RACK_SPACING, -1.34, 1.34)
+  return {
+    releaseOffset: effective,
+    inWindow,
+    strip,
+    targetBase,
+    isHomerGap,
+    plateZ,
+    fanYaw,
+    arrowTick,
+    arrowDelta,
+    arrowZ,
+    hudZ: effective >= -30 ? plateZ : arrowZ,
+  }
 }
 
 function lerpAngle(current: number, target: number, alpha: number): number {
@@ -633,6 +686,8 @@ export function createPark(low: boolean): Park {
   let lockAge = 999
   let aimGlow = 0
   let currentAimStrip: number | null = null
+  let plateShiftZ = 0
+  let plateScaleZ = 1
 
   // --- Two-beat batting: the arrows own the first beat, the plate owns the second ---
   // The lane art builds these in order: bands, hot strip, ball edge, live tag, arrow outline, arrows, bloom, aim fan.
@@ -690,11 +745,29 @@ export function createPark(low: boolean): Park {
   rackGlow.visible = fenceGlow.visible = false
   scene.add(rackGlow,fenceGlow)
 
-  /** Runs after lane.update, synchronizing Step 1 arrows to current tick and Step 2 plate/fan/rack targets to f.tick + 1 - contactTick. */
-  const dressLane = (rv:ReleaseVisual,power:number|null,pulse:number,dt:number) => {
+  /** Runs after lane.update, synchronizing Step 1 arrows to frame.arrowTick and Step 2 plate/fan/rack targets to frame.plate. */
+  const dressLane = (rv:ReleaseVisual,power:number|null,pulse:number,dt:number,frameTick:number,plate?:Frame['plate'],contactTickOpt?:number) => {
     rackGlow.visible = fenceGlow.visible = false
     currentAimStrip = null
     if (!lane.hud.visible) return
+    // Smoothly slide & squeeze the painted plate bands as the ball reveals itself, settling before commit.
+    const ct = contactTickOpt ?? CONTACT
+    const revealEnd = Math.max(44, Math.min(rv.arrowTick - 6, ct - 48))
+    const reveal = plate && frameTick > 0 ? T.MathUtils.smootherstep(frameTick, 18, revealEnd) : 0
+    const goalShiftZ = plate ? clamp(plate.shift * (14 / CONTACT), -2.4, 2.4) * reveal : 0
+    const goalScaleZ = plate ? T.MathUtils.lerp(1, clamp(plate.scale, 0.45, 1.55), reveal) : 1
+    if (dt > 0 && frameTick > 0) {
+      const k = 1 - Math.exp(-dt * 18)
+      plateShiftZ += (goalShiftZ - plateShiftZ) * k
+      plateScaleZ += (goalScaleZ - plateScaleZ) * k
+      if (Math.abs(goalShiftZ - plateShiftZ) < 0.002) plateShiftZ = goalShiftZ
+      if (Math.abs(goalScaleZ - plateScaleZ) < 0.002) plateScaleZ = goalScaleZ
+    } else {
+      plateShiftZ = goalShiftZ
+      plateScaleZ = goalScaleZ
+    }
+    const mapZ = (zLocal: number) => plateShiftZ + zLocal * plateScaleZ
+
     // Without a lock the plate still lights once the arrows are behind the current tick.
     const aiming = power !== null || rv.arrowDelta > 12
     aimGlow += ((aiming ? 1 : 0)-aimGlow)*(1-Math.exp(-dt*24))
@@ -704,27 +777,32 @@ export function createPark(low: boolean): Park {
     const color = timingColors[strip]
     if (crossing && aimGlow > .3) currentAimStrip = strip
 
+    bandMesh.position.z = mapZ(-0.15)
+    bandMesh.scale.set(2.4, 1, 4.1 * plateScaleZ)
     bandMesh.material.opacity = .22+.78*aimGlow
     hotMesh.visible = crossing
     if (crossing) {
-      const start = timingStops[strip], end = timingStops[strip+1]
+      const start = mapZ(timingStops[strip]), end = mapZ(timingStops[strip+1])
       hotMesh.position.z = (start+end)/2
       hotMesh.scale.set(2.39,1,end-start)
       hotMesh.material.color.setHex(color)
     }
     hotMesh.material.opacity = .92*aimGlow
     edgeMesh.visible = false
+    tabs.position.z = mapZ(-0.15)
+    tabs.scale.set(tabWidth, 1, 4.1 * plateScaleZ)
     tabs.material.opacity = .22+.78*aimGlow
     tabHot.visible = crossing && aimGlow > .3
     if (tabHot.visible) {
-      const start = timingStops[strip], end = timingStops[strip+1]
+      const start = mapZ(timingStops[strip]), end = mapZ(timingStops[strip+1])
       tabHot.position.z = (start+end)/2
-      tabHot.scale.set(tabWidth+.02,1,Math.min(.86,end-start+.1))
+      tabHot.scale.set(tabWidth+.02,1,Math.min(.86*plateScaleZ,end-start+.1*plateScaleZ))
       tabHot.material.color.setHex(color).lerp(auraWhite,.25+.25*pulse)
     }
+    const laserZ = mapZ(rv.plateZ)
     laserCore.visible = laserGlow.visible = laserTip.visible = aimGlow > .3 && rv.plateZ < 2.1
     if (laserCore.visible) {
-      laserCore.position.z = laserGlow.position.z = laserTip.position.z = rv.plateZ
+      laserCore.position.z = laserGlow.position.z = laserTip.position.z = laserZ
       // A dark edge keeps the white line sharp over the pale plate and the bright bands.
       laserCore.scale.set(2.62,1,.07)
       laserGlow.scale.set(2.62,1,.17)
@@ -737,12 +815,13 @@ export function createPark(low: boolean): Park {
     const showFan = aimGlow > .3 && rv.releaseOffset >= -68 && rv.releaseOffset <= 24
     fanGroup.visible = showFan
     if (showFan) {
+      fanGroup.position.z = plateShiftZ
       fanGroup.rotation.y = rv.fanYaw
       const range = Math.min(1,.41/Math.max(.01,Math.abs(Math.sin(rv.fanYaw))))
       fanGroup.scale.z = range
       tagMesh.visible = !!textures.timing
       if (tagMesh.visible) {
-        tagMesh.position.set(-Math.sin(rv.fanYaw)*7.1*range,.062,-Math.cos(rv.fanYaw)*7.1*range)
+        tagMesh.position.set(-Math.sin(rv.fanYaw)*7.1*range,.062,plateShiftZ-Math.cos(rv.fanYaw)*7.1*range)
       }
       const certainty = crossing ? 1 : .38
       for (let i=0;i<fanMeshes.length;i++) {
@@ -769,14 +848,19 @@ export function createPark(low: boolean): Park {
       }
     }
 
-    // Step 1. Seven clear arrows locked to the current tick (exact ±4 tick 100% plateau).
+    // Step 1. Seven clear arrows locked to frame.arrowTick (hidden on tick 0 ready screen so no orange shards float beside batter).
     const arrowDist = Math.abs(rv.arrowDelta)
     const sweet = 1-T.MathUtils.smoothstep(arrowDist,ARROW_PLATEAU_TICKS,ARROW_PLATEAU_TICKS+4)
     const rest = 1-aimGlow
-    arrowMesh.material.color.setScalar(power === null ? 1+1.7*rest*(1-sweet) : 1).multiplyScalar(1-.62*aimGlow)
-    outlineMesh.material.opacity = 1-.55*aimGlow
-    bloomMesh.material.opacity *= .15+.85*rest
-    const show = rest*T.MathUtils.smoothstep(rv.arrowZ,-13.4,-11)
+    const arrowShow = frameTick > 0 ? T.MathUtils.smoothstep(frameTick, 8, 28) : 0
+    arrowMesh.visible = outlineMesh.visible = bloomMesh.visible = arrowShow > 0.01
+    if (arrowMesh.visible) {
+      arrowMesh.material.color.setScalar(power === null ? 1+0.7*rest*(1-sweet) : 1).multiplyScalar(1-.62*aimGlow)
+      arrowMesh.material.opacity = arrowShow * (1 - 0.55 * aimGlow)
+      outlineMesh.material.opacity = arrowShow * (1 - 0.65 * aimGlow)
+      bloomMesh.material.opacity *= arrowShow * (.15+.85*rest)
+    }
+    const show = arrowShow*rest*T.MathUtils.smoothstep(rv.arrowZ,-13.4,-11)
     targetBar.visible = targetRing.visible = closingRing.visible = show > .02
     if (show > .02) {
       targetBar.scale.set(2.4,1,.07+.09*sweet)
@@ -832,6 +916,7 @@ export function createPark(low: boolean): Park {
   )
   const leanGaugeMesh = new T.InstancedMesh(leanSegGeo, leanGaugeMat, LEAN_SEGMENTS)
   leanGaugeMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  leanGaugeMesh.visible = false
   const leanBasePos: [number, number, number][] = []
   for (let i = 0; i < LEAN_SEGMENTS; i++) {
     const t = i / (LEAN_SEGMENTS - 1)
@@ -913,7 +998,7 @@ export function createPark(low: boolean): Park {
       if (prevTick<=0) {
         const rv0 = computeReleaseVisual(0, CONTACT)
         lane.update(rv0.hudZ,true,false)
-        dressLane(rv0,null,0,0)
+        dressLane(rv0,null,0,0,0)
       }
     }
     else rackGlow.visible = fenceGlow.visible = lane.hud.visible = cueGroup.visible = ballHalo.visible = curve.visible = false
@@ -1014,9 +1099,11 @@ export function createPark(low: boolean): Park {
   const ump = createHumanoidRig(reg,textures,{
     role:'umpire', jersey:0x152537,pants:0x454e59,cap:0x0d1828,accent:0xeff0da,skin:0xb97250,
   },low)
-  // Positioned squarely behind home plate clear of all 5 right-side tabs, the 1B band, Pitch Mode, and the HBP death camera.
-  ump.root.position.set(0.32,0,3.38)
-  ump.root.rotation.y = -3.02
+  // Positioned well behind home plate so the low ready-screen camera never puts him over the plate bands or tabs.
+  const UMP_HOME_X = 0.0
+  const UMP_HOME_Z = 4.65
+  ump.root.position.set(UMP_HOME_X,0,UMP_HOME_Z)
+  ump.root.rotation.y = Math.PI
   ump.leftLeg.position.x = -.24
   ump.rightLeg.position.x = .24
   scene.add(ump.root)
@@ -1025,6 +1112,14 @@ export function createPark(low: boolean): Park {
     const grief = call === 'death' ? T.MathUtils.smoothstep(seconds,0,.58) : 0
     const point = call === 'whiff' || call === 'taken' || call === 'foul' || call === 'out'
       ? T.MathUtils.smoothstep(seconds,0,.154) : 0
+    if (call === 'death') {
+      ump.root.position.x = T.MathUtils.lerp(UMP_HOME_X, 0.28, grief)
+      ump.root.position.z = T.MathUtils.lerp(UMP_HOME_Z, 3.45, grief)
+      ump.root.rotation.y = T.MathUtils.lerp(Math.PI, -3.02, grief)
+    } else {
+      ump.root.position.z = UMP_HOME_Z
+      ump.root.rotation.y = Math.PI
+    }
     ump.body.rotation.z = result ? 0 : .038*Math.sin(seconds*3.3)
     ump.head.rotation.x = .13+grief*.65
     ump.rightArm.rotation.set(-.19-point*1.34-grief*1.11,0,point*.51-grief*.58)
@@ -1246,6 +1341,7 @@ export function createPark(low: boolean): Park {
     PARTICLE_COUNT,
   )
   particleMesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  particleMesh.visible = false
   scene.add(particleMesh)
 
   // Soft alpha sprites for low clay clouds, plus an additive contact hot spot.
@@ -1257,6 +1353,7 @@ export function createPark(low: boolean): Park {
   })),puffCount)
   dust.material.forceSinglePass = true
   dust.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  dust.visible = false
   const flash = new T.Mesh(puffGeo,reg.mat(new T.MeshBasicMaterial({
     alphaMap:textures.falloff,transparent:true,depthWrite:false,blending:T.AdditiveBlending,
   })))
@@ -1623,7 +1720,10 @@ export function createPark(low: boolean): Park {
     fieldIdentity.reset()
     effects.reset()
     pitcher.reset()
-    ump.root.position.x = 0.32
+    ump.root.position.set(UMP_HOME_X, 0, UMP_HOME_Z)
+    ump.root.rotation.y = Math.PI
+    plateShiftZ = 0
+    plateScaleZ = 1
     batter.hat.visible = slugger.bat.visible = true
     batter.root.rotation.y = Math.PI*.52
     batter.leftArm.rotation.set(0,0,0)
@@ -2308,15 +2408,16 @@ export function createPark(low: boolean): Park {
     prevBallZ = targetBallZ
 
     // --- 5. Home-Plate Release Cue, Timing Window, Inside Danger & Lean Arc ---
-    const rv = computeReleaseVisual(frame.tick, frame.contactTick)
+    const rv = releaseVisualForFrame(frame)
     const runnerDistFromHome = Math.hypot(frame.runner.x, frame.runner.z)
+    const maxBallZ = frame.plate ? 3.2 : 2.25
     const isPitchIncoming = batting && !lane.guide.visible &&
       !hasContact &&
       !hasSwung &&
       !frame.play &&
       runnerDistFromHome < 0.3 &&
       frame.ball.z > -15.5 &&
-      frame.ball.z < 2.25 &&
+      frame.ball.z < maxBallZ &&
       rv.releaseOffset <= 26 &&
       Math.abs(frame.ball.x) < 2.2
 
@@ -2327,7 +2428,7 @@ export function createPark(low: boolean): Park {
     const locked = lockedPower !== null
     const laneHudZ = locked && rv.releaseOffset < -30 ? Math.max(ARROW_TARGET_Z, rv.hudZ) : rv.hudZ
     lane.update(laneHudZ,isPitchIncoming,locked)
-    dressLane(rv,lockedPower,pulse,dt)
+    dressLane(rv,lockedPower,pulse,dt,frame.tick,frame.plate,frame.contactTick)
     cueGroup.visible = ballHalo.visible = isPitchIncoming
     if (isPitchIncoming) {
       ballHalo.position.set(targetBallX,.061,targetBallZ)
@@ -2717,7 +2818,7 @@ export function createPark(low: boolean): Park {
     officiate(frame.play,safeSec)
     pitcher.aftermath(frame,safeSec)
     crew.animate(safeSec,frame.play?.result==='death')
-    if (crew.scoring()) ump.root.position.x = 0.32+2.35*T.MathUtils.smoothstep(safeSec,.44,1.22)
+    if (crew.scoring()) ump.root.position.x = UMP_HOME_X+2.35*T.MathUtils.smoothstep(safeSec,.44,1.22)
     if (fielderKoActive) {
       updateFielderKo(fielderKoAge + safeSec)
     }

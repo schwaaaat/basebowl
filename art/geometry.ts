@@ -461,9 +461,9 @@ export function createLaneHud(scene:T.Scene, reg:ArtRegistry, textures:ParkTextu
   chevron.lineTo(.145,.12)
   chevron.closePath()
   const chevronGeo = reg.geo(new T.ShapeGeometry(chevron)).rotateX(-Math.PI/2)
-  const outline = new T.InstancedMesh(chevronGeo,reg.mat(new T.MeshBasicMaterial({color:0x422108})),7)
+  const outline = new T.InstancedMesh(chevronGeo,reg.mat(new T.MeshBasicMaterial({color:0x422108,transparent:true,depthWrite:false})),7)
   hud.add(outline)
-  const arrows = new T.InstancedMesh(chevronGeo,reg.mat(new T.MeshBasicMaterial()),7)
+  const arrows = new T.InstancedMesh(chevronGeo,reg.mat(new T.MeshBasicMaterial({transparent:true,depthWrite:false})),7)
   const bloom = new T.InstancedMesh(plane,ink(.7),7)
   bloom.material.alphaMap = textures.falloff
   bloom.material.blending = T.AdditiveBlending
