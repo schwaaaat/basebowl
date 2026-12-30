@@ -397,7 +397,7 @@ async function start(){
     for(const el of weights.querySelectorAll('button'))el.disabled=!idle
     if(idle){
       delete game.dataset.batStep
-      label='Swing'
+      label=state.over&&!rush?afterHalf():'Swing'
       hint=matchMedia('(pointer: coarse)').matches
         ?'Tap Pitch, hold at the 7 arrows, then release on a band'
         :'Press Enter for next pitch · Hold Space at the 7 arrows · Release on a band'
