@@ -260,9 +260,9 @@ Claude Opus 5.6 is lead. Integration happens on `dbl/lead` (G:/AgenticCoding/Wor
 
 **Shipped.** Five pitcher levels with speeds, breaks and corners, plus a cap in Settings. Moving timing bands with a bright core that marks what reaches the rack. Popups, late dodges, comebackers, pitcher deaths, grudges and beanballs. Full Game of 3, 6 or 9 innings with line score, extras, walk-offs, forfeits and a ten-run mercy rule. Visitors who learn repeated pitches. Resin, plate and heat shaders in the park. Tells, tension and fanfares.
 
-**Verification, 2026-12-30.** 304 unit tests over 29 files and 51 browser tests pass. The mercy rule and side changes were played on the GPU at 1280×800 and 390×844 with a stepped clock. Earlier real-clock runs held 60 fps (p99 16.8 ms over 95 s) and 205 presented-frame pitches ran without an error. Simulated batting for a regular player with 30 ms timing error: about 6.2 runs an inning against Rookies, 2.8 against Pros and 1.1 against Legends.
+**Verification, 2026-12-30.** 304 unit tests over 29 files and 52 browser tests pass. On the GPU with a stepped clock, a whole three-inning game ran to its final card at 1280×800, two innings ran at 390×844, and three deliberate beanball kills were filmed. Earlier real-clock runs held 60 fps (p99 16.8 ms over 95 s) and 205 presented-frame pitches ran without an error. Simulated batting for a regular player with 30 ms timing error: about 6.2 runs an inning against Rookies, 2.8 against Pros and 1.1 against Legends.
 
-**Found late.** A frame-perfect bot scored 75 in one half-inning, so the game never changed sides. That is why the mercy rule exists. The side-change call named the half that had just ended. Bowl looked disabled in a Full Game.
+**Found late.** A frame-perfect bot scored 75 in one half-inning, so the game never changed sides. That is why the mercy rule exists. The side-change call named the half that had just ended. Bowl looked disabled in a Full Game. Bonus runs that landed after the mercy rule reached the scoreboard but not the line score. In the 2D park (no WebGL2) a homer that left the ground threw an error and froze the game. That one was already on main.
 
 **Not verified.** Physical phones, Safari and Firefox, sound by ear, and difficulty with human players.
 
@@ -270,4 +270,4 @@ Claude Opus 5.6 is lead. Integration happens on `dbl/lead` (G:/AgenticCoding/Wor
 
 **Channel 07.** Ice Breaker is now the orca pod Justin asked for, and Second Bowler rewinds the pin. Session 6565d03c stopped before starting "FULL AUTOMATION" and still holds an older Ice Breaker plan with pin swimmers. Do not redo Ice Breaker from it. Session 1cdbc32e (Grok, started by Justin) owns the untracked `src/athome.mp3`, `src/dogtalk.mp3` and `src/smooth.mp3` on main.
 
-Resume: nothing is half done on `dbl/lead`. After `npm run build`, run `npx vite build --config vite.channel.ts`, because the main build empties `dist` and removes `channel.html`.
+Resume: `dbl/lead` is finished and is not merged yet. Session 1cdbc32e is editing main, including one import line in `src/main.ts`. When it has settled and its work is committed, merge `dbl/lead` into main, run the unit and browser tests, and build. After `npm run build`, run `npx vite build --config vite.channel.ts`, because the main build empties `dist` and removes `channel.html`.
