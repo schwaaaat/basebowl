@@ -1773,7 +1773,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     pendingContact = null
   }
 
-  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail' | 'smashPing' | 'raid' | 'flight' | 'sidechange' | 'pitchingchange' | 'walkoff' | 'gamewon' | 'gamelost' | 'extras' | Foley) {
+  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail' | 'smashPing' | 'bang' | 'raid' | 'flight' | 'sidechange' | 'pitchingchange' | 'walkoff' | 'gamewon' | 'gamelost' | 'extras' | Foley) {
     const next = ready()
     if (!next || silenced) return
     const t = next.ctx.currentTime
@@ -1785,6 +1785,10 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     else if (kind === 'swipe') swipeSwoosh(next, t)
     else if (kind === 'bail') bailCue(next, t)
     else if (kind === 'smashPing') smashPing(next, t)
+    else if (kind === 'bang') {
+      sweepTone(next, t, 145, 58, 'triangle', 0.22, 0.002, 0.09)
+      burst(next, t, 0.14, 0.045, 1650, 1.3, 'bandpass', 620, 0.0015)
+    }
     else if (kind === 'shift') shiftCue(next, t)
     else if (kind === 'sidechange') {
       paClick(next, t)

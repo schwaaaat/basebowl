@@ -1,6 +1,7 @@
 @import '@fontsource/barlow-condensed/latin-900-italic.css';
 @import '@fontsource/barlow-condensed/latin-700.css';
 @import '@fontsource/barlow/latin-600.css';
+@import './impact.css';
 :root{--ink:#101f32;--paper:#fff9e5;--sun:#ffdb41;--hot:#ff563b;--green:#89edb0;--edge:clamp(12px,2.3vw,40px);color:var(--paper);background:var(--ink);font:600 16px Barlow,sans-serif}
 *{box-sizing:border-box}
 body,h1,h2{margin:0}
@@ -428,3 +429,7 @@ dialog select{font:700 18px/1 'Barlow Condensed',sans-serif;color:var(--paper);b
 .line .sum{color:var(--sun);border-left:1px solid #456076}
 .line .now{background:#2c4a66;border-radius:3px}
 .line abbr{text-decoration:none}
+/* Nobody said the set worked. It only answers a knock between plays, so it never steals a tap from the field. */
+#game[data-mode=result][data-set=dead] .dbl-crt.on{pointer-events:auto;cursor:pointer}
+.dbl-crt[data-bangs='1'] canvas{filter:saturate(.5) contrast(1.25)}
+.dbl-crt[data-bangs='2'] canvas{filter:grayscale(1) contrast(1.6) brightness(1.15)}

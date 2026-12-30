@@ -3,6 +3,7 @@ import {createScene,type Scene} from './gpu'
 import {soundtrack} from './sound'
 import {BUILD_VERSION} from '../version'
 import {LEVELS} from '../contracts'
+import {screeningRoom,signal as channel,type PadKey} from '../screening'
 
 const clamp=(x:number)=>Math.max(0,Math.min(x,1))
 function ease(t:number){const x=clamp(t);return x*x*(3-2*x)}
@@ -26,7 +27,7 @@ export function mount(root:HTMLElement){
    <div id="choices" hidden><button id="play">Play</button>
      <button id="play-game">Full Game</button>
      <div id="side-games"><button id="play-pitch">Pitch Mode</button><button id="play-rush">Rack Rush</button></div>
-     <button id="how">How to Play</button><button id="options">Settings</button></div>
+     <button id="how">How to Play</button><button id="options">Settings</button><button id="tv" hidden>Channel 07</button></div>
    <section id="title-panel" hidden>
     <div id="rules"><h2>How to play</h2>
      <p>Tap Pitch. Hold Swing at the arrows for power. Release on a plate band to aim. Two taps work too.</p>
@@ -90,6 +91,7 @@ export function mount(root:HTMLElement){
    brand.style.opacity='1';brand.style.transform=''
    canvas.style.opacity=shade.style.opacity='1'
    burst.hidden=true
+   get('#tv').hidden=channel()!=='on'
    audio.rumble(0)
  }
  function intro(){
@@ -139,6 +141,7 @@ export function mount(root:HTMLElement){
  }
  window.addEventListener('pointerdown',interact,{signal})
  window.addEventListener('keydown',e=>{
+   if(room.isOpen())return
    if(interact()){e.preventDefault();return}
    if(state!=='menu')return
    if(e.key==='Escape'&&!panel.hidden)close()
@@ -158,6 +161,7 @@ export function mount(root:HTMLElement){
    if(el.id==='play-rush')start('rush')
    if(el.id==='play-game')start('game')
    if(el.id==='watch')intro()
+   if(el.id==='tv')room.open()
    if(el.id==='back')close()
    if(el.id==='options'||el.id==='how')open(el)
  },{signal})
@@ -175,6 +179,11 @@ export function mount(root:HTMLElement){
    const i=list.indexOf(document.activeElement as HTMLElement)
    list[(i<0?0:(i+delta+list.length)%list.length)]?.focus()
  }
+ const room=screeningRoom(open=>{
+   audio.pause(open||document.hidden)
+   last=0
+   if(!open)get('#tv').hidden=channel()!=='on'
+ })
  let held=''
  function gamepad(){
    const pad=navigator.getGamepads?.().find(Boolean)
@@ -184,6 +193,7 @@ export function mount(root:HTMLElement){
     down(14)||pad.axes[0]<-.6?'left':down(15)||pad.axes[0]>.6?'right':''
    if(key===held)return
    held=key
+   if(key&&room.isOpen()){room.pad(key as PadKey);return}
    if(!key||interact()||state!=='menu')return
    const active=document.activeElement as HTMLElement
    if(key==='a'){
@@ -284,11 +294,11 @@ export function mount(root:HTMLElement){
    const dt=last?Math.min(.1,(now-last)/1000):0
    last=now
    gamepad()
-   if(state!=='loading')render(dt)
+   if(state!=='loading'&&!room.isOpen())render(dt)
    if(!signal.aborted)raf=requestAnimationFrame(tick)
  }
  document.addEventListener('visibilitychange',()=>{
-   last=0;audio.pause(document.hidden)
+   last=0;audio.pause(document.hidden||room.isOpen())
    if(!document.hidden&&!raf)raf=requestAnimationFrame(tick)
  },{signal})
  reduced.addEventListener('change',()=>{

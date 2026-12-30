@@ -22,6 +22,7 @@ import { createAudio } from './audio'
 import raidTrack from './raid.mp3?inline'
 import './wildlifeAudio'
 import flightTrack from './flight.mp3?inline'
+import { screeningRoom, signal } from './screening'
 import { createBowlingScreen, sideBySide, type BowlingClip } from './bowlingScreen'
 import { schedule, type Cue } from './channel'
 import { BUILD_VERSION } from './version'
@@ -143,11 +144,45 @@ async function start(){
     review.reset()
   }
   const crt=createBowlingScreen(game,clip=>audio.fanfare(clip))
+  const set=game.querySelector<HTMLElement>('.dbl-crt')!, tuner=$('#channel07')
+  const room=screeningRoom(open=>{
+    if(open){motor.stop();dismissClip()}
+    audio.pause?.(document.hidden || away())
+    previous=performance.now()
+    needsRedraw=true
+    tuned()
+  })
+  /** The game holds still behind the menu and behind Channel 07. */
+  const away=()=>dialog.open || room.isOpen()
+  function tuned(){
+    const now=signal()
+    game.dataset.set=now==='off'?'dead':'live'
+    tuner.hidden=now==='off'
+    tuner.textContent=now==='on'?'Channel 07':'Channel 07 · No signal'
+    $('#channel-note').hidden=now==='on'
+  }
+  tuner.onclick=()=>{dialog.close();room.open()}
+  let bangs=0, knock:{x:number,y:number}|undefined
+  function bang(){
+    if(away() || mode!=='result' || !crt.isActive() || signal()!=='off')return
+    set.dataset.bangs=String(++bangs)
+    audio.unlock()
+    audio.fanfare?.('bang')
+    if(!reduced.matches)set.firstElementChild?.animate([
+      {transform:'none'},{transform:'translate(7px,3px) rotate(2.4deg)'},{transform:'translate(-5px,-2px) rotate(-1.5deg)'},{transform:'translate(2px,1px)'},{transform:'none'},
+    ],{duration:260,easing:'ease-out'})
+    if(bangs>=3)setTimeout(()=>{
+      bangs=2
+      if(mode==='result' && !away()){bangs=0;delete set.dataset.bangs;room.open()}
+    },420)
+  }
   let pendingClip:BowlingClip|Cue|undefined, splitLabel='', clipAge=0
   function dismissClip(){
     endReview()
     pendingClip=undefined
     splitLabel=''
+    bangs=0
+    delete set.dataset.bangs
     crt.dismiss()
   }
   function cueClip(dt:number){
@@ -755,7 +790,7 @@ async function start(){
   }
   function startReplay(top=false){
     const source=top?reel.top?.input:lastInput
-    if(dialog.open || mode!=='result' || !source)return
+    if(away() || mode!=='result' || !source)return
     dismissClip()
     audio.unlock()
     view.setPitcher?.(lastPitched)
@@ -943,8 +978,10 @@ async function start(){
     syncJumbotron()
   }
   function openHelp(){
+    if(room.isOpen())return
     motor.stop()
     dismissClip()
+    tuned()
     if(mode==='pitch' && input.releaseTick===null)bail()
     if(challenge)showChallenges()
     else challenges.hidden=true
@@ -969,15 +1006,15 @@ async function start(){
   dialog.addEventListener('close',()=>{
     $('#help').blur()
     modes.blur()
-    audio.pause?.(document.hidden)
+    audio.pause?.(document.hidden || away())
     needsRedraw=true
   })
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)motor.stop()
-    audio.pause?.(document.hidden || dialog.open)
+    audio.pause?.(document.hidden || away())
   })
   function begin(deliverOnly=false,bowl?:PitchDelivery){
-    if(dialog.open)return false
+    if(away())return false
     dismissClip()
     if(replaying){
       leaveReplay()
@@ -1174,6 +1211,8 @@ async function start(){
   }
   game.onpointerdown=e=>{
     const el=e.target as Element
+    knock=mode==='result' && e.isPrimary && el.closest('.dbl-crt')?{x:e.clientX,y:e.clientY}:undefined
+    if(knock && !pitching){bang();return}
     if(el.closest('#bail')){bail();return}
     if(el.closest('#verdict-actions,#pitch-btn,#weights,#drill'))return
     if(review.active && !reviewTag.hidden && !el.closest('nav')){endReview();return}
@@ -1209,6 +1248,7 @@ async function start(){
     swipe=[]
     preview(null)
     if(p)bowl(p)
+    else if(knock && Math.hypot(e.clientX-knock.x,e.clientY-knock.y)<12)bang()
   }
   function cancelInput(){
     pointer=null
@@ -1218,11 +1258,11 @@ async function start(){
   game.onpointercancel=cancelInput
   window.addEventListener('blur',cancelInput)
   window.onkeydown=e=>{
-    if(dialog.open)return
+    if(away())return
     if(!e.repeat||['ArrowLeft','ArrowRight','KeyQ','KeyE'].includes(e.code))keyAction(e.code,()=>e.preventDefault())
   }
   function keyAction(code:string,prevent=()=>{}){
-    if(dialog.open)return
+    if(away())return
     if(review.active && (code==='Space'||code==='Escape')){prevent();endReview();return}
     if(!pitching && mode==='pitch' && (code==='ArrowLeft'||code==='ArrowRight'||code==='ArrowDown')){
       prevent()
@@ -1230,6 +1270,7 @@ async function start(){
       return
     }
     if(code==='KeyM'){toggleMute();return}
+    if(code==='KeyT'){bang();return}
     if(code==='KeyR' && mode==='result'){startReplay();return}
     if(code==='Escape'){cancelInput();return}
     if(code==='ArrowUp' && !pitching && mode==='pitch'){prevent();bail();return}
@@ -1284,7 +1325,12 @@ async function start(){
     }
     if(pad.released&&padSwing){
       padSwing=false
-      if(!dialog.open)release()
+      if(!away())release()
+    }
+    if(room.isOpen()){
+      const keys=['a','b',,,'prev','next',,,,'b',,,'up','down','left','right'] as const
+      keys.forEach((key,i)=>{if(key && pressed(i))room.pad(key)})
+      return
     }
     if(dialog.open){
       if(pressed(1)||pressed(9)){dialog.close();return}
@@ -1308,6 +1354,7 @@ async function start(){
     }else if(pressed(1))keyAction(replaying?'Space':'Escape')
     else if(pressed(2))keyAction('Enter')
     else if(pressed(3))keyAction('KeyR')
+    else if(pressed(8))keyAction('KeyT')
     else if(practice&&(mode==='ready'||mode==='result')){
       if(pressed(4))$('#tempo').click()
       if(pressed(5))$('#vary').click()
@@ -1628,7 +1675,7 @@ async function start(){
       view.draw(sim.frame,0)
       needsRedraw=false
     }
-    if(!dialog.open && !document.hidden){
+    if(!away() && !document.hidden){
       if(mode==='pitch'||mode==='flight'){
         rest=0
         if(replaying && replayCoasting && sim.coast){
@@ -1707,6 +1754,7 @@ async function start(){
     return sim.frame.play?.result==='homer'?5.4:sim.frame.play?.result==='death'?4:2.4
   }
   window.addEventListener('resize',()=>{rest=0;needsRedraw=true})
+  tuned()
   updateDailyUi()
   setRole()
   view.update(sim.frame)

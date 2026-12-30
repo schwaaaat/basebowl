@@ -1,6 +1,7 @@
 @import '@fontsource/barlow-condensed/latin-900-italic.css';
 @import '@fontsource/barlow-condensed/latin-700.css';
 @import '@fontsource/barlow/latin-600.css';
+@import '../impact.css';
 body{margin:0;background:#020906}
 #title{--cream:#fff2cf;--red:#ed432c;position:fixed;inset:0;overflow:hidden;background:#03100e;color:var(--cream);font:600 clamp(15px,1.35vw,24px) Barlow,sans-serif;user-select:none;touch-action:manipulation}
 #title [hidden],body:has(#title) #game{display:none!important}
