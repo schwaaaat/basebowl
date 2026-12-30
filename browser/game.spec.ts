@@ -174,6 +174,23 @@ test(clip+' plays through STRIKE and next pitch cuts the broadcast short',async(
 })
 }
 
+test('a home run premiere survives the short cutoff and is skippable during the title',async({page})=>{
+  await open(page,true)
+  await page.evaluate(()=>localStorage.setItem('dbl.tv.homer','1'))
+  await page.mouse.move(180,380)
+  await page.mouse.down()
+  await advance(page,atTick(170.5))
+  await page.mouse.up()
+  await page.evaluate(()=>{
+    for(let i=0;i<450&&!document.querySelector('.dbl-crt.on');i++)window.framesBy(40)
+  })
+  const tv=page.locator('.dbl-crt.on')
+  await expect(tv).toHaveAttribute('data-episode','HOME WRECKER')
+  await advance(page,6700)
+  await expect(tv).toBeVisible()
+  await page.keyboard.press('Enter')
+  await expect(tv).toHaveCount(0)
+})
 test('new whiff shorts wait for the ruling, honor reduced motion and rotate across quiet turns',async({page})=>{
   await page.emulateMedia({reducedMotion:'reduce'})
   await open(page,true,1)

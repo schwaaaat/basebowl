@@ -56,15 +56,35 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
   voice(.055,.13,2000,210,.23)
   const hit=1.76
   let title=2.55,off=3.67
-  function impact(sec:number){
-    knock(sec,117,.74)
-    voice(sec,.84,1700,76,.86)
-    voice(sec,.81,92,42,.5,'sine')
-    for(let i=0;i<8;i++)knock(sec+.033+i*i*.01,390+Math.sin(i*17)*164,.21/(1+i*.21))
+  // Keep the environmental sound audible between transients. Starting the
+  // noise part-way through the buffer avoids a repeated flutter on each swell.
+  function bed(sec:number,len:number,from:number,to:number,level:number){
+    const skip=Math.max(0,ctx.currentTime-start-sec)
+    if(skip>=len)return
+    const src=ctx.createBufferSource(),env=ctx.createGain(),filter=ctx.createBiquadFilter()
+    src.buffer=noise
+    src.loop=true
+    filter.type='bandpass'
+    filter.Q.value=.68
+    const at=Math.max(ctx.currentTime,start+sec),end=at+len-skip
+    filter.frequency.setValueAtTime(from*(to/from)**(skip/len),at)
+    filter.frequency.exponentialRampToValueAtTime(to,end)
+    env.gain.setValueAtTime(0,at)
+    env.gain.linearRampToValueAtTime(level,at+Math.min(.12,(end-at)*.25))
+    env.gain.linearRampToValueAtTime(level*.79,end-(end-at)*.4)
+    env.gain.linearRampToValueAtTime(0,end)
+    src.connect(filter).connect(env).connect(out)
+    src.start(at,(sec*.71+skip)%1)
+    src.stop(end)
+    nodes.push(src)
   }
   function crowd(sec:number){
-    for(let j=0;j<3;j++)voice(sec,.99,520+271*j,371+157*j,.24,'noise',.32)
-    for(let j=0;j<6;j++)voice(sec+.032*j,.76,335+51*j,497+75*j,.042,'triangle',.27)
+    bed(sec,1.42,880,383,.28)
+    for(let j=0;j<16;j++){
+      const f=343+Math.sin(j*31)*157
+      voice(sec+.043*j,.93,f,f*(j%3?1.44:.73),.032,'triangle',.24)
+      voice(sec+.067*j,.14,1530+97*j,550,.16)
+    }
   }
   switch(kind){
     case 'proposal':
@@ -78,7 +98,10 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
       voice(2.7,.29,1320,120,.21,'triangle')
       voice(3.21,.98,128,960,.51,'noise',.85)
       voice(3.57,.71,274,1280,.15,'sawtooth',.67)
-      impact(4.28)
+      knock(4.28,168,.88)
+      voice(4.28,.48,1180,116,.89)
+      bed(4.31,.63,380,138,.41)
+      for(let i=0;i<8;i++)voice(4.31+i*i*.01,.11,4400,800,.23)
       ring(4.98,1540,.12)
       crowd(5.15)
       break
@@ -91,8 +114,13 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
       voice(3.2,.7,134,443,.14,'sawtooth',.09)
       voice(3.85,.91,246,2200,.73,'noise',.78)
       voice(3.95,.8,883,84,.16,'triangle',.63)
-      impact(4.68)
-      voice(4.69,.97,84,31,.57,'sine',.14)
+      bed(1.94,1.45,480,860,.091)
+      bed(3.32,1.64,105,310,.33)
+      knock(4.68,104,.84)
+      voice(4.68,.85,2610,130,.9)
+      bed(4.69,1.34,410,65,.88)
+      voice(4.69,1.32,83,34,.53,'sine',.12)
+      for(let j=0;j<6;j++)voice(4.8+j*.118,.56,158-14*j,33,.15,'triangle',.027)
       ring(5.5,872,.065)
       break
     case 'fix':
@@ -108,7 +136,15 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
       voice(3.63,.45,390,83,.15,'sawtooth')
       knock(4.04,143)
       voice(4.05,.52,171,410,.31,'noise',.4)
-      impact(4.52)
+      knock(4.52,135,.78)
+      voice(4.52,.46,2300,240,.71)
+      for(let i=0;i<9;i++){
+        const s=4.54+i*.026+i*i*.008
+        const pitch=314+Math.sin(i*17)*114
+        knock(s,pitch,.22)
+        voice(s,.16,pitch*2.7,pitch*2.5,.17,'triangle')
+        voice(s+.022,.23,pitch*5,pitch*4,.11,'sine')
+      }
       ring(4.6,790,.15)
       knock(5.91,190,.5)
       break
