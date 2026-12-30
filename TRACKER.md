@@ -243,7 +243,7 @@ Completed across three parallel `high`-effort specialists (`09762ac5` Codex 2 As
 
 - [x] Added 170 four-second shorts across eleven series. Each has a unique one- or two-word finish. Regular outcomes rotate by ruling after live action. Misses, whiffs and safe calls get two quiet turns between broadcasts.
 - [x] Added three eight-second specials with individual sound cues. Home Wrecker follows the proposal on a homer, Mass Extinction bowls at Earth on a clear, and Rigged! investigates a split. Existing priority clips still take precedence. Advancing cuts playback short. Reduced motion shows the finished title.
-- [x] Run `npm run build` for the game, then `npx vite build --config vite.channel.ts` to make the standalone `dist/channel.html` player. Open it locally and select Director's Cut to isolate the specials. The player supports seeking, looping, mute and the arrow keys.
+- [x] Run `npm run build` for the game, which also makes the `dist/channel.html` player. Open `channel.html#on` locally to skip the lock and select Director's Cut to isolate the specials. The player supports seeking, looping, mute and the arrow keys.
 - [x] Verified all 173 entries in Chrome, including video export and a separate offline sound render. Five focused game browser tests cover ruling timing, skip, original specials, reduced motion and rotation. The player was checked at 1280×820, 390×844 and 844×390. Physical phones and every individual ruling in a live match remain unverified.
 
 ## Sprint 14 · Real pitchers and full games · 2026-12-30
@@ -264,19 +264,26 @@ Claude Opus 5.6 is lead. Integration happens on `dbl/lead` (G:/AgenticCoding/Wor
 
 **Found late.** A frame-perfect bot scored 75 in one half-inning, so the game never changed sides. That is why the mercy rule exists. The side-change call named the half that had just ended. Bowl looked disabled in a Full Game. Bonus runs that landed after the mercy rule reached the scoreboard but not the line score. In the 2D park (no WebGL2) a homer that left the ground threw an error and froze the game. That one was already on main.
 
-**Batting, second pass, 2026-12-30.** Justin played 1.323: "slight improvement but batting still needs to suck less". Measured against `e98921c`, the version he liked:
+**Batting, second pass, 2026-12-30.** Justin played 1.323: "slight improvement but batting still needs to suck less". Measured against `e98921c`, the version Justin liked:
 - Tough arms ran the plate clock up to 30% faster on top of narrower bands. A diamond was open 31 ms against 54, second base 182 ms against 272. There is one clock now (`PITCH_RATE`), scale never drops below 1 and bands slide at most 2.5 ticks.
 - Clicking at the arrows was an automatic whiff, because letting go was the swing. A bot that clicks instead of holding hit where it aimed 0 times in 13, now 9 in 10. A click on the plate alone was capped at 65% power. It is now 80–100% by how central it is. Challenges keep the flat 65% they were solved with.
-- Swings were judged about three ticks after the picture on screen. `Swing.lag` corrects that per device. `localStorage dbl.lag` pins it, which the hand-cranked browser tests need.
+- That pass also corrected swings for the delay between the picture and the click. Justin played it: "The bars no longer accurately line up with where the ball is going to go". The correction is now off. A swing counts on the tick it lands, like the house swing. `localStorage dbl.lag` can still turn it on.
 - Perfect timing aimed dead on the head pin and split the rack: 1 ms of error still made outs on 21–31% of pitches to first and third. `POCKET` in `src/engine/index.ts` aims beside it and luck fades with good timing. Now 3–9%.
 - The player no longer pops up. The pitcher dodges most comebackers and is hit by about one in seven good drives to second.
 
 This applies off real pitchers, in Bat and Full Game. Practice, Rack Rush, 2P Duel, Challenges and the daily still use the house ball and its old drive. Visitors keep the strict pockets. `tests/batting-feel.test.ts` guards it. Compare feel in milliseconds and by clicking, not only by runs per inning.
 
-**Not verified.** Physical phones, Safari and Firefox, sound by ear, and difficulty with human players.
+**Bars that line up, 2026-12-30.** Three faults, all from adding pitch speeds, and all invisible to simulated runs:
+- The bands were painted for the house ball's speed. On the plate they were up to 46 cm away from a slow or fast ball. `platePaint` in `src/laneTiming.ts` spreads them with the pitch, so the ball is now within 12 cm of the band that counts. The 2D park had the same fault and ignored the pitcher altogether.
+- The aim arrow swept through a band while the ball went to the rack, up to 19° apart. It now holds on the rack, within 7°.
+- The outer ticks of a lit band could miss or fly over the rack. Off a real pitcher, 3101 of 3101 lit release ticks now go where the light says (2992 before). A gold swing under 80% power still drops short.
+
+**Channel 07 screening room.** All 197 shorts play inside the game from `channel.html` in a frame (`src/screening.ts`, `src/channelPlayer.ts`). It is locked until somebody finds it and solves it (`src/channelLock.ts`). Game modes carries the hint. The answers are only in the lock and in `browser/screening.spec.ts`. Once solved it is on the title screen and in Game modes. That spec opens and solves it by keyboard and by touch, and checks every control at seven sizes from 320×568 to 1280×800. It passes on Chrome, WebKit and Firefox. A browser without `AudioContext` used to refuse to pitch at all. It now plays silently.
+
+**Not verified.** Physical phones, real Safari, the 3D park on Firefox and WebKit, sound by ear, and difficulty with human players.
 
 **Agents.** Both Codex accounts reached their usage limits. Their finished work is merged, except Codex 1's review of the merged shaders, which the lead did from screenshots instead. Neon and Grok finished.
 
 **Channel 07.** Ice Breaker is now the orca pod Justin asked for, and Second Bowler rewinds the pin. Session 6565d03c stopped before starting "FULL AUTOMATION" and still holds an older Ice Breaker plan with pin swimmers. Do not redo Ice Breaker from it. Session 1cdbc32e (Grok, started by Justin) made eight Night Shift shorts: `src/encore.ts`, `src/encoreAudio.ts`, `src/athome.mp3`, `src/dogtalk.mp3`, `src/smooth.mp3`, and edits to `src/channel.ts`, `src/channelPlayer.ts`, `src/foley.ts`, `src/main.ts` (one import) and `tests/channel.test.ts`. Justin rejected them on 2026-12-30. Do not commit or air them.
 
-Resume: `dbl/lead` is merged into main and nothing is half done. After `npm run build`, run `npx vite build --config vite.channel.ts`, because the main build empties `dist` and removes `channel.html`.
+Resume: `dbl/lead` is merged into main and nothing is half done. `npm run build` makes the title, the game and the channel. Running `vite build` alone empties `dist`, so use the full script before browser tests.
