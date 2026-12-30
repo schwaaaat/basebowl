@@ -139,10 +139,10 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
       bus.roll.gain.setValueAtTime(0, t)
       return
     }
-    const n = Math.min(1, Math.max(0, speed / 18))
+    const n = Math.min(1, Math.max(0, speed / 15))
     const light = ballWeight === 8
     const heavy = ballWeight === 16
-    const peak = ((light ? 0.014 : heavy ? 0.028 : 0.018) + n * (light ? 0.05 : heavy ? 0.078 : 0.062)) * (rollDuck > 0 ? 0.38 : 1)
+    const peak = (0.004 + n * (light ? 0.07 : heavy ? 0.1 : 0.084)) * (rollDuck > 0 ? 0.38 : 1)
     const filter = (light ? 172 : heavy ? 96 : 140) + n * (light ? 124 : heavy ? 82 : 110)
     const wood = (light ? 146 : heavy ? 76 : 118) + n * (light ? 50 : heavy ? 26 : 42)
     const body = (light ? 232 : heavy ? 138 : 196) + n * (light ? 54 : heavy ? 32 : 48)
@@ -863,8 +863,8 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
   function mapleTick(next: Bus, t: number, freq: number, peak: number) {
     rollDuck = 8
     tone(next, t, freq, 'triangle', peak, 0.0012, 0.028)
-    tone(next, t, freq * 2.02, 'sine', peak * 0.28, 0.001, 0.018)
-    burst(next, t, peak * 0.7, 0.016, freq * 1.6, 3.2)
+    tone(next, t, freq * 2.02, 'sine', peak * 0.34, 0.001, 0.018)
+    burst(next, t, peak * 0.85, 0.016, freq * 1.6, 3.2)
   }
 
   function swingWhoosh(next: Bus, t: number, power = 0.7) {
@@ -1258,7 +1258,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     if (paused || muted || silenced || contacted) return
     if (frame.play) return
     if (!pitching || returning) return
-    if (powerLatched || frame.powerLocked != null) return
+    const locked = powerLatched || frame.powerLocked != null
     const next = ready()
     if (!next) return
     const t = next.ctx.currentTime
@@ -1267,16 +1267,16 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     if (arrow != null && Number.isFinite(arrow)) {
       if (arrowTick < 1 && beforeTick < arrow && frame.tick >= arrow) {
         arrowTick = 1
-        mapleTick(next, t, 640, 0.042)
+        mapleTick(next, t, 640, 0.072)
       }
       const late = plate != null && Number.isFinite(plate) ? Math.max(arrow + 8, plate - 12) : arrow + 28
       if (arrowTick < 2 && beforeTick < late && frame.tick >= late) {
         arrowTick = 2
-        mapleTick(next, t, 860, 0.05)
+        mapleTick(next, t, 860, 0.064)
       }
       return
     }
-    if (prevZ == null) return
+    if (locked || prevZ == null) return
     const z = frame.ball.z
     if (arrowTick < 1 && prevZ < -9.8 && z >= -9.8) {
       arrowTick = 1
@@ -1323,9 +1323,9 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
       freq = base * (1 + 0.72 * u * urgent)
       gain = loud * (0.82 + 0.28 * u)
     } else if (stuff === 'changeup') {
-      const sag = tellStartSpeed > 0 ? Math.max(0, 1 - speed / Math.max(0.4, tellStartSpeed)) : Math.max(0, u - 0.42) * 0.7
-      freq = base * (1 + 0.72 * Math.min(u, 0.38) * urgent) * (1 - 0.62 * sag)
-      gain = loud * (0.92 - 0.22 * sag)
+      const sag = tellStartSpeed > 0 ? Math.max(0, 1 - speed / Math.max(0.4, tellStartSpeed)) : Math.max(0, u - 0.28) * 0.8
+      freq = base * (1 + 0.72 * Math.min(u, 0.22) * urgent) * (1 - 0.78 * sag)
+      gain = loud * (0.96 - 0.38 * sag)
     } else if (stuff === 'curve') {
       freq = base * (0.9 + 0.2 * u)
       pan = Math.max(-1, Math.min(1, frame.ball.x / 1.15))
@@ -1338,9 +1338,10 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
       const span = Math.max(0.08, Math.abs(pitchPlan.breakX) || 0.22)
       hiss = 0.003 + late * (0.048 + 0.036 * Math.min(1, broken / span)) * (1 + level * 0.08)
     } else {
-      freq = base * (1 + 0.22 * u)
-      stallQuiet = u >= 0.4 && u <= 0.56
-      gain = stallQuiet ? 0.0001 : loud
+      freq = base * (0.72 + 0.5 * Math.min(1, speed / 12))
+      const slowed = tellStartSpeed > 0 && speed < tellStartSpeed * 0.55
+      stallQuiet = speed < 3.2 || slowed
+      gain = stallQuiet ? 0.0001 : loud * (0.7 + 0.3 * Math.min(1, speed / 12))
     }
     beds.tellOsc.type = stuff === 'fastball' || stuff === 'changeup' ? 'triangle' : 'sine'
     beds.tellOsc.frequency.setValueAtTime(Math.max(40, freq), t)

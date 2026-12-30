@@ -1,9 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import type {Frame, GameEvent} from '../src/contracts'
+import type {Frame, GameEvent, Level, PitchPlan, Stuff} from '../src/contracts'
 import {createAudio} from '../src/audio'
+import {createSimulation, initEngine} from '../src/engine'
+import {decide} from '../src/defense'
+import {resolve} from '../src/rules'
 import {chromium} from '@playwright/test'
 import * as esbuild from 'esbuild'
+
+await initEngine()
+const decisions = {decide, resolve}
 
 type Param = {
   value: number
@@ -344,7 +350,7 @@ test('timing ticks stay quieter than contact and do not fire after the lock', ()
       ball: {x: 0, y: 0.39, z: -5.4},
       powerLocked: 1,
     }))
-    assert.equal(mock.rec.oscillators.length, 0, 'arrow cadence should stay quiet after the lock')
+    assert.ok(mock.rec.oscillators.some(o => o.freq === 640), 'arrow cue should still land on the crossing after the lock')
   } finally {
     audio.dispose()
     mock.disposeTimers()
@@ -475,6 +481,87 @@ test('cadence follows arrowTick and contactTick rather than house-ball z', () =>
     assert.ok(mock.rec.oscillators.length > 0, 'late plate cadence should click')
   } finally {
     audio.dispose()
+    mock.disposeTimers()
+  }
+})
+
+function planFor(stuff: Stuff, level: Level): PitchPlan {
+  const speed = stuff === 'fastball' ? 1.1 : stuff === 'changeup' ? 0.86 : stuff === 'curve' ? 0.92 : stuff === 'slider' ? 1.04 : 0.96
+  const breakX = stuff === 'curve' ? 0.42 : stuff === 'slider' ? 0.28 : stuff === 'changeup' ? 0.06 : 0
+  return {stuff, level, speed, aimX: 0, breakX}
+}
+
+test('real pitches click on the arrow and off-speed balls sound late before they look late', () => {
+  const offsets: string[] = []
+  let mock = installAudioMock()
+  try {
+    for (const stuff of ['fastball', 'changeup', 'curve', 'slider', 'stall'] as Stuff[]) {
+      for (const level of [0, 2, 4] as Level[]) {
+        mock.disposeTimers()
+        mock = installAudioMock()
+        const audio = createAudio()
+        audio.unlock()
+        const plan = planFor(stuff, level)
+        const input = {seed: 2001, weight: 12 as const, plan, holdTick: 0, releaseTick: null as number | null, powerTick: 0}
+        const probe = createSimulation(2001, decisions, input)
+        input.powerTick = probe.frame.arrowTick ?? 0
+        probe.dispose()
+        const sim = createSimulation(2001, decisions, input)
+        try {
+          let frameNow = sim.frame
+          const contact = frameNow.contactTick ?? 180
+          const arrow = frameNow.arrowTick ?? 0
+          let arrowCue = -1
+          let plateCue = -1
+          let soundLate = -1
+          let lookLate = -1
+          let earlyRoll = 0
+          let earlySpeed = 0
+          audio.event(event('pitch', {weight: 12, tick: 1}))
+          while (!frameNow.play && frameNow.tick < contact) {
+            frameNow = sim.step(input)
+            mock.rec.oscillators.length = 0
+            for (const e of frameNow.events) audio.event(e)
+            audio.sync(frameNow)
+            if (mock.rec.oscillators.some(o => o.freq === 640)) arrowCue = frameNow.tick
+            if (mock.rec.oscillators.some(o => o.freq === 860)) plateCue = frameNow.tick
+            const speed = frameNow.ballVel ? Math.hypot(frameNow.ballVel.x, frameNow.ballVel.z) : 0
+            if (frameNow.tick === 16) {
+              earlyRoll = mock.rec.roll?.value ?? 0
+              earlySpeed = speed
+            }
+            if (stuff === 'changeup' || stuff === 'stall') {
+              if (soundLate < 0 && frameNow.tick > 20 && earlyRoll > 0 && (mock.rec.roll?.value ?? 0) < earlyRoll * 0.86) {
+                soundLate = frameNow.tick
+              }
+              const linear = 14 * (frameNow.tick / contact - 1)
+              const lag = linear - frameNow.ball.z
+              if (lookLate < 0 && stuff === 'stall' && lag > 0.45) lookLate = frameNow.tick
+              if (lookLate < 0 && stuff === 'changeup' && frameNow.tick >= 105 && frameNow.ball.z < -5.05) lookLate = frameNow.tick
+            }
+            if (frameNow.tick === 16) assert.ok(speed > 0, `${stuff} ${level} should be rolling`)
+          }
+          assert.equal(arrowCue, arrow, `${stuff} L${level} arrow cue tick ${arrowCue} vs arrowTick ${arrow}`)
+          assert.equal(plateCue, Math.max(arrow + 8, contact - 12), `${stuff} L${level} plate cue ${plateCue}`)
+          offsets.push(`${stuff}/L${level} arrow ${arrowCue - arrow} plate ${plateCue - contact}`)
+          if (stuff === 'fastball') {
+            assert.ok((mock.rec.roll?.value ?? 0) > 0, 'fastball roll should stay up')
+            assert.ok(earlySpeed > 8, 'fastball speed should be readable')
+          }
+          if (stuff === 'changeup' || stuff === 'stall') {
+            assert.ok(soundLate > 0, `${stuff} L${level} never sounded late`)
+            assert.ok(lookLate > 0, `${stuff} L${level} never looked late`)
+            assert.ok(soundLate < lookLate, `${stuff} L${level} sounded late at ${soundLate}, looked late at ${lookLate}`)
+          }
+        } finally {
+          sim.dispose()
+          audio.dispose()
+        }
+      }
+    }
+    assert.equal(offsets.length, 15)
+    console.log(offsets.join(' | '))
+  } finally {
     mock.disposeTimers()
   }
 })
@@ -737,7 +824,7 @@ test('chrome offline renders keep peaks under .8 and tells match the flight', {t
       const change = await flight('changeup', u => ({x: 0, speed: 15 * (1 - 0.5 * Math.max(0, u - 0.35)), aimX: 0, breakX: 0}))
       const curve = await flight('curve', u => ({x: -0.8 + 1.6 * u, speed: 13, aimX: -0.8, breakX: 1.6}))
       const slider = await flight('slider', u => ({x: u < 0.62 ? 0.04 : 0.04 + 0.8 * (u - 0.62) / 0.38, speed: 14, aimX: 0.04, breakX: 0.8}))
-      const stall = await flight('stall', u => ({x: 0, speed: 12, aimX: 0, breakX: 0}))
+      const stall = await flight('stall', u => ({x: 0, speed: u > 0.4 && u < 0.56 ? 1.2 : 12, aimX: 0, breakX: 0}))
 
       const fastEarly = magAt(fast, 0.12, 0.28, 300)
       const fastLate = magAt(fast, 0.78, 0.96, 300)
