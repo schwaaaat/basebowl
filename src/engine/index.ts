@@ -179,7 +179,7 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
   // House pitches have a one-tick glancing edge. Planned offsets can
   // be fractional, so use the same inclusive diamond as the visual.
   const diamondError = Math.abs(Math.abs(offset)-9)
-  const diamond = diamondError<=(own ? DIAMOND : 1)
+  const diamond = !plate?.grounded && diamondError<=(own ? DIAMOND : 1)
   const edge = batting && !own && (frame.plan ? Math.abs(error)>BAND && !diamond : Math.abs(error)===BAND+1)
   const gap = frame.plan ? diamond : Math.abs(error)>BAND && !edge
   const weight = frame.weight??12, profile = weights[weight], power = frame.lean
@@ -278,7 +278,8 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       if(!pitch){
         // Location still moves the bands, by less than a band. Heat never narrows them.
         const {shift,scale} = frame.plate
-        frame.plate = {shift:clamp(shift*.4,-2.5,2.5),scale:Math.max(1,scale),pockets:[SQUARE,SQUARE,SQUARE],diamond:DIAMOND}
+        frame.plate = {shift:clamp(shift*.4,-2.5,2.5),scale:Math.max(1,scale),
+          ...plan.grounded ? {pockets:[SIDE/2,SIDE/2,SIDE/2] as const,grounded:true} : {pockets:[SQUARE,SQUARE,SQUARE] as const,diamond:DIAMOND}}
       }
       frame.spin = plan.breakX/profile.hook
     } else if(pitch){

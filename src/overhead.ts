@@ -1,6 +1,6 @@
-import {BASES,CONTACT,FENCE,center,type BoardState,type Frame,type Inning,type PitcherLook,type PitchPreview,type Stakes} from './contracts'
-import {timingColors,timingStops} from '../art/textures'
-import {computeReleaseVisual,platePaint,ARROW_PLATEAU_TICKS} from './laneTiming'
+import {BASES,CONTACT,FENCE,center,hittable,type BoardState,type Frame,type Inning,type PitcherLook,type PitchPreview,type Stakes} from './contracts'
+import {timingColors} from '../art/textures'
+import {bandStops,computeReleaseVisual,platePaint,ARROW_PLATEAU_TICKS} from './laneTiming'
 import {allBleacherSeats} from './bleachers'
 import {sampleLaneCurve} from './swipe'
 
@@ -70,9 +70,10 @@ function paintLane(g:CanvasRenderingContext2D,f:Frame,scale:number){
   }
   g.fillRect(-1.2,-5.05,2.4,.065)
   g.globalAlpha=aim?1:.42
-  const labels=['3B','HR','2B','HR','1B']
+  const labels=['3B','HR','2B','HR','1B'],stops=bandStops(f.plate)
   for(const [i,label] of labels.entries()){
-    const start=timingStops[i],end=timingStops[i+1]
+    const start=stops[i],end=stops[i+1]
+    if(start===end)continue
     const color='#'+timingColors[i].toString(16).padStart(6,'0')
     const hot=z>=start && z<end
     g.fillStyle=color
@@ -271,6 +272,13 @@ export function overhead(canvas:HTMLCanvasElement){
     disk(ball.x-.12,by-.1,.085,'#c9b8fe')
     disk(ball.x+.08,by-.14,.07,'#c9b8fe')
     disk(ball.x+.04,by+.09,.07,'#c9b8fe')
+    if(!pitching && f.tick>0 && !f.play && (f.ballVel?.z??0)>=0 && hittable(f)){
+      g.beginPath()
+      for(const [x,z] of [[0,-.95],[.95,0],[0,.95],[-.95,0]])g.lineTo(ball.x+x!,by+z!)
+      g.closePath()
+      g.lineWidth=.26;g.strokeStyle='#2a1703';g.stroke()
+      g.lineWidth=.14;g.strokeStyle='#ffd83d';g.stroke()
+    }
     g.restore()
   }
   return {
@@ -281,6 +289,7 @@ export function overhead(canvas:HTMLCanvasElement){
     setInning(next:Inning){inning=next},
     setBoard(_board:BoardState){},
     setPitcher(_look:PitcherLook){},
+    setDelivery(_windup:number|null){},
     setStakes(_stakes:Stakes){},
     update:follow.update,
     draw

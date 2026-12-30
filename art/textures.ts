@@ -1,6 +1,7 @@
 import * as T from 'three'
 import type { BoardState } from '../src/contracts'
 import { createMarbledBallTexture } from './balls'
+import { bandStops } from '../src/laneTiming'
 
 export type ScoreboardSurface = {
   texture?: T.CanvasTexture
@@ -48,6 +49,8 @@ export type ParkTextures = {
   /** The plate bands alone, and their callouts for the outer edge of the lane. */
   bands?: T.Texture
   tabs?: T.Texture
+  /** The same signs for a pitch that cannot leave the yard. */
+  plainTabs?: T.Texture
   flyer?: T.Texture
   anvil?: T.Texture
   maple?: T.Texture
@@ -605,7 +608,7 @@ function platePaint(reg: ArtRegistry, labels = true) {
 
 // Callouts for the clay beside the lane, each pointing back at its own band.
 export const tabWidth = 0.96
-function plateTabs(reg: ArtRegistry) {
+function plateTabs(reg: ArtRegistry, stops: readonly number[]) {
   const pair = makeCanvas(384, 1640)
   if (!pair) return
   const [canvas, c] = pair
@@ -615,8 +618,9 @@ function plateTabs(reg: ArtRegistry) {
   c.textBaseline = 'middle'
   c.lineJoin = 'round'
   for (let i = 0; i < 5; i++) {
-    const start = timingStops[i],
-      end = timingStops[i + 1]
+    const start = stops[i],
+      end = stops[i + 1]
+    if (start === end) continue
     const mid = (start + end) / 2,
       half = Math.min(0.36, (end - start) / 2 - 0.022)
     c.beginPath()
@@ -1371,7 +1375,8 @@ export function createParkTextures(reg: ArtRegistry, low: boolean): ParkTextures
     lane: createMapleLaneTexture(reg, false, low),
     timing: platePaint(reg),
     bands: platePaint(reg, false),
-    tabs: plateTabs(reg),
+    tabs: plateTabs(reg, timingStops),
+    plainTabs: plateTabs(reg, bandStops({ shift: 0, scale: 1, grounded: true })),
     flyer: createMarbledBallTexture(reg, 8, low),
     anvil: createMarbledBallTexture(reg, 16, low),
     pin: createPinTexture(reg),

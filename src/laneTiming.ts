@@ -55,6 +55,8 @@ export function releaseTickFor(contactTick: number, offset: number, plate?: Plat
 /** Show the gold diamond only when the swing can lift the ball for a homer. */
 export function stripForReleaseOffset(offset: number, plate?: Plate): TimingStrip {
   const releaseOffset = effectiveOffset(offset, plate)
+  // Split the same way the engine picks a rack.
+  if (plate?.grounded) return releaseOffset < -RACK_SPACING / 2 ? 0 : releaseOffset < RACK_SPACING / 2 ? 2 : 4
   if (plate) {
     const d = Math.abs(releaseOffset), half = plate.diamond ?? 1
     return d < 9 - half ? 2 : d <= 9 + half ? (releaseOffset < 0 ? 1 : 3) : releaseOffset < 0 ? 0 : 4
@@ -82,6 +84,10 @@ export function plateZForReleaseOffset(offset: number, plate?: Plate): number {
     return 1.92 + (releaseOffset - RELEASE_WINDOW) * stepZ
   }
   const d=Math.abs(releaseOffset)
+  if (plate?.grounded) {
+    const z = d <= 9 ? .675 * d / 9 : d <= 18 ? lerp(.675, 1.4, (d - 9) / 9) : lerp(1.4, 1.86, (d - 18) / 6)
+    return Math.sign(releaseOffset) * z
+  }
   if (plate?.diamond) {
     const inner = 9 - plate.diamond, outer = 9 + plate.diamond
     const z = d < inner ? .44 * d / inner : d <= outer ? lerp(.46, .89, (d - inner) / (outer - inner))
@@ -95,6 +101,10 @@ export function plateZForReleaseOffset(offset: number, plate?: Plate): number {
     : d<=18 ? lerp(.94,1.4,(d-11)/7) : lerp(1.4,1.86,(d-18)/6)
   return Math.sign(releaseOffset)*z
 }
+
+/** The edges of the five painted strips. A pitch that cannot leave the yard gives its gold to the bases on either side. */
+const STOPS = [-1.9, -.9, -.45, .45, .9, 1.9], GROUNDED = [-1.9, -.675, -.675, .675, .675, 1.9]
+export const bandStops = (plate?: Plate): readonly number[] => plate?.grounded ? GROUNDED : STOPS
 
 /**
  * Where the painted plate goes for this pitch, in metres. The paint was drawn for the house ball, which rolls 14 m in
@@ -118,7 +128,7 @@ export function computeReleaseVisual(tick: number, contactTick?: number, plate?:
     !inWindow || isHomerGap ? null : strip === 0 ? 3 : strip === 2 ? 2 : 1
   const plateZ = plateZForReleaseOffset(raw, plate)
   // Off a real pitcher a whole band goes to its rack, so the arrow holds on that rack instead of sweeping past it.
-  const fanYaw = plate?.diamond && !(strip === 1 || strip === 3)
+  const fanYaw = (plate?.diamond || plate?.grounded) && !(strip === 1 || strip === 3)
     ? (strip === 0 ? 1 : strip === 2 ? 0 : -1) * Math.PI / 4
     : -(Math.PI / 4) * clamp(releaseOffset / RACK_SPACING, -1.34, 1.34)
   const arrowTick = crossingTick ?? Math.round((ct * ARROW_BASE_TICK) / CONTACT)

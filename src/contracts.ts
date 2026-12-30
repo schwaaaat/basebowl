@@ -37,19 +37,31 @@ export type PitchPreview = {aimX:number,spin:number,speed:number,weight:BallWeig
 /** 0 Rookie, 1 Amateur, 2 Pro, 3 All-Star, 4 Legend. */
 export type Level = 0|1|2|3|4
 export const LEVELS = ['Rookie','Amateur','Pro','All-Star','Legend'] as const
-/** How fast the display runs a pitch, as a share of 120 Hz. One clock for every arm, so a band is always open as long. */
+/** How fast the display runs a pitch, as a share of 120 Hz. The same for every arm up to Pro, so a band is open as long. */
 export const PITCH_RATE = .46
 /** Where the pitcher stands when a batted ball comes back through the box. */
 export const MOUND:Vec = {x:0,y:0,z:-15.2}
-export type Stuff = 'fastball'|'changeup'|'curve'|'slider'|'stall'
+export type Stuff = 'fastball'|'changeup'|'curve'|'slider'|'stall'|'spinner'|'knuckle'
 /**
  * One pitch to the batter. Absent means the original house ball.
  * The ball starts on `aimX` and arrives at `aimX + breakX`. Metres, negative is in on the batter.
  */
 export type PitchPlan = {
   stuff:Stuff,level:Level,/** Multiplies the pace of the ball's weight. .75 to 1.35. */speed:number,
-  aimX:number,breakX:number,/** Thrown at the batter. */bean?:boolean
+  aimX:number,breakX:number,/** Thrown at the batter. */bean?:boolean,
+  /** Too well placed to lift. Good for any base, never over the wall. */grounded?:boolean,
+  /** Where a knuckleball starts its wobble, 0 to 1. */flutter?:number
 }
+/**
+ * The clock for one pitch. All-Stars and Legends throw heat that really does come quicker, so its bands are open for less time.
+ * Anything at the batter keeps the usual clock. Nobody should die of a frame rate.
+ */
+export function pitchRate(plan?:PitchPlan){
+  if(!plan || plan.level<3 || plan.bean || plan.aimX+plan.breakX<-.45) return PITCH_RATE
+  return PITCH_RATE+(plan.level===4?.34:.16)*Math.max(0,Math.min(1,(plan.speed-.98)/.24))
+}
+/** True when an All-Star or a Legend has made a mistake. Those two leave the yard on nothing else, so it is worth showing. */
+export const hittable = (f:Pick<Frame,'plan'|'plate'>)=>(f.plan?.level??0)>=3 && !!f.plate?.diamond
 /**
  * The swing window for this pitch, in ticks. Read it as
  * `effective = (releaseTick - contactTick - shift) / scale`, then use the usual -18, -9, 0, 9, 18.
@@ -61,6 +73,8 @@ export type Plate = {
   pockets?:readonly [number,number,number],
   /** Half a gold diamond in effective ticks. One when absent. */
   diamond?:number,
+  /** This pitch cannot leave the yard. There is no gold, and the three bases share its room. */
+  grounded?:boolean,
 }
 export type PitcherDown = {tick:number,pos:Vec,dir:Vec,/** Killed, not just knocked down. */fatal:boolean}
 export type Dodge = {tick:number,quality:'early'|'brave'}
@@ -139,6 +153,8 @@ export type Park = {
   setPitchPreview?:(preview:PitchPreview|null)=>void
   setPlayMode?:(mode:'bat'|'pitch')=>void
   setPitcher?:(look:PitcherLook)=>void
+  /** The pitcher's windup, 0 to 1. He has the ball until it reaches 1. Null when there is no windup to show. */
+  setDelivery?:(windup:number|null)=>void
   setStakes?:(stakes:Stakes)=>void
   dispose:()=>void
 }

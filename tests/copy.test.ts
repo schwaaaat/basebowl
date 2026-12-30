@@ -169,7 +169,7 @@ test('close finishes print a two-decimal margin and keep the ruling', () => {
   assert.match(closeFinishCall(false, 0.07, 1), /out/i)
 })
 
-const STUFFS: Stuff[] = ['fastball', 'changeup', 'curve', 'slider', 'stall']
+const STUFFS: Stuff[] = ['fastball', 'changeup', 'curve', 'slider', 'stall', 'spinner', 'knuckle']
 const LEVELS: Level[] = [0, 1, 2, 3, 4]
 
 function sentenceCount(line: string) {

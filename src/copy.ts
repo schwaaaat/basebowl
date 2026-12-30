@@ -1315,6 +1315,8 @@ const STUFF_NAME: Record<Stuff, string> = {
   curve: 'curve',
   slider: 'slider',
   stall: 'stall',
+  spinner: 'spinner',
+  knuckle: 'knuckleball',
 }
 
 function levelName(level: Level) {

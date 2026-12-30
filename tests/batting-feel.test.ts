@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { LEVELS, type Frame, type Level, type PitchPlan, type Swing } from '../src/contracts'
+import { hittable, LEVELS, PITCH_RATE, pitchRate, type Frame, type Level, type PitchPlan, type Swing } from '../src/contracts'
 import { contactTickFor, createSimulation, initEngine, powerAtTick } from '../src/engine'
 import { ARROW_PLATEAU_TICKS, computeReleaseVisual, effectiveOffset, platePaint, releaseTickFor, stripForReleaseOffset } from '../src/laneTiming'
 import { armFor, callPitch } from '../src/bullpen'
@@ -101,7 +101,8 @@ test('drives to second flatten the pitcher now and then, and rarely for good',()
 
 test('every lit tick goes where the light says, and the arrow points there',()=>{
   const lit = ['3B','HR','2B','HR','1B']
-  for(const level of levels) for(const plan of [pitch(level),pitch(level,{stuff:'curve',aimX:-.3,breakX:.38})]){
+  for(const level of levels) for(const plan of [pitch(level),pitch(level,{stuff:'curve',aimX:-.3,breakX:.38}),
+    ...level>=3 ? [pitch(level,{aimX:.26,grounded:true}),pitch(level,{aimX:-.24,grounded:true})] : []]){
     const ct = contactTickFor(12,plan.speed), plate = swing(3001,plan,1,()=>true).plate!
     for(const seed of [3001,3260]) for(let t=ct-30;t<=ct+30;t++){
       const v = computeReleaseVisual(t-1,ct,plate)
@@ -140,5 +141,51 @@ test('the painted band stays under the ball for everything the bullpen throws',(
     }
     sim.dispose()
   }
-  assert.deepEqual([...thrown].sort(),['changeup','curve','fastball','slider','stall'])
+  assert.deepEqual([...thrown].sort(),['changeup','curve','fastball','knuckle','slider','spinner','stall'])
+})
+
+test('only the two hardest levels keep pitches in the yard, and only off the heart of the plate',()=>{
+  for(const level of levels){
+    let over = 0, stays = 0
+    for(let a=0;a<30;a++) for(let i=0;i<30;i++){
+      const plan = callPitch(armFor(100+a*13,a%7,level,['x']),5001+a*977+i*31,{strikes:i%3,rage:0,rattled:false,pitch:i%6})
+      const end = Math.abs(plan.aimX+plan.breakX)
+      if(level<3) assert.ok(!plan.grounded,`${LEVELS[level]} is never grounded`)
+      else assert.equal(!!plan.grounded,end>.18,`${LEVELS[level]} crossing ${end.toFixed(2)} from the middle`)
+      if(plan.grounded) stays++; else over++
+    }
+    const share = over/(over+stays)
+    if(level===3) assert.ok(share>.3 && share<.5,`All-Star: ${share.toFixed(2)}`)
+    if(level===4) assert.ok(share>.18 && share<.36,`Legend: ${share.toFixed(2)}`)
+    const honest = callPitch(armFor(100,0,level,['x']),5001,{strikes:0,rage:1,rattled:true,pitch:1})
+    assert.ok(!honest.grounded,'the pitch after a brave dodge can always be hit out')
+  }
+})
+
+test('a pitch that stays in the yard shows no gold, never homers, and gives that room to the bases',()=>{
+  for(const level of [3,4] as const) for(const aimX of [-.3,.22]){
+    const plan = pitch(level,{aimX,grounded:true}), ct = contactTickFor(12,plan.speed), frame = swing(3001,plan,1,()=>true), plate = frame.plate!
+    assert.ok(!hittable(frame) && hittable(swing(3001,pitch(level),1,()=>true)))
+    const ticks = {base:0,house:0}
+    for(let t=ct-30;t<=ct+30;t++){
+      const v = computeReleaseVisual(t-1,ct,plate)
+      if(!v.inWindow) continue
+      ticks.base++
+      assert.ok(!v.isHomerGap)
+      if(Math.abs(Math.abs(v.releaseOffset)-9)<=3) for(const seed of [3001,3038,3075,3260])
+        assert.notEqual(swing(seed,plan,t,f=>!!f.base).play?.result,'homer',`${LEVELS[level]} ${v.releaseOffset.toFixed(1)}`)
+    }
+    assert.ok(ticks.base>=48)
+  }
+})
+
+test('only All-Star and Legend heat runs on a quicker clock, and never at the batter',()=>{
+  for(const level of [0,1,2] as const) for(const speed of [.75,1,1.35]) assert.equal(pitchRate(pitch(level,{speed})),PITCH_RATE)
+  for(const level of [3,4] as const){
+    assert.equal(pitchRate(pitch(level,{speed:.9})),PITCH_RATE,'off-speed stays off-speed')
+    assert.equal(pitchRate(pitch(level,{speed:1.35,bean:true})),PITCH_RATE)
+    assert.equal(pitchRate(pitch(level,{speed:1.35,aimX:-.6})),PITCH_RATE)
+  }
+  assert.ok(pitchRate(pitch(4,{speed:1.22}))>=.75 && pitchRate(pitch(3,{speed:1.22}))>=.6)
+  assert.equal(pitchRate(undefined),PITCH_RATE)
 })

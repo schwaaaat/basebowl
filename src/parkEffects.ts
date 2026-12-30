@@ -114,6 +114,8 @@ export type ParkEffects = {
     plan: PitchPlan | undefined,
     animTick: number,
   ) => void
+  /** The gold diamond riding on a ball that can leave the yard. */
+  updateMistake: (active: boolean, ballPos: Vec, animTick: number, dt: number) => void
   step: (dt: number) => void
   reset: () => void
 }
@@ -204,6 +206,31 @@ function createSpeedChevronGeometry(reg: ArtRegistry): T.BufferGeometry {
   s.lineTo(-0.32, -0.14)
   s.closePath()
   return reg.geo(new T.ShapeGeometry(s)).rotateX(-Math.PI / 2)
+}
+
+/** A gold diamond outline on a soft glow. Null where there is no canvas to draw it on. */
+function mistakeTexture(): T.CanvasTexture | null {
+  if (typeof document === 'undefined') return null
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 128
+  const g = canvas.getContext('2d')
+  if (!g) return null
+  const glow = g.createRadialGradient(64, 64, 14, 64, 64, 64)
+  glow.addColorStop(0, 'rgba(255,196,40,.2)')
+  glow.addColorStop(0.5, 'rgba(255,170,20,.3)')
+  glow.addColorStop(1, 'rgba(255,150,0,0)')
+  g.fillStyle = glow
+  g.fillRect(0, 0, 128, 128)
+  g.translate(64, 64)
+  g.rotate(Math.PI / 4)
+  for (const [width, ink] of [[13, '#2a1703'], [7.5, '#ffd83d']] as const) {
+    g.lineWidth = width
+    g.strokeStyle = ink
+    g.strokeRect(-31, -31, 62, 62)
+  }
+  const texture = new T.CanvasTexture(canvas)
+  texture.colorSpace = T.SRGBColorSpace
+  return texture
 }
 
 export function createParkEffects(
@@ -1155,6 +1182,28 @@ export function createParkEffects(
     }
   }
 
+  // The same gold diamond as the HR band, so shape says it as well as colour. Embers follow it unless motion is reduced.
+  const mistakeMap = mistakeTexture()
+  const mistakeMat = reg.mat(new T.SpriteMaterial({ map: mistakeMap, color: 0xffffff, transparent: true, depthWrite: false, depthTest: false, opacity: 0, toneMapped: false }))
+  if (mistakeMap) reg.tex?.(mistakeMap)
+  const mistake = new T.Sprite(mistakeMat)
+  mistake.visible = false
+  mistake.renderOrder = 8
+  scene.add(mistake)
+  let emberWait = 0
+
+  const updateMistake: ParkEffects['updateMistake'] = (active, ballPos, animTick, dt) => {
+    mistakeMat.opacity += ((active ? 1 : 0) - mistakeMat.opacity) * (dt > 0 ? 1 - Math.exp(-dt * 16) : 1)
+    mistake.visible = active && mistakeMat.opacity > 0.02
+    if (!mistake.visible) return
+    mistake.position.set(ballPos.x, ballPos.y + 0.06, ballPos.z)
+    mistake.scale.setScalar(2.05 + (reduced ? 0 : Math.sin(animTick * 0.33) * 0.13))
+    emberWait -= dt
+    if (reduced || emberWait > 0) return
+    emberWait = low ? 0.07 : 0.035
+    spawnStreaks(ballPos.x, ballPos.y + 0.1, ballPos.z - 0.2, low ? 1 : 2, 1.7, 0, 1.6, -3.4, 0xfff3b0, 0xffa51f, 0.8)
+  }
+
   const updatePitchSeam: ParkEffects['updatePitchSeam'] = (active, ballPos, plan, animTick) => {
     if (!active || !plan) {
       seamSize = 0
@@ -1201,6 +1250,12 @@ export function createParkEffects(
     } else if (stuff === 'changeup') {
       seamMat.color.setHex(0xd99b38)
       seamMat.opacity = 0.3
+    } else if (stuff === 'spinner') {
+      seamMat.color.setHex(0x74ff9c)
+      seamMat.opacity = 0.62
+    } else if (stuff === 'knuckle') {
+      seamMat.color.setHex(0xf2ecff)
+      seamMat.opacity = 0.22
     } else if (stuff === 'stall') {
       seamMat.color.setHex(0x9a6be8)
       seamMat.opacity = 0.34
@@ -1209,9 +1264,9 @@ export function createParkEffects(
       seamMat.opacity = 0.28
     }
 
-    const spinRate = reduced ? 0 : isCurve ? 0.38 : isSlider ? 0.52 : stuff === 'fastball' ? 0.42 : 0.2
-    const helixTwist = isCurve ? 4.8 : isSlider ? 5.8 : 1.8
-    const helixR = BALL_RADIUS * (isCurve ? 0.85 : isSlider ? 0.72 : 0.44)
+    const spinRate = reduced ? 0 : isCurve ? 0.38 : isSlider ? 0.52 : stuff === 'fastball' ? 0.42 : stuff === 'spinner' ? 0.86 : stuff === 'knuckle' ? 0 : 0.2
+    const helixTwist = isCurve ? 4.8 : isSlider ? 5.8 : stuff === 'spinner' ? 8.5 : stuff === 'knuckle' ? 0 : 1.8
+    const helixR = BALL_RADIUS * (isCurve ? 0.85 : isSlider ? 0.72 : stuff === 'spinner' ? 0.95 : 0.44)
     const ribHalfW = isCurve || isSlider || bean ? 0.068 : 0.036
     const phase0 = animTick * spinRate * breakDir
 
@@ -1488,6 +1543,7 @@ export function createParkEffects(
     updateSpareBallMarker,
     updateBallShell,
     updatePitchSeam,
+    updateMistake,
     step,
     reset,
   }

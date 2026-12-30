@@ -513,7 +513,7 @@ test('real pitches click on the arrow and off-speed balls sound late before they
   const offsets: string[] = []
   let mock = installAudioMock()
   try {
-    for (const stuff of ['fastball', 'changeup', 'curve', 'slider', 'stall'] as Stuff[]) {
+    for (const stuff of ['fastball', 'changeup', 'curve', 'slider', 'stall', 'spinner', 'knuckle'] as Stuff[]) {
       for (const level of [0, 2, 4] as Level[]) {
         mock.disposeTimers()
         mock = installAudioMock()
@@ -577,7 +577,7 @@ test('real pitches click on the arrow and off-speed balls sound late before they
         }
       }
     }
-    assert.equal(offsets.length, 15)
+    assert.equal(offsets.length, 21)
     console.log(offsets.join(' | '))
   } finally {
     mock.disposeTimers()
@@ -953,7 +953,7 @@ test('chrome offline renders keep peaks under .8 and tells match the flight', {t
       })
       peaks.pause = peakOf(paused.buf, 0.22, 0.8)
 
-      async function flight(stuff: string, shape: (u: number) => {x: number, speed: number, aimX: number, breakX: number}) {
+      async function flight(stuff: string, shape: (u: number) => {x: number, speed: number, aimX: number, breakX: number}, diamond?: number) {
         return (await render(1.15, (audio, clock) => {
           clock.now = 0
           audio.event({kind: 'pitch', tick: 1, weight: 12})
@@ -965,6 +965,7 @@ test('chrome offline renders keep peaks under .8 and tells match the flight', {t
               ball: {x: s.x, y: 0.39, z: 14 * (u - 1)},
               ballVel: {x: 0, y: 0, z: s.speed},
               plan: {stuff, level: 3, speed: 1.1, aimX: s.aimX, breakX: s.breakX},
+              plate: {shift: 0, scale: 1, diamond},
             }))
           }
         })).buf
@@ -982,8 +983,10 @@ test('chrome offline renders keep peaks under .8 and tells match the flight', {t
       const changeLate = magAt(change, 0.78, 0.96, 300)
       const curveEarly = side(curve, 0.1, 0.28)
       const curveLate = side(curve, 0.78, 0.98)
-      const sliderEarly = band(slider, 0.12, 0.35, 2400, 6000)
-      const sliderLate = band(slider, 0.78, 1.02, 2400, 6000)
+      // Only a ball that can leave the yard hisses, whatever it was thrown as.
+      const mistake = await flight('slider', u => ({x: u < 0.62 ? 0.04 : 0.04 + 0.8 * (u - 0.62) / 0.38, speed: 14, aimX: 0.04, breakX: 0.8}), 2)
+      const sliderAir = band(slider, 0.4, 1.02, 2400, 6000)
+      const mistakeAir = band(mistake, 0.4, 1.02, 2400, 6000)
       const stallOpen = rmsOf(stall, 0.18, 0.32)
       const stallMid = rmsOf(stall, 0.44, 0.54)
       const stallBack = rmsOf(stall, 0.68, 0.86)
@@ -1017,7 +1020,7 @@ test('chrome offline renders keep peaks under .8 and tells match the flight', {t
         fastEarly,
         changeEarly,
         curvePan: (curveLate.r - curveLate.l) - (curveEarly.r - curveEarly.l),
-        sliderHiss: sliderLate / Math.max(1e-9, sliderEarly),
+        mistakeHiss: mistakeAir / Math.max(1e-9, sliderAir),
         stallDip: stallMid / Math.max(1e-9, (stallOpen + stallBack) / 2),
       }
     })
@@ -1030,7 +1033,7 @@ test('chrome offline renders keep peaks under .8 and tells match the flight', {t
     assert.ok(measured.fastRise > 1.08, `fastball should rise, got ${measured.fastRise}`)
     assert.ok(measured.changeLate < measured.fastLate * 0.7, `changeup should sit under the fastball late, ${measured.changeLate} vs ${measured.fastLate}`)
     assert.ok(measured.changeSag < 1.05, `changeup should not climb like a fastball, got ${measured.changeSag}`)
-    assert.ok(measured.sliderHiss > 1.05, `slider should hiss late, got ${measured.sliderHiss}`)
+    assert.ok(measured.mistakeHiss > 2, `a pitch that can leave the yard should hiss, got ${measured.mistakeHiss}`)
     assert.ok(measured.stallDip < 0.92, `stall should drop mid-lane, got ${measured.stallDip}`)
     assert.ok(Math.abs(measured.curvePan) > 0.0004, `curve should sweep stereo, got ${measured.curvePan}`)
     assert.ok(measured.liveAfterLongGame < 24, `voices leaked: ${measured.liveAfterLongGame}`)

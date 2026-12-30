@@ -1,4 +1,4 @@
-import type {BallWeight, Frame, GameEvent, PitchPlan, Stakes, Vec} from './contracts'
+import {hittable, type BallWeight, type Frame, type GameEvent, type PitchPlan, type Stakes, type Vec} from './contracts'
 import {createStandSound} from './standSound'
 import {playFoley, type Foley} from './foley'
 
@@ -1395,13 +1395,28 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
       const late = Math.max(0, (u - 0.58) / 0.42)
       const broken = Math.abs(frame.ball.x - (pitchPlan.aimX ?? tellStartX))
       const span = Math.max(0.08, Math.abs(pitchPlan.breakX) || 0.22)
-      hiss = 0.003 + late * (0.048 + 0.036 * Math.min(1, broken / span)) * (1 + level * 0.08)
+      // It whines as it bites. The hiss means something else now.
+      const bite = late * (0.6 + 0.4 * Math.min(1, broken / span))
+      freq = base * (1.04 + 0.85 * bite)
+      gain += loud * 0.62 * bite
+    } else if (stuff === 'spinner') {
+      // A top winding up: low while it slips, then climbing as it bites.
+      const grip = Math.max(0, Math.min(1.5, tellStartSpeed > 0 ? speed / tellStartSpeed - 1 : u))
+      freq = base * (0.7 + 0.62 * grip)
+      gain = loud * (0.5 + 0.36 * grip)
+    } else if (stuff === 'knuckle') {
+      // No spin, no note. Only the seams catching the air now and then.
+      const catching = Math.sin(frame.tick * 0.31)
+      freq = base * (0.86 + 0.07 * catching)
+      gain = loud * (0.34 + 0.16 * catching)
     } else {
       freq = base * (0.72 + 0.5 * Math.min(1, speed / 12))
       const slowed = tellStartSpeed > 0 && speed < tellStartSpeed * 0.55
       stallQuiet = speed < 3.2 || slowed
       gain = stallQuiet ? 0.0001 : loud * (0.7 + 0.3 * Math.min(1, speed / 12))
     }
+    // The one hiss in the game: this ball can leave the yard. The gold diamond on it says the same with the sound off.
+    if (hittable(frame)) hiss = (0.03 + 0.03 * u) * (0.8 + 0.2 * Math.sin(frame.tick * 0.9))
     beds.tellOsc.type = stuff === 'fastball' || stuff === 'changeup' ? 'triangle' : 'sine'
     beds.tellOsc.frequency.setValueAtTime(Math.max(40, freq), t)
     beds.tellFilter.frequency.setValueAtTime(Math.max(70, freq * 1.35), t)

@@ -1,7 +1,7 @@
 import {groundsCrew} from './crew'
 import css from './style.css?inline'
 document.head.appendChild(document.createElement('style')).textContent=css
-import { CONTACT,HZ,LEVELS,PITCH_RATE,STADIUM_LIGHTS,type Level,type PitchPlan,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
+import { CONTACT,HZ,LEVELS,PITCH_RATE,hittable,pitchRate,STADIUM_LIGHTS,type Level,type PitchPlan,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
 import { decideAiSwing,familiarity } from './aiBatter'
 import { COURSE, freshDuel, freshRush, multiplier, rounds, scoreShot, scoreTurn, targetName, winner } from './rush'
 import { CAMPAIGN } from './campaign'
@@ -284,6 +284,8 @@ async function start(){
   let leaveAtThrow:number[]=[],coastRemaining=0,boardFlash=''
   let fielderKnocked=false,corpseHitBase:Base|undefined
   let smoothFlightRate=1
+  /** How far the pitcher is through his windup. The ball is live once this reaches 1. */
+  let windup=1
   const deadBases=():Base[]=>([1,2,3] as Base[]).filter(b=>{const id=state.bases[b-1];return id!==null && state.deaths.includes(id)})
   const buildMeta=document.querySelector<HTMLElement>('#build-meta')
   if(buildMeta)buildMeta.textContent=BUILD_VERSION
@@ -304,7 +306,7 @@ async function start(){
   const swingOffset=()=>effectiveOffset((releasedAt()??CONTACT)-(sim.frame.contactTick??CONTACT),sim.frame.plate)
   /** The card's small print. Real pitchers get words, the house ball keeps its numbers. */
   const smallPrint=(detail:string)=>!plan||pitching?detail:input.releaseTick===null?''
-    :[plainRead(swingOffset(),input.power),...detail.split(' · ').filter(part=>/bonus|bonked|destroyed/.test(part))].join(' · ')
+    :[plainRead(swingOffset(),input.power,plan?.grounded),...detail.split(' · ').filter(part=>/bonus|bonked|destroyed/.test(part))].join(' · ')
   const releaseRead=()=>input.releaseTick===null?null:evenTick(sim.frame,releasedAt()!)+CONTACT-(sim.frame.contactTick??CONTACT)
   const shift=()=>challenge?challenge.shift:replay||dailyMode||arcade()?undefined:nextShift
   function makeSim(){
@@ -444,6 +446,7 @@ async function start(){
   }
   function change(next:typeof mode,label='',hint=''){
     mode=next
+    if(next==='ready'){windup=1;view.setDelivery(null)}
     if(next==='ready'||next==='pitch')cancelEffects()
     const idle=next==='ready'||next==='result'
     pitchBtn.hidden=(pitching && !(match && state.over)) || next==='pitch'
@@ -760,7 +763,7 @@ async function start(){
       powerLocked:input.powerTick!==undefined?input.power:undefined,
       weight:currentWeight(),
     })
-    const lesson=plan&&!pitching&&(input.releaseTick!==null||play.result==='death')&&plannedCall({offset:swingOffset(),power:input.power,result:play.result,popup:sim.frame.popup})||tel.primary
+    const lesson=plan&&!pitching&&(input.releaseTick!==null||play.result==='death')&&plannedCall({offset:swingOffset(),power:input.power,result:play.result,popup:sim.frame.popup,grounded:plan.grounded})||tel.primary
     const diveTag=sim.frame.dive?(sim.frame.dive.quality==='early'?'Early dive':play.result==='safe'?'Clutch dive':'Dive'):''
     const chaosTag=fielderKnocked?'Fielder KO':corpseHitBase?'Corpse bounce':''
     const cleanTip=play.result==='homer' && sim.frame.cleanExit?'Clean exit · Snipe floodlights (+3) or dial 78–92% for Bleacher Pachinko':''
@@ -773,7 +776,7 @@ async function start(){
       game.dataset.tone=progress==='won'?'win':'out'
     }
     if(plan){
-      const pitched=STUFF_NAME[plan.stuff]+' · '+mph(sim.frame.contactTick??CONTACT)+' mph'
+      const pitched=STUFF_NAME[plan.stuff]+' · '+mph(sim.frame.contactTick??CONTACT,plan)+' mph'
       if(!play.dodged)$('#coaching').textContent+=($('#coaching').textContent?' · ':'')+pitched
       else $('#coaching').textContent='No strike · He owes you a straight one'
       if(play.result==='taken' && !play.dodged && sim.frame.inside)$('#coaching').textContent='Bailed early · Strike · Wait for the last moment'
@@ -827,6 +830,8 @@ async function start(){
     view.setPitchPreview(null)
     view.setInning?.(top?reel.top!.before:beforeState)
     change('pitch','Instant replay','Tap or press Space to skip')
+    windup=1
+    view.setDelivery(input.plan&&!input.pitch?1:null)
     previous=performance.now();remaining=0;freeze=0;returnTick=0
     contactTick=0;leaveAtThrow=[];coastRemaining=0;boardFlash=''
     view.update(sim.frame)
@@ -1092,6 +1097,8 @@ async function start(){
     if(pitching && !bowl)return false
     if(mode==='flight')return !pitching && dive()
     if(mode==='pitch'){
+      // He still has the ball. Nothing to time yet, so an eager press costs nothing.
+      if(windup<1)return false
       if(holding||input.releaseTick!==null||input.bailTick!==undefined)return false
       const ct=sim.frame.contactTick??CONTACT
       if(input.powerTick!==undefined){
@@ -1117,7 +1124,7 @@ async function start(){
       input.power=Math.max(challenge?0:TAP_FLOOR,lockPower(sim.frame,sim.frame.tick-input.lag))
       game.dataset.batStep='aim'
       $('#swing span').textContent='Step 2 · Release to swing!'
-      $('#hint').textContent='Release on 3B · ◆ HR · 2B · ◆ HR · 1B'
+      $('#hint').textContent=bandHint('Release')
       return true
     }
     audio.unlock()
@@ -1143,7 +1150,9 @@ async function start(){
     view.setDeadFans(fallenFans())
     view.setBrokenLights(outLights())
     game.dataset.batStep=deliverOnly?'arrows':'aim'
-    change('pitch',deliverOnly?'Step 1 · Hold at arrows':'Release to swing!',deliverOnly?'Press & hold as the ball crosses the 7 arrows':'Release on 3B · ◆ HR · 2B · ◆ HR · 1B')
+    change('pitch',deliverOnly?'Step 1 · Hold at arrows':'Release to swing!',deliverOnly?'Press & hold as the ball crosses the 7 arrows':bandHint('Release'))
+    windup=plan&&!bowl?0:1
+    view.setDelivery(windup<1?0:null)
     previous=performance.now();remaining=0;freeze=0;returnTick=0
     contactTick=0;contactQuality=undefined;exitSpeed=undefined
     leaveAtThrow=[];coastRemaining=0;boardFlash=''
@@ -1189,7 +1198,7 @@ async function start(){
           $('#hint').textContent='Press & hold as the ball crosses the 7 arrows'
         }else{
           $('#swing span').textContent='Step 2 · Tap on a band!'
-          $('#hint').textContent='Tap on 3B · ◆ HR · 2B · ◆ HR · 1B'
+          $('#hint').textContent=bandHint('Tap')
         }
         return
       }
@@ -1417,7 +1426,7 @@ async function start(){
     }
   }
   function batCue(f:Frame){
-    if(replaying || pitching || mode!=='pitch' || input.releaseTick!==null || input.bailTick!==undefined){setCue();return}
+    if(replaying || pitching || mode!=='pitch' || windup<1 || input.releaseTick!==null || input.bailTick!==undefined){setCue();return}
     const locked=input.powerTick!==undefined
     const pct=Math.round((input.power??0)*100)
     const left=(f.contactTick??CONTACT)-f.tick
@@ -1446,7 +1455,7 @@ async function start(){
       const late=f.tick-arrowTick(f)
       if(late>=14)setCue('aim','Tap on a band!')
       // The light, the ring and full power all share one window.
-      else setCue(Math.abs(late)<=ARROW_PLATEAU_TICKS?'now':'arrows','Hold at arrows')
+      else setCue(Math.abs(late)<=ARROW_PLATEAU_TICKS?'now':'arrows',(hittable(f)?'◆ ':'')+'Hold at arrows')
     }
   }
   function meter(f:Frame){
@@ -1590,10 +1599,16 @@ async function start(){
       }
     }
   }
+  /** Seconds of windup before a real pitcher lets go. The dry spot has a hitch in it. */
+  const windupTime=()=>plan?.stuff==='stall'?1:.8
+  function bandHint(verb:'Release'|'Tap'){
+    return plan?.grounded?verb+' on 3B · 2B · 1B · No ◆ on this one'
+      :plan&&plan.level>=3?verb+' on ◆ HR · This one can leave the yard':verb+' on 3B · ◆ HR · 2B · ◆ HR · 1B'
+  }
   function playbackRate(t:number){
     if(mode==='pitch'){
-      // One steady clock from before the arrows to the plate, the same for every arm.
-      if(sim.frame.plan)return t<arrowTick(sim.frame)-45?.95:PITCH_RATE
+      // One steady clock from before the arrows to the plate. Only the best arms can hurry it.
+      if(sim.frame.plan)return t<arrowTick(sim.frame)-45?.95:pitching?PITCH_RATE:pitchRate(sim.frame.plan)
       if(input.holdTick===Infinity || input.powerTick!==undefined){
         const rate=t<70?.95:t<135?.55:.46
         return practice&&slow&&t>=70?rate*.6:rate
@@ -1748,6 +1763,10 @@ async function start(){
             replayCoasting=false
             finish(sim.frame.play!)
           }
+        }else if(windup<1){
+          windup=Math.min(1,windup+dt/windupTime())
+          view.setDelivery(windup)
+          view.update(sim.frame)
         }else{
           remaining+=dt
           while(!sim.frame.play){

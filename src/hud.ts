@@ -59,8 +59,8 @@ function plateRead(offset:number):string{
 }
 
 /** How the swing missed, in words. `offset` is effective and may be fractional, so it means the same on every pitch. */
-export function plainRead(offset:number,power?:number):string{
-  const side=offset<0?-1:1, toHomer=offset-side*SIDE/2, homer=Math.abs(toHomer)<=2
+export function plainRead(offset:number,power?:number,grounded?:boolean):string{
+  const side=offset<0?-1:1, toHomer=offset-side*SIDE/2, homer=!grounded&&Math.abs(toHomer)<=2
   const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE))), error=homer?toHomer:offset-lane*SIDE
   const aim=homer?'◆ HR':(2-lane)+'B', size=Math.abs(error), when=error<0?'early':'late'
   const timing=Math.abs(offset)>24?(offset<0?'Way out in front':'Way behind it')
@@ -74,10 +74,11 @@ export const HOMER_POWER=.78
  * The lesson from a real pitcher's ball that never reached a rack. Undefined when the usual call already says it.
  * `offset` is effective, the same number `plainRead` takes.
  */
-export function plannedCall({offset,power=1,result,popup}:{offset:number,power?:number,result:Play['result'],popup?:boolean}):string|undefined{
+export function plannedCall({offset,power=1,result,popup,grounded}:{offset:number,power?:number,result:Play['result'],popup?:boolean,grounded?:boolean}):string|undefined{
   const side=offset<0?-1:1, toHomer=offset-side*SIDE/2
   if(popup) return 'Popped up · Release a touch '+(toHomer>0?'sooner':'later')+' for ◆ HR'
   if(result==='death') return 'Inside pitch · Wait for it, then dodge'
+  if(grounded&&Math.abs(toHomer)<=2&&power>=HOMER_POWER) return 'That one was never leaving · Wait for a gold ◆'
   const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE))), error=offset-lane*SIDE, base=(2-lane)+'B'
   if(result==='foul') return 'Foul · '+(error<0?'Ahead of '+base+' · Hold longer':'Behind '+base+' · Release sooner')
   if(result!=='miss') return

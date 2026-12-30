@@ -17,7 +17,9 @@ import {
   type Inning,
   type LineScore,
   type Park,
+  hittable,
   type Pin,
+  type Plate,
   type Stakes,
   type Vec,
 } from './contracts'
@@ -38,7 +40,8 @@ import { createRunnerActor } from './runnerActor'
 import { createBatterActor } from './batterActor'
 import { createPitcherActor } from './pitcherActor'
 import { createParkEffects } from './parkEffects'
-import { platePaint,
+import { bandStops,
+  platePaint,
   ARROW_PLATEAU_TICKS,
   ARROW_TARGET_Z,
   RACK_SPACING,
@@ -390,7 +393,7 @@ function createLineScoreSurface(reg: ArtRegistry): {
 /** Draws the 5 plate bands with bright saturated rack pocket cores and dimmed edge tones when frame.plate.pockets is present. */
 function createPocketBandSurface(reg: ArtRegistry): {
   texture?: T.CanvasTexture
-  draw: (pockets: readonly [number, number, number], diamond?: number) => void
+  draw: (pockets: readonly [number, number, number], plate?: Plate) => void
 } {
   if (typeof document === 'undefined') return { draw: () => {} }
   const canvas = document.createElement('canvas')
@@ -411,15 +414,16 @@ function createPocketBandSurface(reg: ArtRegistry): {
   ]
   let lastKey = ''
 
-  const draw = (pockets: readonly [number, number, number], diamond?: number): void => {
-    const p0 = clamp(pockets[0], 0.25, 7)
-    const p1 = clamp(pockets[1], 0.25, 7)
-    const p2 = clamp(pockets[2], 0.25, 7)
-    const dKey = diamond ?? 0
+  const draw = (pockets: readonly [number, number, number], plate?: Plate): void => {
+    const p0 = clamp(pockets[0], 0.25, 9)
+    const p1 = clamp(pockets[1], 0.25, 9)
+    const p2 = clamp(pockets[2], 0.25, 9)
+    const dKey = plate?.grounded ? 'g' : plate?.diamond ?? 0
+    const stops = bandStops(plate)
     const key = `${Math.round(p0 * 50)}:${Math.round(p1 * 50)}:${Math.round(p2 * 50)}:${dKey}`
     if (key === lastKey) return
     lastKey = key
-    const shapePlate = diamond ? { shift: 0, scale: 1, diamond } : undefined
+    const shapePlate = centeredPlate(plate)
 
     ctx.clearRect(0, 0, canvas.width, canvas.height)
     ctx.save()
@@ -429,8 +433,9 @@ function createPocketBandSurface(reg: ArtRegistry): {
 
     // 1. Paint HR diamond strips (1 and 3) at full gold saturation
     for (const i of [1, 3] as const) {
-      const start = timingStops[i]
-      const end = timingStops[i + 1]
+      const start = stops[i]
+      const end = stops[i + 1]
+      if (start === end) continue
       const mid = (start + end) * 0.5
       const ink = css(timingColors[i])
       ctx.fillStyle = ink
@@ -444,8 +449,8 @@ function createPocketBandSurface(reg: ArtRegistry): {
     const ps = [p0, p1, p2]
     for (let r = 0; r < rackStrips.length; r++) {
       const [strip, centerTick, pIdx] = rackStrips[r]
-      const start = timingStops[strip]
-      const end = timingStops[strip + 1]
+      const start = stops[strip]
+      const end = stops[strip + 1]
       const mid = (start + end) * 0.5
       const ink = css(timingColors[strip])
       const pocket = ps[pIdx]
@@ -495,6 +500,10 @@ function createPocketBandSurface(reg: ArtRegistry): {
 
   return { texture, draw }
 }
+
+/** The same bands with the pitch's own shift and scale taken out, for paint that is moved into place afterwards. */
+const centeredPlate = (plate?: Plate): Plate | undefined => plate?.grounded ? { shift: 0, scale: 1, grounded: true }
+  : plate?.diamond ? { shift: 0, scale: 1, diamond: plate.diamond } : undefined
 
 /** Delegates directly to Codex 2's plate- and arrowTick-aware computeReleaseVisual. */
 function releaseVisualForFrame(frame: Frame): ReleaseVisual {
@@ -1042,6 +1051,8 @@ export function createPark(low: boolean): Park {
 
   const lane = createLaneHud(scene,reg,textures)
   let batting = true
+  /** How far through his windup the pitcher is. He holds the ball until it reaches 1. */
+  let delivery: number | null = null
   let lockedPower: number | null = null
   let lockAge = 999
   let aimGlow = 0
@@ -1141,10 +1152,10 @@ export function createPark(low: boolean): Park {
 
     bandMesh.position.z = mapZ(-0.15)
     bandMesh.scale.set(2.4, 1, 4.1 * plateScaleZ)
-    const pockets = plate?.pockets
+    const pockets = plate?.pockets, stops = bandStops(plate)
     const showPockets = Boolean(pockets && pocketBands.texture && frameTick > 0 && reveal > 0.08)
     if (showPockets && pockets && pocketBands.texture) {
-      pocketBands.draw(pockets, plate?.diamond)
+      pocketBands.draw(pockets, plate)
       if (bandMesh.material.map !== pocketBands.texture) {
         bandMesh.material.map = pocketBands.texture
         bandMesh.material.needsUpdate = true
@@ -1158,21 +1169,21 @@ export function createPark(low: boolean): Park {
     // Determine if current laser release offset lands strictly inside the bright rack pocket core
     const rackIdx: 0 | 1 | 2 | null = strip === 0 ? 0 : strip === 2 ? 1 : strip === 4 ? 2 : null
     const rackCenter = strip === 0 ? -RACK_SPACING : strip === 2 ? 0 : RACK_SPACING
-    const pocketHalf = showPockets && pockets && rackIdx !== null ? clamp(pockets[rackIdx], 0.25, 7) : null
+    const pocketHalf = showPockets && pockets && rackIdx !== null ? clamp(pockets[rackIdx], 0.25, 9) : null
     const inPocket = pocketHalf === null || Math.abs(rv.releaseOffset - rackCenter) <= pocketHalf
 
     hotMesh.visible = crossing
     if (crossing) {
       if (pocketHalf !== null && inPocket) {
-        const shapePlate = plate?.diamond ? { shift: 0, scale: 1, diamond: plate.diamond } : undefined
+        const shapePlate = centeredPlate(plate)
         const rawLo = plateZForReleaseOffset(rackCenter - pocketHalf, shapePlate)
         const rawHi = plateZForReleaseOffset(rackCenter + pocketHalf, shapePlate)
-        const pStart = mapZ(clamp(Math.min(rawLo, rawHi), timingStops[strip] + 0.02, timingStops[strip + 1] - 0.02))
-        const pEnd = mapZ(clamp(Math.max(rawLo, rawHi), timingStops[strip] + 0.02, timingStops[strip + 1] - 0.02))
+        const pStart = mapZ(clamp(Math.min(rawLo, rawHi), stops[strip] + 0.02, stops[strip + 1] - 0.02))
+        const pEnd = mapZ(clamp(Math.max(rawLo, rawHi), stops[strip] + 0.02, stops[strip + 1] - 0.02))
         hotMesh.position.z = (pStart + pEnd) * 0.5
         hotMesh.scale.set(2.39, 1, Math.max(0.05, pEnd - pStart))
       } else {
-        const start = mapZ(timingStops[strip]), end = mapZ(timingStops[strip+1])
+        const start = mapZ(stops[strip]), end = mapZ(stops[strip+1])
         hotMesh.position.z = (start+end)/2
         hotMesh.scale.set(2.39,1,end-start)
       }
@@ -1183,9 +1194,15 @@ export function createPark(low: boolean): Park {
     tabs.position.z = mapZ(-0.15)
     tabs.scale.set(tabWidth, 1, 4.1 * plateScaleZ)
     tabs.material.opacity = .22+.78*aimGlow
+    // The signs change with the paint, or one of them would promise a homer that is not there.
+    const signs = (showPockets && plate?.grounded ? textures.plainTabs : textures.tabs) ?? null
+    if (tabs.material.map !== signs) {
+      tabs.material.map = signs
+      tabs.material.needsUpdate = true
+    }
     tabHot.visible = crossing && aimGlow > .3
     if (tabHot.visible) {
-      const start = mapZ(timingStops[strip]), end = mapZ(timingStops[strip+1])
+      const start = mapZ(stops[strip]), end = mapZ(stops[strip+1])
       tabHot.position.z = (start+end)/2
       tabHot.scale.set(tabWidth+.02,1,Math.min(.86*plateScaleZ,end-start+.1*plateScaleZ))
       tabHot.material.color.setHex(color).lerp(auraWhite,inPocket ? .25+.25*pulse : .04)
@@ -3169,7 +3186,16 @@ export function createPark(low: boolean): Park {
     }
 
     // --- 9. Pitcher Delivery, Tells, Step-Aside & Subtle Idle Life ---
-    pitcher.update(frame, { dt, animTick, batting, previewActive: lane.guide.visible })
+    pitcher.update(frame, { dt, animTick, batting, previewActive: lane.guide.visible, windup: batting ? delivery ?? undefined : undefined })
+    if (batting && delivery !== null && delivery < 1) {
+      // He still has it. It meets the lane as his arm comes through.
+      pitcher.hand(ballMesh.position)
+      const drop = T.MathUtils.smoothstep(delivery, .84, 1)
+      ballMesh.position.x += (frame.ball.x - ballMesh.position.x) * drop
+      ballMesh.position.y += (frame.ball.y - ballMesh.position.y) * drop
+      ballMesh.position.z += (frame.ball.z - ballMesh.position.z) * drop
+    }
+    effects.updateMistake(batting && (delivery ?? 1) >= 1 && frame.tick > 0 && !hasContact && !frame.play && hittable(frame), ballMesh.position, animTick, dt)
 
     // --- 10. Particles, Shockwaves, Foul Gutter Glow, Crowd Wave & Scoreboard Life ---
     let chips = 0
@@ -3407,5 +3433,5 @@ export function createPark(low: boolean): Park {
     syncFieldLighting(0)
   }
 
-  return { scene, update, aftermath, setInning, setBoard, setPlayMode, setPitchPreview, setDeadFans:stadium.setDeadFans, setBrokenLights, setPitcher: pitcher.setLook, setStakes, dispose }
+  return { scene, update, aftermath, setInning, setBoard, setPlayMode, setPitchPreview, setDeadFans:stadium.setDeadFans, setBrokenLights, setPitcher: pitcher.setLook, setDelivery: windup => { delivery = windup }, setStakes, dispose }
 }

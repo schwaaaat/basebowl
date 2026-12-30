@@ -246,8 +246,12 @@ export type PitcherActor = {
       animTick: number
       batting: boolean
       previewActive: boolean
+      /** 0 to 1 while he winds up with the ball in his hand, 1 once it has gone. Absent, the ball leaves as he starts. */
+      windup?: number
     },
   ) => void
+  /** Where the ball sits in his throwing hand. */
+  hand: (out: T.Vector3) => void
   aftermath: (frame: Frame, seconds: number) => void
 }
 
@@ -1154,6 +1158,44 @@ export function createPitcherActor(
       rArmRy = 0.42 * tell * drop - 0.78 * tell * whip
       elbowRx = -0.42 * tell * drop - 0.25 * whip
       handRz = 0.55 * tell * drop - 0.85 * tell * whip
+    } else if (stuff === 'knuckle') {
+      // A stiff dart push: hardly any kick, elbow folded by the ear, wrist locked all the way through
+      const lift = smoothstep(t, 0.08, 0.5)
+      const push = smoothstep(t, 0.56, 0.97)
+      strideZ = push * 1.3
+      bodyY = 0.04 * lift * (1 - push)
+      bodyRx = -0.06 * lift + 0.28 * push
+      bodyRy = 0.14 * lift * (1 - push)
+      headRx = -bodyRx * 0.6
+      headRy = -bodyRy * 0.8
+      lLegRx = -0.3 * lift * (1 - push) - 0.28 * push
+      rLegRx = 0.24 * push
+      lArmRx = -0.5 * lift
+      rArmRx = lerp(-0.14, -1.72, lift) + 0.5 * push
+      rArmRz = 0.12 * lift
+      elbowRx = -(1.25 * tell + 0.45) * lift * (1 - push) - 0.12 * push
+      handRx = 0.55 * tell * lift
+    } else if (stuff === 'spinner') {
+      // Both hands on it in front of the chest, winding it up like a top, then a flat twist out of the hips
+      const load = smoothstep(t, 0.02, 0.36)
+      const rip = smoothstep(t, 0.66, 0.98)
+      const held = load * (1 - rip)
+      const wring = reduced ? 0 : Math.sin(t * 31) * tell * held
+      strideZ = rip * 1.42
+      bodyY = -(0.12 * tell + 0.03) * held - 0.06 * rip
+      bodyRx = 0.14 * load + 0.2 * rip
+      bodyRy = (0.5 * tell + 0.12) * held - 0.55 * rip + wring * 0.16
+      headRx = -bodyRx * 0.5
+      headRy = -bodyRy * 0.85
+      lLegRx = -0.4 * held - 0.34 * rip
+      rLegRx = 0.4 * rip
+      lArmRx = -1.15 * held - 0.2 * rip
+      lArmRz = (0.5 * tell + 0.1) * held
+      rArmRx = -1.15 * held - 0.72 * rip
+      rArmRy = wring * 0.55
+      rArmRz = -0.32 * held + (0.85 * tell + 0.2) * rip
+      elbowRx = -0.75 * held
+      handRz = wring * 1.7 + 1.5 * rip
     } else if (stuff === 'stall') {
       // Mid-windup freeze/hitch before a sudden late snap
       const wind = smoothstep(t, 0, 0.26)
@@ -1202,7 +1244,7 @@ export function createPitcherActor(
     }
   }
 
-  const update: PitcherActor['update'] = (frame, { dt, animTick, batting, previewActive }) => {
+  const update: PitcherActor['update'] = (frame, { dt, animTick, batting, previewActive, windup }) => {
     if (frame.pitcherDown) {
       if (!downActive || downTick !== frame.pitcherDown.tick) {
         onHit(frame.pitcherDown.pos, frame.pitcherDown.dir, frame.pitcherDown.fatal, frame.pitcherDown.tick, animTick)
@@ -1224,6 +1266,7 @@ export function createPitcherActor(
     const effRage = bean ? Math.max(rage, 0.92) : rage
 
     // Relief pitcher walks smoothly onto the mound from the bullpen between pitches (never teleports!)
+    if (windup !== undefined) walkInActive = false
     if (walkInActive) {
       const baseX = batting && !previewActive ? 0 : -1.02
       if (frame.tick > 14) {
@@ -1306,8 +1349,12 @@ export function createPitcherActor(
     const speedMult = clamp(plan?.speed || 1, 0.75, 1.35)
     const releaseTick = bean ? 40 : stuff === 'stall' ? 54 : clamp(Math.round(42 / Math.pow(speedMult, 0.35)), 34, 48)
     const baseX = batting && !previewActive ? 0 : -1.02
+    // With a windup to show, he finishes it before the ball starts to roll. Without one the two overlap.
+    const tick = windup === undefined ? frame.tick : windup < 1 ? Math.max(0.01, windup * releaseTick) : releaseTick + frame.tick
+    // He lets go where the ball starts, so he strides up to it and not over it.
+    const back = windup === undefined ? 0 : bean ? 0.95 : 1.15
 
-    if (frame.tick === 0) {
+    if (tick === 0) {
       const pBreath = reduced ? 0 : Math.sin(animTick * (0.04 + effRage * 0.09) + 0.7) * (0.022 + effRage * 0.026)
       const fidget = reduced ? 0 : effectiveProfile.fidget * (1 - effRage)
       const glance = fidget > 0 ? Math.sin(animTick * 0.09) * 0.28 * fidget : 0
@@ -1347,8 +1394,8 @@ export function createPitcherActor(
       return
     }
 
-    if (frame.tick <= releaseTick) {
-      const t = clamp(frame.tick / releaseTick, 0, 1)
+    if (tick <= releaseTick) {
+      const t = clamp(tick / releaseTick, 0, 1)
       if (bean) {
         // Unmistakable beanball delivery: turns body & head squarely at the batter (-X), crow-hops diagonally, fires head-high heater!
         const wind = smoothstep(t, 0, 0.4)
@@ -1357,7 +1404,7 @@ export function createPitcherActor(
         root.position.set(
           (batting ? 0 : t - 1) - 0.58 * charge,
           0.14 * Math.sin(clamp((t - 0.25) / 0.45, 0, 1) * Math.PI),
-          -15.4 + 2.05 * charge,
+          -15.4 + (2.05 - back) * charge,
         )
         root.rotation.set(0, lerp(-0.14, aimAngle, smoothstep(t, 0, 0.65)), 0)
         body.position.set(0, 0.08 * wind * (1 - charge) - 0.06 * charge, 0)
@@ -1376,7 +1423,7 @@ export function createPitcherActor(
       }
 
       const p = poseDelivery(stuff, t, effectiveProfile.tellAmp, effectiveProfile.tellDelay)
-      root.position.set((batting ? 0 : t - 1) + p.strideX, 0, -15.4 + p.strideZ)
+      root.position.set((batting ? 0 : t - 1) + p.strideX, 0, -15.4 + p.strideZ - back * smoothstep(t, 0.2, 0.96))
       root.rotation.set(0, 0, 0)
       body.position.set(0, p.bodyY, 0)
       body.rotation.set(p.bodyRx + effRage * 0.08, p.bodyRy, p.bodyRz, 'YXZ')
@@ -1395,7 +1442,7 @@ export function createPitcherActor(
     // Post-release follow-through: stay square on MOUND (0, 0, -15.2) in ready fielding stance so comebackers
     // hit him squarely in place; only skip aside when an ordinary batted ball comes back through the box!
     const endPose = poseDelivery(stuff, 1, effectiveProfile.tellAmp, effectiveProfile.tellDelay)
-    const follow = clamp((frame.tick - releaseTick) / 28, 0, 1)
+    const follow = clamp((tick - releaseTick) / 28, 0, 1)
     const battedBack =
       frame.ballVel !== undefined &&
       frame.ballVel.z < -4 &&
@@ -1406,7 +1453,7 @@ export function createPitcherActor(
     const skip = battedBack ? smoothstep(frame.ball.z, -1.5, -11.5) : 0
 
     const startX = bean ? -0.58 : endPose.strideX
-    const startZ = bean ? -13.35 : -15.4 + endPose.strideZ
+    const startZ = (bean ? -13.35 : -15.4 + endPose.strideZ) - back
     const settleX = lerp(startX, MOUND.x, follow) + dodgeDir * skip * 1.45
     const settleZ = lerp(startZ, MOUND.z, follow)
     const pIdle = follow >= 1 && !reduced ? Math.sin(animTick * 0.042 + 0.8) * 0.022 : 0
@@ -1549,5 +1596,10 @@ export function createPitcherActor(
     }
   }
 
-  return { root, setLook, setStakesRage, onHit, reset, update, aftermath }
+  const hand: PitcherActor['hand'] = (out) => {
+    root.updateMatrixWorld(true)
+    rightHand.localToWorld(out.set(0, -0.3, 0.12))
+  }
+
+  return { root, setLook, setStakesRage, onHit, reset, update, hand, aftermath }
 }

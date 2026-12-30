@@ -12,8 +12,8 @@ export function plateFor(plan:PitchPlan,speed:number):Plate{
   }
 }
 
-// Both time warps vanish with zero slope before the plate. The change
-// starts 32% faster, the stall retains at least 6% of its rolling speed.
+// Every time warp is gone before the plate, so the bands under the ball hold. The change starts 32% faster,
+// the stall retains at least 6% of its rolling speed, and the spinner slips at half speed until it bites.
 function progress(plan:PitchPlan,t:number,ct:number) {
   const span = ct-30, u = t/span
   if(u<1 && plan.stuff==='changeup') return t*(1+.32*(1-u)**2)/ct
@@ -21,7 +21,14 @@ function progress(plan:PitchPlan,t:number,ct:number) {
     const x = (u-.58)/.38
     if(Math.abs(x)<1) return (t-.94*span*.38*x*(1-x*x)**2)/ct
   }
+  if(u<1 && plan.stuff==='spinner') return (t-.5*span*u*(1-u*u)**2)/ct
+  if(u<1 && plan.stuff==='knuckle') return (t+.022*span*flutter(plan,u,2.3))/ct
   return t/ct
+}
+
+/** A knuckleball goes nowhere in particular, but it leaves and arrives where it was told. */
+function flutter(plan:PitchPlan,u:number,turns:number){
+  return 16*u*u*(1-u)**2*Math.sin(2*Math.PI*(turns*u+(plan.flutter??0)))
 }
 
 export function arrowCrossing(plan:PitchPlan,ct:number){
@@ -40,7 +47,8 @@ function position(plan:PitchPlan,t:number,ct:number){
   const late = Math.max(0,(s-.62)/.38)
   const bend = plan.stuff==='slider' ? late*late*(3-2*late)
     : plan.stuff==='curve' ? s*s*(3-2*s) : s
-  return {x:plan.aimX+plan.breakX*bend,y:BALL_RADIUS,z:14*(u-1)}
+  const v = t/(ct-30), wobble = plan.stuff==='knuckle' && v<1 ? .19*flutter(plan,v,1.7) : 0
+  return {x:plan.aimX+plan.breakX*bend+wobble,y:BALL_RADIUS,z:14*(u-1)}
 }
 
 export function rollPitch(frame:Frame,plan:PitchPlan,ct:number){

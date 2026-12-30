@@ -72,6 +72,9 @@ export function createView(host:HTMLElement){
     setPitcher(look:PitcherLook){
       park.setPitcher?.(look)
     },
+    setDelivery(windup:number|null){
+      park.setDelivery?.(windup)
+    },
     setPlayMode(mode:'bat'|'pitch'){
       pitching=mode==='pitch'
       park.setPlayMode?.(mode)

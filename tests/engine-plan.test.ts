@@ -40,8 +40,8 @@ test('showcase seeds ignore a plan even when supplied on tick one',()=>{
 })
 
 test('every delivery crosses the arrows once and comes home on the weight-adjusted line',()=>{
-  for(const stuff of ['fastball','changeup','curve','slider','stall'] as const){
-    const delivery = {...plan,stuff,aimX:-.2,breakX:.4,speed:1.24}
+  for(const stuff of ['fastball','changeup','curve','slider','stall','spinner','knuckle'] as const){
+    const delivery = {...plan,stuff,aimX:-.2,breakX:.4,speed:1.24,...stuff==='knuckle' && {flutter:.2}}
     const input = {...base,weight:8 as const,plan:delivery}
     const sim = createSimulation(input.seed,decisions,input)
     try {
@@ -50,11 +50,15 @@ test('every delivery crosses the arrows once and comes home on the weight-adjust
       assert.deepEqual(f.plan,delivery)
       assert.equal(f.ball.x,delivery.aimX)
       const velocities:number[] = []
+      let drift = 0
       while(f.tick<ct){
         const prev = f.ball
         sim.step(input)
         assert.ok(f.ball.z>prev.z && f.ball.z-prev.z<.2)
         velocities.push(f.ball.z-prev.z)
+        const line = -.2+.4*(1+f.ball.z/14)
+        drift = Math.max(drift,Math.abs(f.ball.x-line))
+        if(stuff==='knuckle' && f.tick>=ct-30) assert.ok(Math.abs(f.ball.x-line)<1e-10,'the wobble is over before the plate')
         assert.equal(f.ball.z>=14*(115/180-1),f.tick>=f.arrowTick!)
         if(f.tick>=ct-30) assert.ok(Math.abs(f.ball.z-14*(f.tick/ct-1))<1e-10)
         if(f.tick===Math.floor(ct*.6)){
@@ -66,6 +70,11 @@ test('every delivery crosses the arrows once and comes home on the weight-adjust
       assert.equal(f.ball.x,.2)
       if(stuff==='changeup') assert.ok(velocities[0]>1.25*14/ct && Math.min(...velocities)<14/ct)
       else if(stuff==='stall') assert.ok(Math.min(...velocities)<.1*14/ct)
+      else if(stuff==='spinner'){
+        assert.ok(velocities[0]<.55*14/ct,'it slips off the hand')
+        assert.ok(Math.max(...velocities)>1.3*14/ct,'then it bites')
+        assert.ok(velocities.indexOf(Math.max(...velocities))>ct*.5)
+      }else if(stuff==='knuckle') assert.ok(drift>.08 && drift<.25,`it wanders ${drift.toFixed(2)} m`)
       else assert.ok(Math.max(...velocities)-Math.min(...velocities)<1e-10)
     } finally { sim.dispose() }
   }

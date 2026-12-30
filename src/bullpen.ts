@@ -1,9 +1,14 @@
-import { type Arm, type BallWeight, type Level, type PitchPlan, type PitcherLook, type Stuff } from './contracts'
+import { PITCH_RATE,pitchRate,type Arm, type BallWeight, type Level, type PitchPlan, type PitcherLook, type Stuff } from './contracts'
 
-export const STUFF_NAME:Record<Stuff,string>={fastball:'Fastball',changeup:'Changeup',curve:'Curve',slider:'Slider',stall:'Dry spot'}
-const LEARNED:Stuff[]=['fastball','changeup','curve','slider','stall']
+export const STUFF_NAME:Record<Stuff,string>={fastball:'Fastball',changeup:'Changeup',curve:'Curve',slider:'Slider',stall:'Dry spot',spinner:'Spinner',knuckle:'Knuckler'}
+const LEARNED:Stuff[]=['fastball','changeup','curve','knuckle','slider','spinner','stall']
+/** How far down that list each level has got. */
+const KNOWN=[1,2,4,6,7]
+/** Half the width of the plate a good arm must not throw to. Off either edge of it nothing can be lifted over the wall. */
+const HEART=.18
 const FLIGHT:Record<Stuff,{speed:number,bend:number}>={
   fastball:{speed:1.1,bend:0},changeup:{speed:.86,bend:.06},curve:{speed:.92,bend:.42},slider:{speed:1.04,bend:.28},stall:{speed:.96,bend:0},
+  spinner:{speed:1.08,bend:.1},knuckle:{speed:.84,bend:.04},
 }
 /** Runs an arm can give up before the manager walks out. */
 const LEASH=[5,5,4,4,4]
@@ -24,10 +29,12 @@ export function armFor(seed:number,n:number,level:Level,names:readonly string[])
   const roll=(salt:number)=>unit(seed,n,salt)
   // Walk the list with a step that shares no factor with its length, so names never repeat early.
   const start=hash(seed,77)%names.length
-  const extras=LEARNED.slice(1,level+1)
+  const extras=LEARNED.slice(1,KNOWN[level])
   // Everybody has a fastball. Better arms carry more, and each one leans on something.
   const signature=extras.length?extras[Math.floor(roll(1)*extras.length)]:'fastball'
-  const rest=extras.filter(s=>s!==signature && roll(2+LEARNED.indexOf(s))<.55+.1*level)
+  const rest=extras.filter(s=>s!==signature && roll(20+LEARNED.indexOf(s))<.55+.1*level)
+    // Nobody throws everything, and the scouting report has to fit on a phone.
+    .sort((a,b)=>roll(30+LEARNED.indexOf(a))-roll(30+LEARNED.indexOf(b))).slice(0,Math.max(0,level-1))
   return {
     name:names[(start+n)%names.length],number:10+hash(seed,n,9)%89,level,
     repertoire:[...new Set<Stuff>(['fastball',signature,...rest])],
@@ -69,7 +76,7 @@ export function callPitch(arm:Arm,seed:number,count:{strikes:number,rage:number,
   if(count.rattled)return {stuff:'fastball',level,speed:speedOf('fastball',.94),aimX:0,breakX:0}
   // First pitch settles it. If he is really gone, so does every other one after.
   if(count.rage>=.5 && (count.pitch===0 || (count.rage>=.85 && count.pitch%2===0))){
-    return {stuff:'fastball',level,speed:speedOf('fastball',1.04),aimX:-.18,breakX:-.5,bean:true}
+    return {stuff:'fastball',level,speed:speedOf('fastball',1.04),aimX:-.18,breakX:-.5,bean:true,...level>=3&&{grounded:true}}
   }
   // Two strikes brings out whatever he does best. Otherwise work the whole list.
   const list=arm.repertoire
@@ -77,15 +84,19 @@ export function callPitch(arm:Arm,seed:number,count:{strikes:number,rage:number,
   const inside=roll(3)<arm.wild
   // Good arms live on the corners. Rookies aim for the middle and mostly find it.
   const corner=.12+.05*level
-  const arrive=inside ? -.6 : (roll(4)<.5?-1:1)*(corner*Math.sqrt(roll(5)))
+  const spot=inside ? -.6 : (roll(4)<.5?-1:1)*(corner*Math.sqrt(roll(5)))
+  // From All-Star up only a mistake leaves the yard, and it looks like one: down the middle, a little slow, a little flat.
+  const hard=level>=3, mistake=hard && !inside && Math.abs(spot)<=HEART
+  const arrive=mistake ? spot*.6 : spot
   // A strike breaks in from outside or away from the hands. An inside one always breaks in.
   const side=inside ? -1 : roll(6)<.5 ? -1 : 1
-  const breakX=FLIGHT[stuff].bend*side*(.7+.08*level)
-  return {stuff,level,speed:speedOf(stuff),aimX:arrive-breakX,breakX}
+  const breakX=FLIGHT[stuff].bend*side*(.7+.08*level)*(mistake ? .75 : 1)
+  return {stuff,level,speed:speedOf(stuff,mistake ? .96 : 1),aimX:arrive-breakX,breakX,
+    ...hard && !mistake && {grounded:true},...stuff==='knuckle' && {flutter:roll(40)}}
 }
 
-/** Fourteen metres of lane, in the only unit a radar gun has ever been asked for. */
-export const mph=(contactTick:number)=>Math.round(14*120/contactTick*2.23694)
+/** Fourteen metres of lane, in the only unit a radar gun has ever been asked for. Heat on a quicker clock reads quicker. */
+export const mph=(contactTick:number,plan?:PitchPlan)=>Math.round(14*120/contactTick*2.23694*pitchRate(plan)/PITCH_RATE)
 
 export type Colors={jersey:number,trim:number,cap:number}
 export const VISITORS:Colors={jersey:0x172b45,trim:0xc92a35,cap:0x172b45}
