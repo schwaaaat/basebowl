@@ -21,11 +21,40 @@ function swing(seed:number,plan:PitchPlan,releaseTick:number,until:(f:Frame)=>bo
   } finally { sim.dispose() }
 }
 
-test('a ring that looks shut is full power against every pitcher, and nearly shut is nearly full',()=>{
-  for(const level of levels) for(const side of [-1,1]){
-    for(let d=0;d<=ARROW_PLATEAU_TICKS;d++) assert.equal(powerAtTick(115+side*d,180,115,level),1)
-    assert.ok(powerAtTick(115+side*8,180,115,level)>=.97,LEVELS[level])
-    assert.ok(powerAtTick(115+side*12,180,115,level)>=.9,LEVELS[level])
+test('a ring that looks shut is full power, and nearly shut is nearly full',()=>{
+  for(const side of [-1,1]){
+    for(let d=0;d<=ARROW_PLATEAU_TICKS;d++) assert.equal(powerAtTick(115+side*d,180,115),1)
+    assert.ok(powerAtTick(115+side*8,180,115)>=.97)
+    assert.ok(powerAtTick(115+side*12,180,115)>=.9)
+  }
+})
+
+test('no pitcher gets a smaller target than the house ball, in ticks or on the plate',()=>{
+  const open = (offset:(t:number)=>number,strip:(t:number)=>number)=>{
+    let homer = 0, base = 0
+    for(let t=-45;t<=45;t++) if(Math.abs(offset(t))<=24) [1,3].includes(strip(t)) ? homer++ : base++
+    return {homer,base}
+  }
+  const house = open(t=>t,t=>stripForReleaseOffset(t))
+  for(const level of levels) for(const speed of [.75,1,1.35]) for(const aimX of [-.45,0,.45]){
+    const plate = swing(3001,pitch(level,{speed,aimX}),1,()=>true).plate!
+    const real = open(t=>effectiveOffset(t,plate),t=>stripForReleaseOffset(t,plate))
+    assert.ok(real.homer>=house.homer,`${LEVELS[level]} at ${speed}: ${real.homer} homer ticks, house ${house.homer}`)
+    assert.ok(real.homer+real.base>=48,`${LEVELS[level]} at ${speed}: ${real.homer+real.base} playable ticks`)
+    assert.ok(Math.abs(plate.shift)<=2.5)
+  }
+})
+
+test('a swing is judged on the picture the player acted on',()=>{
+  const plan = pitch(3), ct = contactTickFor(12,plan.speed), plate = swing(3001,plan,1,()=>true).plate!
+  for(const lane of [-18,-9,0,9,18]) for(const lag of [2,3,5]){
+    const at = releaseTickFor(ct,lane,plate), input:Swing = {seed:3075,plan,weight:12,holdTick:0,power:1,releaseTick:at+lag,lag}
+    const sim = createSimulation(3075,{decide,resolve},input)
+    try {
+      while(!sim.frame.play && !sim.frame.base) sim.step(input)
+      if(Math.abs(lane)===9) assert.equal(sim.frame.play?.result,'homer',`diamond ${lane}, ${lag} ticks of lag`)
+      else assert.equal(sim.frame.base,2-lane/18,`band ${lane}, ${lag} ticks of lag`)
+    } finally { sim.dispose() }
   }
 })
 
@@ -45,7 +74,7 @@ test('the bright part of every band reaches its own rack at every level, straigh
   }
 })
 
-test('the middle of a band clears the rack and the whole painted diamond leaves the yard',()=>{
+test('good timing clears the rack and the whole painted diamond leaves the yard',()=>{
   for(const level of levels){
     const plan = pitch(level), ct = contactTickFor(12,plan.speed), plate = swing(3001,plan,1,()=>true).plate!
     for(const lane of [-18,0,18]){

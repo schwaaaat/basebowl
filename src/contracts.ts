@@ -37,8 +37,8 @@ export type PitchPreview = {aimX:number,spin:number,speed:number,weight:BallWeig
 /** 0 Rookie, 1 Amateur, 2 Pro, 3 All-Star, 4 Legend. */
 export type Level = 0|1|2|3|4
 export const LEVELS = ['Rookie','Amateur','Pro','All-Star','Legend'] as const
-/** How fast the display runs a pitch, as a share of 120 Hz. Real reaction time shrinks as the arms get better. */
-export const PITCH_RATE = [.46,.48,.51,.55,.6] as const
+/** How fast the display runs a pitch, as a share of 120 Hz. One clock for every arm, so a band is always open as long. */
+export const PITCH_RATE = .46
 /** Where the pitcher stands when a batted ball comes back through the box. */
 export const MOUND:Vec = {x:0,y:0,z:-15.2}
 export type Stuff = 'fastball'|'changeup'|'curve'|'slider'|'stall'
@@ -94,6 +94,8 @@ export type Swing = {
   shift?:Shift,pitchZone?:PitchZone,power?:number,powerTick?:number,
   weight?:BallWeight,pitch?:PitchDelivery,deadFans?:readonly number[],deadBases?:readonly Base[],
   brokenLights?:readonly number[],hook?:-1|1,
+  /** Ticks between the picture a player acted on and the swing reaching the engine. It is judged on the picture. */
+  lag?:number,
   /** Absent keeps the house ball. Everything that changes a pitch lives here, so replays stay exact. */
   plan?:PitchPlan
 }

@@ -78,8 +78,8 @@ test('shifted plate predicts both edges, all targets and quality at the actual r
       const sim = createSimulation(input.seed,decisions,input)
       try {
         const f = sim.frame, ct = f.contactTick!, plate = f.plate!
-        assert.equal(plate.scale,speed>1?.75:1.2)
-        assert.equal(plate.shift,aimX>0?7:-6.4)
+        assert.equal(plate.scale,speed>1?1:1.2) // Heat never narrows the player's bands.
+        assert.equal(plate.shift,aimX>0?2.5:-2.5)
         const releaseTick = releaseTickFor(ct,aim,plate)
         const v = computeReleaseVisual(releaseTick-1,ct,plate,f.arrowTick)
         const swing = {...input,releaseTick}
@@ -109,14 +109,13 @@ test('locks follow the moving arrows and lose carry when mistimed',()=>{
       const f = sim.frame, arrow = f.arrowTick!
       assert.notEqual(arrow,115)
       assert.equal(computeReleaseVisual(arrow,180,f.plate,arrow).arrowDelta,0)
-      assert.ok(powerAtTick(arrow-12,180,arrow,4)<powerAtTick(arrow-12,180,arrow,2))
       const swing = {...input,powerTick:arrow+delta}
       while(f.tick<input.releaseTick) sim.step(swing)
-      assert.equal(f.powerLocked,powerAtTick(arrow+delta,180,arrow,2))
+      assert.equal(f.powerLocked,powerAtTick(arrow+delta,180,arrow))
       speeds.push(Math.hypot(f.ballVel!.x,f.ballVel!.z))
     } finally { sim.dispose() }
   }
-  assert.ok(speeds[1]<.9*speeds[0])
+  assert.ok(speeds[1]<.95*speeds[0],speeds.join(' '))
 })
 
 test('the pocket is reachable against a curve but a lazy read misses farther than on a straight ball',()=>{

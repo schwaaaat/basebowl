@@ -4,7 +4,7 @@
 
 Run `npm run dev` for the local server. The first visit plays the opening shot when WebGPU is available and reduced motion is off. Use Settings → Replay intro to watch with sound after interacting. A URL with an explicit `?seed=…` goes straight to the game for reproducible gameplay tests.
 
-Press Enter or tap Pitch. Hold Space or Swing as the ball crosses the seven arrows to lock power. Release in a colored band on the lane. Early aims for third, center for second and late for first. At full power the gold diamonds give you a shot at the fence. Missed the arrows? Tap a band for a 65% quick swing. The white pointer on the result shows where you released.
+Press Enter or tap Pitch. Hold Space or Swing as the ball crosses the seven arrows to lock power. Release in a colored band on the lane, or click once at the arrows and once on the band. Early aims for third, center for second and late for first. At full power the gold diamonds give you a shot at the fence. Missed the arrows? Tap a band for a 65% quick swing. The white pointer on the result shows where you released.
 
 All ten pins on offense secure the base. Otherwise the fielder gets one roll from the pickup point. The dots show pins left standing and the bar tracks the runner. If the last pin falls before the runner arrives, the batter is out. Ties go to the runner. A fair miss is an out and a foul is a strike.
 

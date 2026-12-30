@@ -264,7 +264,14 @@ Claude Opus 5.6 is lead. Integration happens on `dbl/lead` (G:/AgenticCoding/Wor
 
 **Found late.** A frame-perfect bot scored 75 in one half-inning, so the game never changed sides. That is why the mercy rule exists. The side-change call named the half that had just ended. Bowl looked disabled in a Full Game. Bonus runs that landed after the mercy rule reached the scoreboard but not the line score. In the 2D park (no WebGL2) a homer that left the ground threw an error and froze the game. That one was already on main.
 
-**Batting restored, 2026-12-30.** Justin played 1.322 and called the batting broken. It was: full power needed the exact tick while the ring looked shut for four either side, racks answered to a third of their painted band, and near misses on a diamond popped up. The same simulated batter whiffed 36–47% of swings at Pro against 0–11% on the house ball. The player now swings the house swing off every pitcher (`GRIP`, `DIAMOND` in `src/engine/index.ts`). Levels change arrival, break, pace and a little spread. Popups are for All-Stars and Legends only. Visitors keep the narrow pockets, so pitching is unchanged. Hitting the pitcher never costs the player the hit. `tests/batting-feel.test.ts` guards all of it. When tuning, compare against `house` in `tests/human-curve.ts`, not only runs per inning.
+**Batting, second pass, 2026-12-30.** Justin played 1.323: "slight improvement but batting still needs to suck less". Measured against `e98921c`, the version he liked:
+- Tough arms ran the plate clock up to 30% faster on top of narrower bands. A diamond was open 31 ms against 54, second base 182 ms against 272. There is one clock now (`PITCH_RATE`), scale never drops below 1 and bands slide at most 2.5 ticks.
+- Clicking at the arrows was an automatic whiff, because letting go was the swing. A bot that clicks instead of holding hit where it aimed 0 times in 13, now 9 in 10. A click on the plate alone was capped at 65% power. It is now 80–100% by how central it is. Challenges keep the flat 65% they were solved with.
+- Swings were judged about three ticks after the picture on screen. `Swing.lag` corrects that per device. `localStorage dbl.lag` pins it, which the hand-cranked browser tests need.
+- Perfect timing aimed dead on the head pin and split the rack: 1 ms of error still made outs on 21–31% of pitches to first and third. `POCKET` in `src/engine/index.ts` aims beside it and luck fades with good timing. Now 3–9%.
+- The player no longer pops up. The pitcher dodges most comebackers and is hit by about one in seven good drives to second.
+
+This applies off real pitchers, in Bat and Full Game. Practice, Rack Rush, 2P Duel, Challenges and the daily still use the house ball and its old drive. Visitors keep the strict pockets. `tests/batting-feel.test.ts` guards it. Compare feel in milliseconds and by clicking, not only by runs per inning.
 
 **Not verified.** Physical phones, Safari and Firefox, sound by ear, and difficulty with human players.
 

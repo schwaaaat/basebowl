@@ -29,6 +29,8 @@ async function open(page:Page,seed:number,flat=false){
     }
     let now=0, callbacks:FrameRequestCallback[]=[]
     performance.now=()=>now
+    // This clock shows every tick the moment it happens, so there is no picture delay to forgive.
+    try{localStorage.setItem('dbl.lag','0')}catch{}
     window.requestAnimationFrame=cb=>callbacks.push(cb)
     window.framesBy=ms=>{
       while(ms>0){

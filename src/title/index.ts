@@ -29,7 +29,7 @@ export function mount(root:HTMLElement){
      <button id="how">How to Play</button><button id="options">Settings</button></div>
    <section id="title-panel" hidden>
     <div id="rules"><h2>How to play</h2>
-     <p>Tap Pitch. Hold Swing at the arrows for power. Release on a plate band to aim.</p>
+     <p>Tap Pitch. Hold Swing at the arrows for power. Release on a plate band to aim. Two taps work too.</p>
      <p>In Pitch Mode, swipe up the lane. Bend your swipe to add spin.</p>
      <p>In a Full Game you pitch the top of each inning and bat the bottom.</p>
      <p>Rack Rush gives you ten pitches. Reach the called base to build a multiplier. Find Practice and Challenges under Game modes in the park.</p>

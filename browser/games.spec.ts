@@ -27,6 +27,8 @@ async function open(page:Page,query:string,stored:Record<string,string>={},rando
     Math.random=()=>{s=Math.imul(s^s>>>15,0x2c1b3c6d)+0x9e3779b9|0;return (s>>>0)/2**32}
     let now=0,callbacks:FrameRequestCallback[]=[]
     performance.now=()=>now
+    // This clock shows every tick the moment it happens, so there is no picture delay to forgive.
+    try{localStorage.setItem('dbl.lag','0')}catch{}
     window.requestAnimationFrame=cb=>callbacks.push(cb)
     ;(window as unknown as Hand).framesBy=ms=>{
       while(ms>0){

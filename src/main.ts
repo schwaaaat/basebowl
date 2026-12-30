@@ -43,7 +43,13 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const reads={left:'Shifted left · 1st & 2nd open',right:'Shifted right · 2nd & 3rd open',center:'Deep center'}
 // The arrows are a place on the lane, so a faster ball reaches them sooner.
 const arrowTick=(f:Frame)=>f.arrowTick??arrowTickFor(f.contactTick)
-const lockPower=(f:Frame)=>f.plan?powerAtTick(f.tick,f.contactTick,f.arrowTick,f.plan.level):powerAtTick(f.tick,f.contactTick)
+const lockPower=(f:Frame,tick=f.tick)=>powerAtTick(tick,f.contactTick,f.arrowTick)
+/** One tap on the plate with no lock. Dead center on a band is a full swing, the worst of it is four fifths. */
+const TAP_FLOOR=.8
+const tapPower=(offset:number)=>{
+  const d=Math.min(...[0,SIDE/2,SIDE].map(band=>Math.abs(Math.abs(offset)-band)))
+  return d<=1.5?1:Math.max(TAP_FLOOR,1-.07*(d-1.5))
+}
 /** The same release on a level house pitch, where the bands sit at -18, -9, 0, 9 and 18. */
 const evenTick=(f:Frame,tick:number)=>{
   const ct=f.contactTick??CONTACT,{shift,scale}=f.plate??{shift:0,scale:1}
@@ -249,11 +255,13 @@ async function start(){
   let pointer:number|null=null,origin=0,originX=0
   /** The release on the 12 lb clock the coaching is written for. Other weights cross the plate sooner or later. */
   /** Where the swing met this pitch in effective ticks, unrounded: 0 is dead on second. */
-  const swingOffset=()=>effectiveOffset((input.releaseTick??CONTACT)-(sim.frame.contactTick??CONTACT),sim.frame.plate)
+  /** The tick the player was looking at when they swung. */
+  const releasedAt=()=>input.releaseTick===null?null:input.releaseTick-(input.lag??0)
+  const swingOffset=()=>effectiveOffset((releasedAt()??CONTACT)-(sim.frame.contactTick??CONTACT),sim.frame.plate)
   /** The card's small print. Real pitchers get words, the house ball keeps its numbers. */
   const smallPrint=(detail:string)=>!plan||pitching?detail:input.releaseTick===null?''
     :[plainRead(swingOffset(),input.power),...detail.split(' · ').filter(part=>/bonus|bonked|destroyed/.test(part))].join(' · ')
-  const releaseRead=()=>input.releaseTick===null?null:evenTick(sim.frame,input.releaseTick)+CONTACT-(sim.frame.contactTick??CONTACT)
+  const releaseRead=()=>input.releaseTick===null?null:evenTick(sim.frame,releasedAt()!)+CONTACT-(sim.frame.contactTick??CONTACT)
   const shift=()=>challenge?challenge.shift:replay||dailyMode||arcade()?undefined:nextShift
   function makeSim(){
     sim.dispose()
@@ -686,7 +694,7 @@ async function start(){
     else if(!pitching && play.result==='homer' && rage()>=.3)line=pitcherAngry(arm().name,beforeState.batter,(match?fielding(match).grudge:pen.grudge).homers[beforeState.batter]??1,seed)
     $('#ruling').textContent=match?.over?gameRuling(match):match&&spared(match,state)?mercyCall(state.runs,seed):match&&state.over?sideChange(nextHalf(match).half,nextHalf(match).inning,total(match.away),total(match.home),seed):state.over?title+' — '+inningSummary(state.runs,state.outs,state.deaths.length,seed):line
     const tel=formatSwingTelemetry({
-      releaseTick:input.releaseTick===null?null:evenTick(sim.frame,input.releaseTick),expectedContactTick:sim.frame.contactTick,
+      releaseTick:input.releaseTick===null?null:evenTick(sim.frame,releasedAt()!),expectedContactTick:sim.frame.contactTick,
       powerTick:evenLock(),contactTick,lean:sim.frame.lean,quality:contactQuality,
       exitSpeed,play,arrivalTick:sim.frame.arrivalTick,dive:sim.frame.dive,
       returnTick:returnTick||undefined,leaveAtThrow:returnTick?leaveAtThrow.length:undefined,
@@ -736,7 +744,7 @@ async function start(){
   /** The lock, moved to where a house ball would cross the arrows, so the coaching stays true. */
   function evenLock(){
     const f=sim.frame
-    return input.powerTick===undefined?undefined:input.powerTick-arrowTick(f)+arrowTickFor(f.contactTick)
+    return input.powerTick===undefined?undefined:input.powerTick-(input.lag??0)-arrowTick(f)+arrowTickFor(f.contactTick)
   }
   /** Comment on the swing when it was the story. Otherwise the plain ruling says more. */
   function swingRuling(play:Play){
@@ -980,23 +988,29 @@ async function start(){
     if(pitching && !bowl)return false
     if(mode==='flight')return !pitching && dive()
     if(mode==='pitch'){
-      if(input.holdTick!==Infinity||input.bailTick!==undefined)return false
+      if(holding||input.releaseTick!==null||input.bailTick!==undefined)return false
       const ct=sim.frame.contactTick??CONTACT
-      if(sim.frame.tick>=ct-35){
-        // Player tapped directly on a plate band without locking at the arrows: forgive with a 65% quick swing.
-        input.holdTick=sim.frame.tick
-        input.powerTick=sim.frame.tick
-        input.power=.65
-        input.releaseTick=sim.frame.tick+1
-        game.dataset.batStep='aim'
-        punch('65% Quick swing!')
-        $('#swing span').textContent='Swing!'
-        $('#bail').hidden=true
+      if(input.powerTick!==undefined){
+        // They tapped the arrows instead of holding. This tap is the swing.
+        holding=true
+        if(reach()>=-WINDOW)letFly()
         return true
       }
+      input.lag=pictureLag()
+      if(challenge?sim.frame.tick>=ct-35:reach()>=-WINDOW){
+        // Straight to the plate without a lock. Challenges were solved with the flat 65% version.
+        input.holdTick=input.powerTick=sim.frame.tick
+        input.power=challenge?.65:tapPower(reach())
+        game.dataset.batStep='aim'
+        punch(input.power>=.995?'Full power!':Math.round(input.power*100)+'% Quick swing!')
+        letFly()
+        return true
+      }
+      holding=true
       input.holdTick=sim.frame.tick
       input.powerTick=input.holdTick
-      input.power=lockPower(sim.frame)
+      // A poor lock is never worse than skipping it.
+      input.power=Math.max(challenge?0:TAP_FLOOR,lockPower(sim.frame,sim.frame.tick-input.lag))
       game.dataset.batStep='aim'
       $('#swing span').textContent='Step 2 · Release to swing!'
       $('#hint').textContent='Release on 3B · ◆ HR · 2B · ◆ HR · 1B'
@@ -1033,6 +1047,7 @@ async function start(){
     input=bowl?decideAiSwing(bowl,seed,state,match?.level,seen):{seed,holdTick:deliverOnly?Infinity:0,releaseTick:null,weight:currentWeight()}
     if(plan&&!bowl){input.plan=plan;delete input.weight}
     lastPitched=lastLook
+    holding=!deliverOnly&&!bowl
     input.shift=shift()
     input.deadFans=[...fallenFans()]
     input.brokenLights=[...outLights()]
@@ -1058,25 +1073,48 @@ async function start(){
     input.hook=side
     $('#swing span').textContent=side?(side<0?'↶ Hook left':'Hook right ↷'):'Release to swing!'
   }
+  // What is on screen is a couple of frames old by the time a press arrives, and touch is slower than a key.
+  // Swings are judged on the picture, so a swing that looks perfect is.
+  let holding=false, touch=false, beat=16.7
+  const fixedLag=setting('lag',-1)
+  const pictureLag=()=>fixedLag>=0?fixedLag:Math.max(1,Math.min(6,Math.round((1.75*beat+(touch?30:10))*HZ*PITCH_RATE/1000+.7)))
+  window.addEventListener('pointerdown',e=>{touch=e.pointerType==='touch'},{capture:true})
+  window.addEventListener('keydown',()=>{touch=false},{capture:true})
+  /** Where a swing right now would meet the ball, in effective ticks. */
+  const reach=()=>effectiveOffset(sim.frame.tick+1-(input.lag??0)-(sim.frame.contactTick??CONTACT),sim.frame.plate)
+  function letFly(){
+    input.releaseTick=sim.frame.tick+1
+    $('#swing span').textContent='Swing!'
+    $('#bail').hidden=true
+  }
   function release(){
     if(replaying || pitching)return
+    holding=false
     if(mode==='pitch' && input.bailTick===undefined && input.releaseTick===null){
-      if(sim.frame.tick<22 && input.holdTick===0 && input.powerTick===undefined){
-        input.holdTick=Infinity
-        game.dataset.batStep='arrows'
-        $('#swing span').textContent='Step 1 · Hold at arrows'
-        $('#hint').textContent='Press & hold as the ball crosses the 7 arrows'
+      if(input.holdTick===Infinity)return
+      input.lag??=pictureLag()
+      // Letting go before the ball is anywhere near is not a swing. The bat stays loaded for another tap.
+      // Except at an inside pitch, where bailing out of a held swing is a strike and not a funeral.
+      const tapped=input.powerTick!==undefined&&sim.frame.tick-input.powerTick<=16
+      if(reach()<-WINDOW&&(!sim.frame.inside||tapped)){
+        if(input.powerTick===undefined){
+          input.holdTick=Infinity
+          game.dataset.batStep='arrows'
+          $('#swing span').textContent='Step 1 · Hold at arrows'
+          $('#hint').textContent='Press & hold as the ball crosses the 7 arrows'
+        }else{
+          $('#swing span').textContent='Step 2 · Tap on a band!'
+          $('#hint').textContent='Tap on 3B · ◆ HR · 2B · ◆ HR · 1B'
+        }
         return
       }
-      if(input.holdTick===Infinity)return
-      input.releaseTick=sim.frame.tick+1
-      $('#swing span').textContent='Swing!'
-      $('#bail').hidden=true
+      letFly()
     }
   }
   function bail(){
     if(replaying || pitching)return
     if(mode==='pitch' && input.releaseTick===null && input.bailTick===undefined){
+      holding=false
       input.bailTick=Math.max(1,sim.frame.tick)
       audio.fanfare?.('bail')
       setCue()
@@ -1305,7 +1343,7 @@ async function start(){
       const lane=aim.targetBase===null?undefined:3-aim.targetBase, pocket=lane===undefined?undefined:f.plate?.pockets?.[lane]
       const square=pocket===undefined||Math.abs(aim.releaseOffset-(lane!-1)*SIDE)<=pocket
       if(aim.inWindow&&!square)setCue('aim',label+(aim.releaseOffset<(lane!-1)*SIDE?' · Wait…':' · Past it'),pct)
-      else setCue(pct>=95||(pocket!==undefined&&aim.inWindow)?'crush':'aim',aim.inWindow?label+' · Release!':aim.releaseOffset<0?'Release on band!':'Late',pct)
+      else setCue(pct>=95||(pocket!==undefined&&aim.inWindow)?'crush':'aim',aim.inWindow?label+(holding?' · Release!':' · Tap!'):aim.releaseOffset<0?(holding?'Release on band!':'Tap on a band!'):'Late',pct)
     }
     else if(input.holdTick!==Infinity)setCue('aim','Release on band!')
     else{
@@ -1458,8 +1496,8 @@ async function start(){
   }
   function playbackRate(t:number){
     if(mode==='pitch'){
-      // One steady clock from before the arrows to the plate. Better arms leave you less of it.
-      if(sim.frame.plan)return t<arrowTick(sim.frame)-45?.95:PITCH_RATE[sim.frame.plan.level]
+      // One steady clock from before the arrows to the plate, the same for every arm.
+      if(sim.frame.plan)return t<arrowTick(sim.frame)-45?.95:PITCH_RATE
       if(input.holdTick===Infinity || input.powerTick!==undefined){
         const rate=t<70?.95:t<135?.55:.46
         return practice&&slow&&t>=70?rate*.6:rate
@@ -1530,7 +1568,7 @@ async function start(){
         }
         if(f.play){
           const tel=formatSwingTelemetry({
-            releaseTick:input.releaseTick===null?null:evenTick(f,input.releaseTick),expectedContactTick:f.contactTick,
+            releaseTick:input.releaseTick===null?null:evenTick(f,releasedAt()!),expectedContactTick:f.contactTick,
             powerTick:evenLock(),contactTick,lean:f.lean,quality:contactQuality,
             exitSpeed,play:f.play,powerLocked:input.powerTick!==undefined?input.power:undefined,
             weight:currentWeight(),lightHitName:towerName,
@@ -1582,6 +1620,7 @@ async function start(){
     if(!document.hidden)playPad()
     const dt=Math.max(0,Math.min(.1,(now-previous)/1000))
     previous=now
+    if(dt)beat+=.04*(Math.min(34,dt*1000)-beat)
     if(field.clientWidth!==lastW || field.clientHeight!==lastH){
       lastW=field.clientWidth;lastH=field.clientHeight;needsRedraw=true
     }

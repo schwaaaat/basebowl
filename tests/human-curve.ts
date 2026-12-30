@@ -33,7 +33,7 @@ if(policies.length>1){
   await initEngine()
   const policy = policies[0], innings = Number(count)
   const level = tier==='house' ? undefined : Number(tier) as Level
-  const perTick = 1000/(120*(level===undefined ? .46 : PITCH_RATE[level]))
+  const perTick = 1000/(120*(PITCH_RATE))
   for(const ms of timing ? [Number(timing)] : [15,30,50]){
     let s = 7
     const random = ()=>{s=(s+0x6d2b79f5)|0;let t=Math.imul(s^s>>>15,1|s);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/2**32}
@@ -71,7 +71,7 @@ if(policies.length>1){
         const {shift:late,scale} = sim.frame.plate??{shift:0,scale:1}
         const lock = Math.round(arrows+gauss()*ms/perTick)
         const release = Math.round(contact+late*(1+gauss()*.25)+OFFSET[aim]*scale+gauss()*ms/perTick)
-        const power = powerAtTick(lock,contact,arrows,level)
+        const power = powerAtTick(lock,contact,arrows)
         const input:Swing = sim.frame.inside
           // A regular waits out the brushback, then goes. Late enough to be brave, usually.
           ? {seed,...base,holdTick:Infinity,releaseTick:null,bailTick:Math.round(contact-14+gauss()*ms/perTick)}

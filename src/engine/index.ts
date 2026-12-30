@@ -23,13 +23,11 @@ const clamp = (n:number,min:number,max:number)=>Math.max(min,Math.min(max,n))
 export function arrowTickFor(contactTick = CONTACT){
   return Math.round(contactTick*ARROW_TICK/CONTACT)
 }
-export function powerAtTick(tick:number,contactTick = CONTACT,arrowTick = arrowTickFor(contactTick),level?:Level){
+export function powerAtTick(tick:number,contactTick = CONTACT,arrowTick = arrowTickFor(contactTick)){
   const delta = Math.abs(tick-arrowTick)
   const late = Math.max(0,delta-ARROW_PLATEAU)
   // The closing ring on the lane shuts on the same plateau, so what looks perfect is.
-  // Better arms only make a clearly early or late lock cost more.
-  const span = level==null ? ARROW_WINDOW-ARROW_PLATEAU : [28,28,24,20,17][level]
-  return clamp(1-.45*(late/span)**2,.45,1)
+  return clamp(1-.45*(late/(ARROW_WINDOW-ARROW_PLATEAU))**2,.45,1)
 }
 
 const weights = {
@@ -152,36 +150,41 @@ function pocketAngle(frame:Frame,target:Vec,u:number,variation:number){
 }
 
 /**
- * How a real pitcher's level bends the player's swing. `solid` is how many ticks either side of a base
- * still meet its rack squarely and `spread` is how far a mistimed one drifts. A Rookie is the house swing.
+ * The player's swing is the same off every arm. Six ticks either side of a base meet its rack squarely, and a
+ * diamond is two either side, which is exactly the gold that is painted. Pitchers are harder because of what
+ * they throw, never because the target got smaller.
  */
-export const GRIP = {solid:[6,6,5.5,5,4.5],spread:[1,1.15,1.4,1.8,2.2]} as const
-/** Half a diamond, in effective ticks. */
-export const DIAMOND = [1.5,1.5,1.5,1.35,1.2] as const
+export const SQUARE = 6
+export const DIAMOND = 2
+/**
+ * Where a drive meets each rack, in radians off the head pin: third, second, first. Dead on the head pin splits
+ * the rack, so good timing finds the pocket beside it. An early or late swing slides off it by up to `early` or `late`.
+ */
+const POCKET = [{at:.010,early:.019,late:.022},{at:-.009,early:.011,late:.024},{at:.006,early:.018,late:.015}] as const
 
 function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:PitchZone|undefined, batting:boolean,
-                    playerPitch:boolean, legacyLock:boolean, hook?:Swing['hook']){
+                    playerPitch:boolean, legacyLock:boolean, hook?:Swing['hook'], lag=0){
   const lane = Math.round(offset/SIDE)
   const plate = frame.plate
   const rawError = offset-lane*SIDE
   // Center the best playable tick. Fade the rounding adjustment at the
   // outer row so the visible fractional edge stays in the same place.
   const width = plate?.pockets?.[lane+1]
-  const delta = plate ? (frame.tick-releaseTickFor(frame.contactTick!,lane*SIDE,plate))/plate.scale : rawError
+  const delta = plate ? (frame.tick-lag-releaseTickFor(frame.contactTick!,lane*SIDE,plate))/plate.scale : rawError
   const error = width ? delta+(rawError-delta)*Math.min(.4,.5*(delta/width)**2) : rawError
   const reach = 2.5*Math.max(0,.94-frame.lean)
   // The player's own swing keeps the house drive. The narrow pockets are for the visitors.
-  const own = frame.plan && !playerPitch ? frame.plan.level : undefined
-  const u = width && own===undefined ? error/width*(1+reach) : 0
+  const own = !!frame.plan && !playerPitch
+  const u = width && !own ? error/width*(1+reach) : 0
   // House pitches have a one-tick glancing edge. Planned offsets can
   // be fractional, so use the same inclusive diamond as the visual.
   const diamondError = Math.abs(Math.abs(offset)-9)
-  const diamond = diamondError<=(own===undefined ? 1 : DIAMOND[own])
-  const edge = batting && (own!==undefined ? Math.abs(error)>GRIP.solid[own] && !diamond : frame.plan ? Math.abs(error)>BAND && !diamond : Math.abs(error)===BAND+1)
+  const diamond = diamondError<=(own ? DIAMOND : 1)
+  const edge = batting && (own ? Math.abs(error)>SQUARE && !diamond : frame.plan ? Math.abs(error)>BAND && !diamond : Math.abs(error)===BAND+1)
   const gap = frame.plan ? diamond : Math.abs(error)>BAND && !edge
   const weight = frame.weight??12, profile = weights[weight], power = frame.lean
-  const target = center((2-lane) as Base)
-  if(frame.plan && power>=.94 && (own===undefined ? diamondError>1 && diamondError<=3.5 : own>=3 && diamondError>DIAMOND[own] && diamondError<=DIAMOND[own]+1)){
+  const target = center((2-lane) as Base), pocket = POCKET[clamp(lane,-1,1)+1]
+  if(frame.plan && !own && power>=.94 && diamondError>1 && diamondError<=3.5){
     frame.popup = true
     // Clip the underside. Drag drops the fly in the gap, short of all three racks.
     const yaw = Math.sign(offset)*(.45-variation*.13)
@@ -191,18 +194,22 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
   // Later than first starts behind the plate, close to the foul line, so it gets less rope.
   // The outside pins are 1.41 m off center at the back of the rack.
   // With 0.625 m combined radii, a 2 m glancing line can break either way.
-  const aim = frame.plan && own===undefined ? rawError*Math.PI/(4*SIDE)
+  const aim = frame.plan && !own ? rawError*Math.PI/(4*SIDE)
     : gap ? (batAngle(CONTACT+offset)-lane*Math.PI/4)*(.55+.05*Math.abs(error))
     : edge ? Math.sign(error)*Math.atan2(2,distance(frame.ball,target)+.82)
-    : error*(lane===0?.0045:offset>SIDE?.0035:.0065)*(own===undefined?1:GRIP.spread[own])
+    // The middle of a band is forgiving and only its edges leave pins.
+    : own ? pocket.at+(error<0?-pocket.early:pocket.late)*(Math.abs(error)/SQUARE)**1.7
+    : error*(lane===0?.0045:offset>SIDE?.0035:.0065)
   // A loaded swing through the barrel adds up to 2.4 m/s and holds the
   // same lateral spread at the distant rack. Quick swings keep their drive.
   const square = batting ? Math.max(0,1-Math.abs(error)/4)*Math.max(0,(power-.65)/.35) : 0
-  const scatter = variation*(gap?.037:.016+.015*Math.sqrt(1-power)-(lane===0?.005*square:0))
-  const angle = plate?.pockets && !gap && own===undefined ? pocketAngle(frame,target,u,variation)
-    : Math.atan2(target.x-frame.ball.x,frame.ball.z-target.z)+aim+scatter+(own===undefined ? (frame.spin??0)*.018 : 0)
+  // Good timing is not rolled for. Luck only moves a swing that was already off.
+  const luck = own && !gap ? 1-.75*Math.max(0,1-Math.abs(error)/5) : 1
+  const scatter = variation*luck*(gap?.037:.016+.015*Math.sqrt(1-power)-(lane===0?.005*square:0))
+  const angle = plate?.pockets && !gap && !own ? pocketAngle(frame,target,u,variation)
+    : Math.atan2(target.x-frame.ball.x,frame.ball.z-target.z)+aim+scatter+(own ? 0 : (frame.spin??0)*.018)
   const carry = carryZone==='outside' && lane===1 ? 1.05 : carryZone==='middle' && lane===0 ? 1.03 : 1
-  const threshold = frame.plan && own===undefined ? .91 : playerPitch || legacyLock ? flight[weight].oldHomer : flight[weight].homer
+  const threshold = frame.plan && !own ? .91 : playerPitch || legacyLock ? flight[weight].oldHomer : flight[weight].homer
   const homer = diamond && power>=threshold
   if(homer && (!playerPitch || frame.plan)){
     frame.cleanExit = power>=.94
@@ -221,7 +228,7 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
   const barrel = .35+.65*power
   // A pull finds the end of the bat before the swing is fully loaded.
   const rim = lane<0 ? .15+.85*power**3 : .25+.75*power**2
-  const transfer = frame.plan && own===undefined ? (gap?.82*barrel:(1-.20*glancing-.54*tip)*(rim+(barrel-rim)*square)) : 1
+  const transfer = frame.plan && !own ? (gap?.82*barrel:(1-.20*glancing-.54*tip)*(rim+(barrel-rim)*square)) : 1
   const speed = homer ? 30*profile.exit
     : (drive+2.4*square)*(1-.025*Math.abs(error))*carry*flight[weight].drive*transfer
   const lift = edge ? 0 : Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*power*profile.loft*19
@@ -268,8 +275,9 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       frame.plan = plan
       frame.plate = plateForWeight(plan,frame.weight)
       if(!pitch){
-        const solid = GRIP.solid[plan.level]
-        frame.plate = {...frame.plate,pockets:[solid,solid,solid],diamond:DIAMOND[plan.level]}
+        // Location still moves the bands, by less than a band. Heat never narrows them.
+        const {shift,scale} = frame.plate
+        frame.plate = {shift:clamp(shift*.4,-2.5,2.5),scale:Math.max(1,scale),pockets:[SQUARE,SQUARE,SQUARE],diamond:DIAMOND}
       }
       frame.spin = plan.breakX/profile.hook
     } else if(pitch){
@@ -377,7 +385,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       }
     }
     if(frame.powerLocked==null && (input.power!=null || input.powerTick!=null) && t>=(input.powerTick??1)){
-      frame.powerLocked = clamp(input.power??powerAtTick(input.powerTick!,contactTick,frame.arrowTick,frame.plan?.level),.25,1)
+      frame.powerLocked = clamp(input.power??powerAtTick(input.powerTick!,contactTick,frame.arrowTick),.25,1)
       // Historical balance replays override a perfect arrow tick with a weaker
       // lock. The playable meter always produces 1 at that tick.
       legacyLock = !frame.plan && input.powerTick===arrowTickFor(contactTick) && frame.powerLocked<1
@@ -391,14 +399,14 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       frame.ball = {x:aimX*u+pitchX*u**2,y:radius,z:14*(u-1)}
       frame.ballVel = {x:aimX*HZ/contactTick+2*pitchX*t*HZ/contactTick**2,y:0,z:14*HZ/contactTick}
     }
-    const offset = effectiveOffset(t-contactTick,frame.plate)
+    const offset = effectiveOffset(t-(input.lag??0)-contactTick,frame.plate)
     if(!swung && !bailed && input.releaseTick!=null && input.releaseTick<=t){
       swung = true
       emit('swing',{power:frame.lean})
       if(Math.abs(offset)<=WINDOW){
         hit = t
         const velocity = live()
-          ? liveLaunch(frame,offset,variation,carryZone,batting,playerPitch,legacyLock,input.hook)
+          ? liveLaunch(frame,offset,variation,carryZone,batting,playerPitch,legacyLock,input.hook,input.lag)
           : launch(frame,variation,carryZone)
         ball.setTranslation(frame.ball,true)
         ball.applyImpulse({x:velocity.x*ball.mass(),y:velocity.y*ball.mass(),z:velocity.z*ball.mass()},true)
@@ -492,11 +500,11 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     if(!v || v.z>=0 || p.z>MOUND.z || p.z-v.z/HZ<=MOUND.z || tick-hit>48 || p.y>1.9) return
     const dx = p.x+(MOUND.z-p.z)*v.x/v.z-MOUND.x
     const speed = Math.hypot(v.x,v.z)
-    // Square drives to second come back again and again off the player's bat. Most just miss him.
-    const own = !playerPitch
-    if(Math.abs(dx)>(own?.055:radius+.30) || speed<33) return
+    // Square drives to second come back again and again off the player's bat. He gets out of the way of most.
+    const own = !playerPitch, luck = (random>>>5)%100
+    if(Math.abs(dx)>(own?.4:radius+.30) || speed<33 || own && luck>=15) return
     const dir = {x:v.x/speed,y:0,z:v.z/speed}
-    const fatal = speed>=35.5 && Math.abs(dx)<(own?.014:.045)
+    const fatal = speed>=35.5 && (own?luck<3:Math.abs(dx)<.045)
     frame.pitcherDown = {tick,pos:{...MOUND},dir,fatal}
     emit('pitcherHit',{pos:{...MOUND},power:clamp(speed/38,0,1),weight:frame.weight})
     // The low carom stays on the running surface. A high bounce here

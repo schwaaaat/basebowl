@@ -18,6 +18,8 @@ async function open(page:Page, fallback=false,seed=1){
     }
     let now=0, callbacks:FrameRequestCallback[]=[]
     performance.now=()=>now
+    // This clock shows every tick the moment it happens, so there is no picture delay to forgive.
+    try{localStorage.setItem('dbl.lag','0')}catch{}
     window.requestAnimationFrame=cb=>callbacks.push(cb)
     window.framesBy=ms=>{
       while(ms>0){
@@ -54,7 +56,8 @@ test('offline scoreboard, real key and pointer swings, last out and restart',asy
   expect(await swing(page,199)).toMatch(/FIRST/i)
   await expect(page.locator('#runs')).toHaveText('1')
   await expect(page.locator('#streak')).toContainText('Streak 2')
-  expect(await swing(page,80)).toMatch(/TOO EARLY/i)
+  // Letting go far too soon is not a swing. The bat stays loaded, and nobody used it.
+  expect(await swing(page,80)).toMatch(/CALLED STRIKE/i)
   expect(await swing(page,205)).toMatch(/TOO LATE/i)
   expect(await swing(page,200)).toMatch(/KILLED BY PITCH/i)
   await expect(page.locator('#bases i.dead')).toHaveCount(1)
@@ -209,6 +212,27 @@ test('a home run premiere survives the short cutoff and is skippable during the 
   await page.keyboard.press('Enter')
   await expect(tv).toHaveCount(0)
 })
+test('clicks bat as well as holding: one at the arrows and one on the band, or only the band',async({page})=>{
+  await open(page,true,2002) // An 8 lb ball, over the plate at tick 168.
+  const until=(t:number)=>1000/120*(Math.min(t,70)/.95+Math.max(0,Math.min(t,135)-70)/.55+Math.max(0,t-135)/.46)
+  const bat=async(...ticks:number[])=>{
+    await page.keyboard.press('Enter')
+    let at=0
+    for(const tick of ticks){
+      await advance(page,until(tick)-at);at=until(tick)
+      await page.mouse.click(490,420)
+    }
+    await advance(page,9000)
+    await expect(page.locator('#game')).toHaveAttribute('data-mode','result')
+    return page.evaluate(()=>['#headline','#coaching','#telemetry'].map(s=>document.querySelector(s)?.textContent).join(' · '))
+  }
+  const loaded=await bat(106.5,167.5)
+  expect(loaded).toMatch(/second/i)
+  expect(loaded).toMatch(/100%/)
+  const straight=await bat(167.5)
+  expect(straight).toMatch(/Quick swing · 100%|Locked 100%/)
+})
+
 test('new whiff shorts wait for the ruling, honor reduced motion and rotate across quiet turns',async({page})=>{
   await page.emulateMedia({reducedMotion:'reduce'})
   await open(page,true,1)
@@ -222,7 +246,7 @@ test('new whiff shorts wait for the ruling, honor reduced motion and rotate acro
     }
     await page.mouse.move(180,380)
     await page.mouse.down()
-    await advance(page,atTick(119.5))
+    await advance(page,atTick(204.5))
     await page.mouse.up()
     await page.evaluate(()=>{
       for(let i=0;i<300;i++){

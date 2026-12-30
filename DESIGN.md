@@ -18,7 +18,7 @@ One swing sets a bowling puzzle for the defense. The runner is the clock. A 7–
 
 - A pitcher has a name, a level, a repertoire and a temper. Better arms throw faster, break more and work the corners. The player can cap the level.
 - Timing follows the ball. Bands sit where this pitch arrives, so the same release is right for one pitch and wrong for the next. Paint only what reaches the rack.
-- The swing must feel like the house swing. What looks like a perfect lock is full power and a band means its base. Pitchers get harder through arrival, break and pace, never by hiding a smaller target. Only All-Stars and Legends turn a near miss on a diamond into a popup.
+- The swing must feel like the house swing. What looks like a perfect lock is full power and a band means its base. Pitchers get harder through what they throw: speed off the hand, break and change of pace. Every band and diamond is open as long, in real time, against a Legend as against the house ball. Good timing finds the pocket and is not rolled for. A click works as well as a hold, a swing is judged on the picture the player saw, and gold paint is always a homer.
 - One homer is baseball. Two by the same batter is personal, and a killing settles it. Warn before a pitch thrown at the batter, and let a late, brave dodge win.
 - Comebackers knock pitchers down and sometimes kill them. No gore. The reliever is introduced as though nothing happened.
 - A full game alternates halves. Every side always gets its turn: ten runs with the lead ends the half.
