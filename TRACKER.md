@@ -245,3 +245,17 @@ Completed across three parallel `high`-effort specialists (`09762ac5` Codex 2 As
 - [x] Added three eight-second specials with individual sound cues. Home Wrecker follows the proposal on a homer, Mass Extinction bowls at Earth on a clear, and Rigged! investigates a split. Existing priority clips still take precedence. Advancing cuts playback short. Reduced motion shows the finished title.
 - [x] Run `npm run build` for the game, then `npx vite build --config vite.channel.ts` to make the standalone `dist/channel.html` player. Open it locally and select Director's Cut to isolate the specials. The player supports seeking, looping, mute and the arrow keys.
 - [x] Verified all 173 entries in Chrome, including video export and a separate offline sound render. Five focused game browser tests cover ruling timing, skip, original specials, reduced motion and rotation. The player was checked at 1280×820, 390×844 and 844×390. Physical phones and every individual ruling in a live match remain unverified.
+
+## Sprint 14 · Real pitchers and full games · in progress 2026-12-29
+
+Claude Opus 5.6 is lead. Integration happens on `dbl/lead` (G:/AgenticCoding/Worktrees/1q3j0qf1/dbl-lead), because a separate Codex session is adding Channel 07 shorts directly on main. Brief: `team/sprint14.md`. Shared base: `3a8ad8a`.
+
+| Paseo agent | Model | Branch | Job |
+|---|---|---|---|
+| 78a45e94 | codex-a12fd0922aa7 / gpt-6.3-astra high | dbl/extra-strategy | Pitch flight, plate timing, popups, dodge, comebackers, difficulty table |
+| 696a9b52 | codex / gpt-6.3-astra high | dbl/extra-camera | Intro-grade shaders inside the game |
+| ee3fe8d9 | antigravity / gemini-4-neon high | dbl/extra-park | Readable pitchers, moving plate bands, rage, knockdowns |
+| 200396dd | grok / grok-4.7 xhigh (no model named Heavy is listed) | dbl/extra-sound | Pitch tells, tension, broadcast copy |
+| c8551df2 | lead | dbl/lead | Bullpen, full game, wiring, HUD, settings, browser tests |
+
+Resume: check each branch log, merge into dbl/lead one at a time (engine, park, shaders, sound) with unit tests after each, then build, run the browser specs split by file, rerun `tests/human-curve.ts` at levels 0, 2 and 4, and merge to main once the Channel 07 session is idle.

@@ -1,0 +1,95 @@
+import { type Arm, type BallWeight, type Level, type PitchPlan, type PitcherLook, type Stuff } from './contracts'
+
+export const STUFF_NAME:Record<Stuff,string>={fastball:'Fastball',changeup:'Changeup',curve:'Curve',slider:'Slider',stall:'Dry spot'}
+const LEARNED:Stuff[]=['fastball','changeup','curve','slider','stall']
+const FLIGHT:Record<Stuff,{speed:number,bend:number}>={
+  fastball:{speed:1.1,bend:0},changeup:{speed:.86,bend:.06},curve:{speed:.92,bend:.42},slider:{speed:1.04,bend:.28},stall:{speed:.96,bend:0},
+}
+/** Runs an arm can give up before the manager walks out. */
+const LEASH=[5,5,4,4,4]
+/** Beanballs a batter can dodge before the umpire has seen enough. */
+export const WARNINGS=2
+
+export const clampLevel=(n:number):Level=>Math.max(0,Math.min(4,Math.round(n))) as Level
+export function hash(...parts:number[]){
+  let h=0x2f6e2b1
+  for(const p of parts){h=Math.imul(h^p,0x9e3779b1);h^=h>>>15}
+  h=Math.imul(h^h>>>13,0xc2b2ae35)
+  return (h^h>>>16)>>>0
+}
+const unit=(...parts:number[])=>hash(...parts)/2**32
+
+/** The nth pitcher out of this bullpen. The staff never runs dry; somebody always owns a glove. */
+export function armFor(seed:number,n:number,level:Level,names:readonly string[]):Arm{
+  const roll=(salt:number)=>unit(seed,n,salt)
+  // Walk the list with a step that shares no factor with its length, so names never repeat early.
+  const start=hash(seed,77)%names.length
+  const extras=LEARNED.slice(1,level+1)
+  // Everybody has a fastball. Better arms carry more, and each one leans on something.
+  const signature=extras.length?extras[Math.floor(roll(1)*extras.length)]:'fastball'
+  const rest=extras.filter(s=>s!==signature && roll(2+LEARNED.indexOf(s))<.55+.1*level)
+  return {
+    name:names[(start+n)%names.length],number:10+hash(seed,n,9)%89,level,
+    repertoire:[...new Set<Stuff>(['fastball',signature,...rest])],
+    pace:.95+.1*roll(6),wild:.06+.02*level+.06*roll(7),temper:.55+.45*roll(8),
+  }
+}
+
+/** What a pitcher remembers. Homers by batter number, and everything he has given up. */
+export type Grudge={homers:Record<number,number>,total:number,runs:number,dodged:number}
+export const noGrudge=():Grudge=>({homers:{},total:0,runs:0,dodged:0})
+
+/** 0 calm, 1 throwing at him. One homer is baseball. Two by the same man is personal. */
+export function rageAt(arm:Arm,g:Grudge,batter:number){
+  const personal=g.homers[batter]??0
+  return Math.min(1,(personal*.42+g.total*.12)*(.65+.7*arm.temper))
+}
+export function remember(g:Grudge,batter:number,play:{homer:boolean,runs:number,killed:boolean,dodgedBean:boolean}):Grudge{
+  const homers={...g.homers}
+  if(play.homer)homers[batter]=(homers[batter]??0)+1
+  // Satisfied.
+  if(play.killed)delete homers[batter]
+  return {homers,total:play.killed?0:g.total+Number(play.homer),runs:g.runs+play.runs,dodged:g.dodged+Number(play.dodgedBean)}
+}
+export type Relief='killed'|'ejected'|'tired'
+export function relief(arm:Arm,g:Grudge,killed:boolean):Relief|undefined{
+  if(killed)return 'killed'
+  if(g.dodged>=WARNINGS)return 'ejected'
+  if(g.runs>=LEASH[arm.level])return 'tired'
+}
+
+/**
+ * One pitch, decided entirely by the arm, the count and the seed.
+ * `rattled` follows a brave dodge: the next one is over the plate and honest.
+ */
+export function callPitch(arm:Arm,seed:number,count:{strikes:number,rage:number,rattled:boolean,pitch:number}):PitchPlan{
+  const roll=(salt:number)=>unit(seed,arm.number,salt)
+  const {level}=arm
+  const speedOf=(s:Stuff,k=1)=>Math.max(.75,Math.min(1.35,FLIGHT[s].speed*arm.pace*(.94+.04*level)*k))
+  if(count.rattled)return {stuff:'fastball',level,speed:speedOf('fastball',.94),aimX:0,breakX:0}
+  // First pitch settles it. If he is really gone, so does every other one after.
+  if(count.rage>=.5 && (count.pitch===0 || (count.rage>=.85 && count.pitch%2===0))){
+    return {stuff:'fastball',level,speed:speedOf('fastball',1.04),aimX:-.18,breakX:-.5,bean:true}
+  }
+  // Two strikes brings out whatever he does best. Otherwise work the whole list.
+  const list=arm.repertoire
+  const stuff=count.strikes===2 && list.length>1 && roll(1)<.6 ? list[1] : list[Math.floor(roll(2)*list.length)]
+  const inside=roll(3)<arm.wild
+  // Good arms live on the corners. Rookies aim for the middle and mostly find it.
+  const corner=.12+.05*level
+  const arrive=inside ? -.6 : (roll(4)<.5?-1:1)*(corner*Math.sqrt(roll(5)))
+  // A strike breaks in from outside or away from the hands. An inside one always breaks in.
+  const side=inside ? -1 : roll(6)<.5 ? -1 : 1
+  const breakX=FLIGHT[stuff].bend*side*(.7+.08*level)
+  return {stuff,level,speed:speedOf(stuff),aimX:arrive-breakX,breakX}
+}
+
+/** Fourteen metres of lane, in the only unit a radar gun has ever been asked for. */
+export const mph=(contactTick:number)=>Math.round(14*120/contactTick*2.23694)
+
+export type Colors={jersey:number,trim:number,cap:number}
+export const VISITORS:Colors={jersey:0x172b45,trim:0xc92a35,cap:0x172b45}
+export const lookOf=(arm:Arm,rage:number,colors:Colors=VISITORS):PitcherLook=>({number:arm.number,level:arm.level,rage,...colors})
+/** What the scoreboard tells the batter. The pitch itself is for him to work out. */
+export const scoutingReport=(arm:Arm)=>arm.repertoire.map(s=>STUFF_NAME[s]).join(' · ')
+export const WEIGHTS:readonly BallWeight[]=[8,12,16]
