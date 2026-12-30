@@ -1,5 +1,9 @@
 import {lot,dark,white,gold,red,sin,cos,ease,sat} from './backlot'
 
+export const partyCallStart=4.78
+// Mouth opening from the Kokoro call's 24 fps amplitude envelope.
+const syllables='04b8689d8a56b8101ac71000ba8743000000'
+
 export const features=[
   {title:'PARTY CRASHER',sound:'vest',cue:'clear'},
   {title:'LANE VIOLATION',sound:'crossing',cue:'clear'},
@@ -98,7 +102,7 @@ export function renderFeature(c:CanvasRenderingContext2D,index:number,n:number){
       transform(180,262-93*walk+3*sin(t*17)*(1-walk))
       shadow(0,10,1.5)
       for(const d of [-1,1])shoe(17*d,5+d*9*sin(t*16)*(1-walk))
-      const shout=t>3.97&&t<6.06&&(t<5.09||t>5.31)?.65+.35*sin(24*t):0
+      const shout=parseInt(syllables[Math.floor((t-partyCallStart)*24)]??'0',16)/15
       transform(0,-47-2*shout)
       ball(0,0,41,0,'#405572','angry',shout)
       const cloth=vertical(-64,-16,white,'#f5dca7','#a67f71')
@@ -128,7 +132,7 @@ export function renderFeature(c:CanvasRenderingContext2D,index:number,n:number){
     guests(true)
     burst(180,143,age,1.45)
     end()
-    if(t>3.93&&age<0)label(t<5.16?'ALLAHU':'ALLAHU ACKBOWL!',180,228,35,gold,319,undefined,ink)
+    if(t>=partyCallStart&&age<0)label(t<partyCallStart+.69?'ALLAHU':'ALLAHU ACKBOWL!',180,228,35,gold,319,undefined,ink)
     impact(age)
   }else if(index===1){
     const hit=t-6.27
