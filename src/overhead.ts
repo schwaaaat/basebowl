@@ -1,6 +1,6 @@
 import {BASES,CONTACT,FENCE,center,hittable,type BoardState,type Frame,type Inning,type PitcherLook,type PitchPreview,type Stakes} from './contracts'
-import {timingColors} from '../art/textures'
-import {bandStops,computeReleaseVisual,platePaint,ARROW_PLATEAU_TICKS} from './laneTiming'
+import {deadGapColor,timingColors} from '../art/textures'
+import {BAND_STOPS,computeReleaseVisual,platePaint,ARROW_PLATEAU_TICKS} from './laneTiming'
 import {allBleacherSeats} from './bleachers'
 import {sampleLaneCurve} from './swipe'
 
@@ -70,14 +70,14 @@ function paintLane(g:CanvasRenderingContext2D,f:Frame,scale:number){
   }
   g.fillRect(-1.2,-5.05,2.4,.065)
   g.globalAlpha=aim?1:.42
-  const labels=['3B','HR','2B','HR','1B'],stops=bandStops(f.plate)
+  const gap=f.plate?.grounded?'OUT':'HR',labels=['3B',gap,'2B',gap,'1B'],stops=BAND_STOPS
   for(const [i,label] of labels.entries()){
     const start=stops[i],end=stops[i+1]
-    if(start===end)continue
-    const color='#'+timingColors[i].toString(16).padStart(6,'0')
+    const dead=label==='OUT',color='#'+(dead?deadGapColor:timingColors[i]).toString(16).padStart(6,'0')
     const hot=z>=start && z<end
-    g.fillStyle=color
+    g.fillStyle=dead?'#0d1826':color
     g.fillRect(-1.2,at(start),2.4,at(end)-at(start))
+    g.fillStyle=color
     const tabH=Math.max(.61,12/scale),cy=(i-2)*tabH
     if(!hot)g.fillStyle='#101f32'
     g.fillRect(1.42,cy-tabH/2,1.45,tabH)

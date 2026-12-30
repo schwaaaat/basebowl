@@ -11,7 +11,7 @@ const FLIGHT:Record<Stuff,{speed:number,bend:number}>={
   spinner:{speed:1.08,bend:.1},knuckle:{speed:.84,bend:.04},
 }
 /** Runs an arm can give up before the manager walks out. */
-const LEASH=[5,5,4,4,4]
+const LEASH=[4,4,4,4,4]
 /** Beanballs a batter can dodge before the umpire has seen enough. */
 export const WARNINGS=2
 
@@ -82,7 +82,7 @@ export function callPitch(arm:Arm,seed:number,count:{strikes:number,rage:number,
   const list=arm.repertoire
   const stuff=count.strikes===2 && list.length>1 && roll(1)<.6 ? list[1]
     // The best arms lean on the heat. It is what makes the slow stuff work.
-    : level>=3 && roll(41)<.2 ? 'fastball' : list[Math.floor(roll(2)*list.length)]
+    : level>=3 && roll(41)<.35 ? 'fastball' : list[Math.floor(roll(2)*list.length)]
   const inside=roll(3)<arm.wild
   // Good arms live on the corners. Rookies aim for the middle and mostly find it.
   const corner=.12+.05*level

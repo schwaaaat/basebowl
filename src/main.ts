@@ -1,13 +1,13 @@
 import {groundsCrew} from './crew'
 import css from './style.css?inline'
 document.head.appendChild(document.createElement('style')).textContent=css
-import { CONTACT,HZ,LEVELS,PITCH_RATE,RELAY_DRAW,hittable,pitchRate,type Decisions,type Pickup,type Scout,STADIUM_LIGHTS,type Level,type PitchPlan,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
+import { CONTACT,HZ,LEVELS,PITCH_RATE,RELAY_DRAW,hittable,pitchRate,type Decisions,type Pickup,type Scout,STADIUM_LIGHTS,type Level,type PitchPlan,type Arm,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
 import { decideAiSwing,familiarity } from './aiBatter'
 import { COURSE, freshDuel, freshRush, multiplier, rounds, scoreShot, scoreTurn, targetName, winner } from './rush'
 import { CAMPAIGN } from './campaign'
 import { nextChallenge } from './challenges'
 import { armFor,callPitch,clampLevel,lookOf,mph,noGrudge,rageAt,relief,remember,scoutingReport,STUFF_NAME,VISITORS } from './bullpen'
-import { afterPitch,batting,fielding,finishGame,lineScore,mercy,newMatch,nextHalf,openHalf,playerBats,readRecord,record as recordHalf,settle,spared,tension,total,type Change,type Length,type Match } from './match'
+import { afterPitch,batting,fielding,finishGame,lineScore,mercy,newMatch,nextHalf,openHalf,playerBats,readRecord,record as recordHalf,settle,spared,staffLevel,tension,total,type Change,type Length,type Match } from './match'
 import { controller,feedbackMotor } from './pad'
 import { strike,closeRace,finishCamera } from './impact'
 import { ARROW_PLATEAU_TICKS, computeReleaseVisual, effectiveOffset } from './laneTiming'
@@ -17,7 +17,7 @@ import { formatReelSummary,freshReel,recordHighlight } from './highlights'
 import { CHALLENGES,challengeSeed,checkChallenge,createChallengeInning,loadCompletedChallenges,markChallengeComplete,type Challenge,type ChallengeProgress } from './challenges'
 import { arrowTickFor,createSimulation,dodgeWindow,DIVE_MAX,DIVE_MIN,SIDE,WINDOW,initEngine,powerAtTick,weightForSeed } from './engine'
 import { chooseShift,decide } from './defense'
-import { createThrowCall,leaveView,linesToTry,secondsToThrow } from './throwCall'
+import { createThrowCall,leaveView,linesToTry,secondsToThrow,type Line } from './throwCall'
 import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
 import { createAudio } from './audio'
@@ -238,7 +238,8 @@ async function start(){
   if(match)pitching=!playerBats(match)
   let gameRecord=readRecord((()=>{try{return localStorage.getItem('dbl.games')}catch{return null}})())
   // Free batting has its own bullpen. It gets better every time you wear one out.
-  const freshPen=()=>{const seed=1+Math.floor(Math.random()*999999);return {seed,index:0,arm:armFor(seed,0,clampLevel(Math.min(cap,1)),PITCHER_NAMES),grudge:noGrudge()}}
+  let firstLevel=clampLevel(setting('firstPitcher',1))
+  const freshPen=()=>{const seed=1+Math.floor(Math.random()*999999);return {seed,index:0,arm:armFor(seed,0,staffLevel(firstLevel,0,cap),PITCHER_NAMES),grudge:noGrudge()}}
   /** What the visitors have seen from you this half, and how well they know the pitch on its way. */
   let thrown:PitchDelivery[]=[], seen=0
   let lastPitched=lookOf(armFor(1,0,0,PITCHER_NAMES),0)
@@ -290,16 +291,16 @@ async function start(){
   /** How far the pitcher is through his windup. The ball is live once this reaches 1. */
   let windup=1
   /** Looking for a throw that works while the ball sits in the glove. */
-  let search:{scout:Scout,lines:Iterator<number>,since:number}|null=null
-  const throwCall=createThrowCall($('#throw'),({angle,locked})=>{
+  let search:{scout:Scout,lines:Iterator<Line>,since:number}|null=null
+  const throwCall=createThrowCall($('#throw'),({angle,speed,locked})=>{
     if(mode!=='flight' || !sim.frame.windup)return
-    input.relay={tick:sim.frame.tick+1,angle}
+    input.relay={tick:sim.frame.tick+1,angle,speed}
     smoothFlightRate=1.1
     audio.fanfare?.('swipe')
     if(!reduced.matches)motor.pulse(locked?.7:.3,.3,70,true)
   })
   const fieldLevel=():Level=>match?.level??1
-  /** Only a play that is really on is worth stopping for. Anything else the fielder handles himself. */
+  /** Every ball a fielder picks up is the player's to throw, unless the rack is already finishing itself off. */
   function lookForThrow(){
     const scout=pitching && !replaying && seed>1000 && picked && sim.scout?.()
     if(scout)search={scout,lines:linesToTry(picked!),since:performance.now()}
@@ -308,11 +309,11 @@ async function start(){
     const from=performance.now()
     do{
       const {value,done}=search!.lines.next()
-      if(done || from-search!.since>450){search!.scout.dispose();search=null;return}
-      if(search!.scout.left(value)===0){
+      const line:Line|undefined=!done && search!.scout.left(value.angle,value.speed)===0?value:undefined
+      if(line || done || from-search!.since>450){
         search!.scout.dispose();search=null
         audio.fanfare?.('shift')
-        throwCall.open(leaveView(picked!),value,fieldLevel())
+        throwCall.open(leaveView(picked!),line,fieldLevel())
         return
       }
     }while(performance.now()-from<9)
@@ -564,7 +565,7 @@ async function start(){
     const offset=tick-CONTACT
     const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE)))
     const zone=Math.abs(offset)>WINDOW?(offset<0?'Early':'Late')
-      :Math.abs(Math.abs(offset)-lift)<=(pockets?2:1)?'HR gap':['3rd','2nd','1st'][lane+1]
+      :Math.abs(Math.abs(offset)-lift)<=(pockets?2:1)?(plan?.grounded?'Gap':'HR gap'):['3rd','2nd','1st'][lane+1]
     label.textContent='Last '+Math.round(tick)+' · '+zone
   }
   function shouldCoastReplay(f:Frame){
@@ -637,7 +638,7 @@ async function start(){
       const kind=relief(pen.arm,grudge,facts.killed)
       pen={...pen,grudge}
       if(kind){
-        const index=pen.index+1,next=armFor(pen.seed,index,clampLevel(Math.min(cap,1+index)),PITCHER_NAMES)
+        const index=pen.index+1,next=armFor(pen.seed,index,staffLevel(firstLevel,index,cap),PITCHER_NAMES)
         swap={kind,out:pen.arm,in:next}
         pen={...pen,index,arm:next,grudge:noGrudge()}
       }
@@ -968,11 +969,12 @@ async function start(){
   }
   dailyBtn.onclick=()=>switchMode(dailyMode?'bat':'daily')
   const challenges=$('#challenges'),gameSetup=$('#game-setup')
-  const lengthPick=$<HTMLSelectElement>('#game-length'),levelPick=$<HTMLSelectElement>('#game-level'),capPick=$<HTMLSelectElement>('#pitcher-cap')
+  const lengthPick=$<HTMLSelectElement>('#game-length'),levelPick=$<HTMLSelectElement>('#game-level'),capPick=$<HTMLSelectElement>('#pitcher-cap'),firstPick=$<HTMLSelectElement>('#first-pitcher')
   function showPicks(){
     if(gameLevel>cap)gameLevel=cap
     lengthPick.value=String(gameLength);capPick.value=String(cap)
     levelPick.replaceChildren(...LEVELS.slice(0,cap+1).map((name,i)=>new Option(name,String(i),false,i===gameLevel)))
+    firstPick.replaceChildren(...LEVELS.slice(0,cap+1).map((name,i)=>new Option(name,String(i),false,i===Math.min(cap,firstLevel))))
     $('#game-record').textContent=gameRecord.wins+gameRecord.losses?'Career '+gameRecord.wins+'–'+gameRecord.losses+(gameRecord.beaten>=0?' · Best win: '+LEVELS[gameRecord.beaten]:''):'No games on the books.'
   }
   capPick.replaceChildren(...LEVELS.map((name,i)=>new Option(name,String(i))))
@@ -982,10 +984,19 @@ async function start(){
   capPick.onchange=()=>{
     cap=clampLevel(Number(capPick.value));save('pitcherCap',cap)
     showPicks()
-    if(!match && pen.arm.level>cap){
-      pen={...pen,arm:armFor(pen.seed,pen.index,cap,PITCHER_NAMES)}
-      if(mode==='ready'){makeSim();view.update(sim.frame);scouting(sim.frame)}
-      board()
+    if(!match && pen.arm.level>cap)bringIn(armFor(pen.seed,pen.index,cap,PITCHER_NAMES))
+  }
+  function bringIn(next:Arm){
+    pen={...pen,arm:next}
+    if(mode==='ready' && facing()){makeSim();view.update(sim.frame);scouting(sim.frame)}
+    board()
+  }
+  // Whoever you ask for walks out now, not after you have worn out the bullpen.
+  firstPick.onchange=()=>{
+    firstLevel=clampLevel(Number(firstPick.value));save('firstPitcher',firstLevel)
+    if(!match){
+      pen={...pen,index:0,grudge:noGrudge()}
+      bringIn(armFor(pen.seed,0,staffLevel(firstLevel,0,cap),PITCHER_NAMES))
     }
   }
   $('#play-ball').onclick=()=>switchMode('game')
@@ -1481,7 +1492,8 @@ async function start(){
       // The painted band is wider than the part that reaches the rack. Only call for the swing inside it.
       const lane=aim.targetBase===null?undefined:3-aim.targetBase, pocket=lane===undefined?undefined:f.plate?.pockets?.[lane]
       const square=pocket===undefined||Math.abs(aim.releaseOffset-(lane!-1)*SIDE)<=pocket
-      if(aim.inWindow&&!square)setCue('aim',label+(aim.releaseOffset<(lane!-1)*SIDE?' · Wait…':' · Past it'),pct)
+      if(aim.isDeadGap)setCue('aim','Gap · Wait…',pct)
+      else if(aim.inWindow&&!square)setCue('aim',label+(aim.releaseOffset<(lane!-1)*SIDE?' · Wait…':' · Past it'),pct)
       else setCue(pct>=95||(pocket!==undefined&&aim.inWindow)?'crush':'aim',aim.inWindow?label+(holding?' · Release!':' · Tap!'):aim.releaseOffset<0?(holding?'Release on band!':'Tap on a band!'):'Late',pct)
     }
     else if(input.holdTick!==Infinity)setCue('aim','Release on band!')
@@ -1637,13 +1649,16 @@ async function start(){
   /** Seconds of windup before a real pitcher lets go. The dry spot has a hitch in it. */
   const windupTime=()=>plan?.stuff==='stall'?1:.8
   function bandHint(verb:'Release'|'Tap'){
-    return plan?.grounded?verb+' on 3B · 2B · 1B · No ◆ on this one'
+    return plan?.grounded?verb+' on 3B · 2B · 1B · The gaps are an out'
       :plan&&plan.level>=3?verb+' on ◆ HR · This one can leave the yard':verb+' on 3B · ◆ HR · 2B · ◆ HR · 1B'
   }
   function playbackRate(t:number){
     if(mode==='pitch'){
       // One steady clock from before the arrows to the plate. Only the best arms can hurry it.
-      if(sim.frame.plan)return t<arrowTick(sim.frame)-45?.95:pitching?PITCH_RATE:pitchRate(sim.frame.plan)
+      if(sim.frame.plan){
+        const rate=pitching?PITCH_RATE:pitchRate(sim.frame.plan)
+        return t<arrowTick(sim.frame)-45?Math.max(.95,rate):rate
+      }
       if(input.holdTick===Infinity || input.powerTick!==undefined){
         const rate=t<70?.95:t<135?.55:.46
         return practice&&slow&&t>=70?rate*.6:rate

@@ -5,13 +5,13 @@ import { createSimulation, initEngine } from '../src/engine'
 import { decideAiSwing } from '../src/aiBatter'
 import { decide } from '../src/defense'
 import { fresh, resolve } from '../src/rules'
-import { angleOf, callThrow, leaveView, lineHalf, linesToTry, uOf } from '../src/throwCall'
+import { angleOf, callThrow, leaveView, lineHalf, linesToTry, uOf, type Line } from '../src/throwCall'
 
 // The gold line is a promise. Tap it in time and the runner is out.
 await initEngine()
-type Chance = {input:Swing,pick:Pickup,line?:number}
+type Chance = {input:Swing,pick:Pickup,line?:Line}
 function visit(input:Swing,look=false){
-  let pick:Pickup|undefined, line:number|undefined
+  let pick:Pickup|undefined, line:Line|undefined
   const sim = createSimulation(input.seed,{decide:p=>{pick = structuredClone(p); return decide(p)},resolve})
   try {
     assert.equal(sim.scout!(),null,'nobody has the ball yet')
@@ -21,7 +21,7 @@ function visit(input:Swing,look=false){
       if(look && !looked && sim.frame.windup){
         looked = true
         const scout = sim.scout!()
-        if(scout) for(const angle of linesToTry(pick!)) if(!scout.left(angle)){line = angle; break}
+        if(scout) for(const at of linesToTry(pick!)) if(!scout.left(at.angle,at.speed)){line = at; break}
       }
     }
     return {frame:structuredClone(sim.frame),pick,line}
@@ -39,7 +39,7 @@ const real = chances.filter(c=>c.line!==undefined)
 test('the gold line always gets the runner, however late it is tapped',()=>{
   assert.equal(real.length,6)
   for(const {input,pick,line} of real) for(const wait of [1,12,RELAY_DRAW]){
-    const {frame} = visit({...input,relay:{tick:pick.tick+wait,angle:line!}})
+    const {frame} = visit({...input,relay:{tick:pick.tick+wait,...line!}})
     assert.equal(frame.play!.result,'out',`seed ${input.seed}, ${wait} ticks after the pickup`)
   }
 })
@@ -48,8 +48,8 @@ test('looking for a throw changes nothing, and neither does calling one too late
   for(const {input,pick,line} of real.slice(0,3)){
     const quiet = visit(input).frame
     assert.deepEqual(visit(input,true).frame,quiet)
-    assert.deepEqual(visit({...input,relay:{tick:pick.tick+90,angle:line!}}).frame,quiet)
-    const called = {...input,relay:{tick:pick.tick+9,angle:line!}}
+    assert.deepEqual(visit({...input,relay:{tick:pick.tick+90,...line!}}).frame,quiet)
+    const called = {...input,relay:{tick:pick.tick+9,...line!}}
     assert.deepEqual(visit(called).frame,visit(called).frame,'a replay throws the same ball')
   }
 })
@@ -65,10 +65,12 @@ test('the picture and the field agree about where a tap points',()=>{
     }
   }
   for(const {pick,line} of real) for(const level of [0,2,4] as const){
-    const leave = leaveView(pick), at = uOf(leave,line!), half = lineHalf(level)
+    const leave = leaveView(pick), at = uOf(leave,line!.angle), half = lineHalf(level)
     assert.ok(at>0 && at<1,`the line is in the picture, at ${at.toFixed(2)}`)
-    assert.deepEqual(callThrow(leave,at+half*.95,line!,level),{angle:line,locked:true})
+    assert.deepEqual(callThrow(leave,at+half*.95,line!,level),{...line!,locked:true})
     const wide = callThrow(leave,at>.5?at-half*1.5:at+half*1.5,line!,level)
-    assert.ok(!wide.locked && Math.abs(wide.angle-line!)>.01)
+    assert.ok(!wide.locked && Math.abs(wide.angle-line!.angle)>.01)
+    const blind = callThrow(leave,at,undefined,level)
+    assert.ok(!blind.locked && Math.abs(uOf(leave,blind.angle)-at)<1e-9,'with no gold it goes where he points')
   }
 })

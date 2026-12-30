@@ -24,8 +24,8 @@ const CLUBS:{name:string,short:string,colors:Colors}[]=[
 export const HOME={name:'Dead Ball Club',short:'DBC',colors:{jersey:0xf2f4f7,trim:0x1f4b8f,cap:0x1f4b8f}}
 const FALLEN=9
 
-/** Staff quality. The starter matches the opponent, and the pen gets nastier unless the cap says otherwise. */
-const staffLevel=(level:Level,n:number,cap:Level)=>clampLevel(Math.min(cap,level+(n>=2?1:0)))
+/** Staff quality. The starter matches the opponent. Everybody after him is a level better, up to the cap. */
+export const staffLevel=(level:Level,n:number,cap:Level)=>clampLevel(Math.min(cap,level+n))
 
 export function newMatch(seed:number,level:Level,innings:Length,cap:Level,names:readonly string[]):Match{
   const club=CLUBS[level===4?4:hash(seed,3)%4]

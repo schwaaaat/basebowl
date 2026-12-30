@@ -357,16 +357,16 @@ for(const size of [{width:1280,height:800},{width:390,height:844},{width:844,hei
 }
 
 /** Bowl until a fielder comes up with a play. */
-async function offered(page:Page){
+async function offered(page:Page,label=/gold line/){
   for(let n=0;n<40;n++){
-    const open=await page.evaluate(()=>{
+    const open=await page.evaluate(want=>{
       const g=document.querySelector<HTMLElement>('#game')!,panel=document.querySelector<HTMLElement>('#throw')!,hand=window as unknown as Hand
       const key=(code:string)=>window.dispatchEvent(new KeyboardEvent('keydown',{code,cancelable:true}))
       if(g.dataset.mode==='result'){hand.framesBy(700);key('Enter');hand.framesBy(60)}
       if(g.dataset.mode==='ready')key('Space')
-      for(let i=0;i<900 && g.dataset.mode!=='result';i++){hand.framesBy(16);if(!panel.hidden)return true}
+      for(let i=0;i<900 && g.dataset.mode!=='result';i++){hand.framesBy(16);if(!panel.hidden && new RegExp(want).test(panel.textContent!))return true}
       return false
-    })
+    },label.source)
     if(open)return
   }
   throw new Error('no play in forty pitches')
@@ -389,6 +389,7 @@ test('a tap on the gold line throws the runner out, and a late one touches nothi
   await page.mouse.click(x,y)
   await page.evaluate(()=>{for(let i=0;i<900 && document.querySelector<HTMLElement>('#game')!.dataset.mode!=='result';i++)(window as unknown as Hand).framesBy(16)})
   await expect(page.locator('#headline')).toHaveText(/out/i)
+  await advance(page,600)
   await expect(page.locator('#throw')).toBeHidden()
   await expect(game(page)).toHaveAttribute('data-mode','result')
 })
@@ -403,6 +404,25 @@ test('left alone the fielder throws for himself, and one key can call it',async(
   await page.keyboard.press('Space')
   await expect(page.locator('#throw strong')).toHaveText(/Locked on!|Off the line!/)
   await expect(game(page)).toHaveAttribute('data-mode','flight')
+})
+test('the throw is the player\'s even when nobody can promise an out',async({page})=>{
+  await open(page,'?mode=pitch')
+  await offered(page,/No sure out/)
+  const box=(await page.locator('#throw canvas').boundingBox())!
+  await page.mouse.click(box.x+box.width*.3,box.y+box.height/2)
+  await expect(page.locator('#throw strong')).toHaveText('Let it fly!')
+  await page.evaluate(()=>{for(let i=0;i<900 && document.querySelector<HTMLElement>('#game')!.dataset.mode!=='result';i++)(window as unknown as Hand).framesBy(16)})
+  await expect(game(page)).toHaveAttribute('data-mode','result')
+})
+test('a Legend can be sent for at once, and is still there next time',async({page})=>{
+  await open(page,'?mode=bat')
+  await expect(page.locator('#scout')).toContainText('Amateur')
+  await page.locator('#modes').click()
+  await page.locator('#first-pitcher').selectOption('4')
+  await page.keyboard.press('Escape')
+  await expect(page.locator('#scout')).toContainText('Legend')
+  await page.reload()
+  await expect(page.locator('#scout')).toContainText('Legend')
 })
 test('nothing can be spent while the pitcher still has the ball',async({page})=>{
   await open(page,'?mode=bat')

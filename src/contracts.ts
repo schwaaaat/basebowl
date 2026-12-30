@@ -50,7 +50,8 @@ export type PitchPlan = {
   stuff:Stuff,level:Level,/** Multiplies the pace of the ball's weight. .75 to 1.35. */speed:number,
   aimX:number,breakX:number,/** Thrown at the batter. */bean?:boolean,
   /** Too well placed to lift. Good for any base, never over the wall. */grounded?:boolean,
-  /** Where a knuckleball starts its wobble, 0 to 1. */flutter?:number
+  /** Where a knuckleball starts its wobble, 0 to 1. */flutter?:number,
+  /** Thrown by the player, who already knows what it is. */bowled?:boolean
 }
 /**
  * The clock for one pitch. All-Stars and Legends throw heat that really does come quicker, so its bands are open for less time.
@@ -58,10 +59,11 @@ export type PitchPlan = {
  */
 export function pitchRate(plan?:PitchPlan){
   if(!plan || plan.level<3 || plan.bean || plan.aimX+plan.breakX<-.45) return PITCH_RATE
-  return PITCH_RATE+(plan.level===4?.34:.16)*Math.max(0,Math.min(1,(plan.speed-.98)/.24))
+  const [slow,quick] = plan.level===4?[.62,1.18]:[.54,.84]
+  return slow+(quick-slow)*Math.max(0,Math.min(1,(plan.speed-.98)/.24))
 }
 /** True when an All-Star or a Legend has made a mistake. Those two leave the yard on nothing else, so it is worth showing. */
-export const hittable = (f:Pick<Frame,'plan'|'plate'>)=>(f.plan?.level??0)>=3 && !!f.plate?.diamond
+export const hittable = (f:Pick<Frame,'plan'|'plate'>)=>(f.plan?.level??0)>=3 && !f.plan?.bowled && !!f.plate?.diamond && !f.plate.grounded
 /**
  * The swing window for this pitch, in ticks. Read it as
  * `effective = (releaseTick - contactTick - shift) / scale`, then use the usual -18, -9, 0, 9, 18.
@@ -109,7 +111,7 @@ export type Swing = {
   weight?:BallWeight,pitch?:PitchDelivery,deadFans?:readonly number[],deadBases?:readonly Base[],
   brokenLights?:readonly number[],hook?:-1|1,
   /** The player in the field picks the throw: when, and along which line. `angle` runs from +z towards +x. Ignored once the ball has gone. */
-  relay?:{tick:number,angle:number},
+  relay?:{tick:number,angle:number,/** Absent means the usual hard throw. */speed?:number},
   /** Ticks between the picture a player acted on and the swing reaching the engine. It is judged on the picture. */
   lag?:number,
   /** Absent keeps the house ball. Everything that changes a pitch lives here, so replays stay exact. */
@@ -131,9 +133,9 @@ export type Throw = {releaseTick:number,velocity:Vec}
  * A throw the player calls always leaves this many ticks after the pickup, so a line can be tried before it is thrown.
  * It is a good deal harder than the one a fielder settles for. Ticks, then m/s.
  */
-export const RELAY_DRAW = 24, RELAY_SPEED = 40
+export const RELAY_DRAW = 24, RELAY_SPEED = 60
 /** Throws tried on a copy of the field. `left` is how many pins would still stand when the runner is in. */
-export type Scout = {left:(angle:number)=>number,dispose:()=>void}
+export type Scout = {left:(angle:number,speed?:number)=>number,dispose:()=>void}
 export type Decide = (state:Pickup)=>Throw
 export type Race = {base:Base,down:number,tick:number,arrivalTick:number,clearTick?:number}
 export type Decisions = {decide:Decide,resolve:(race:Race)=>Play}

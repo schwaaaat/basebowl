@@ -5,7 +5,7 @@ import { contactTickFor, createSimulation, initEngine, powerAtTick } from '../sr
 import { ARROW_PLATEAU_TICKS, computeReleaseVisual, effectiveOffset, platePaint, releaseTickFor, stripForReleaseOffset } from '../src/laneTiming'
 import { armFor, callPitch } from '../src/bullpen'
 import { decide } from '../src/defense'
-import { resolve } from '../src/rules'
+import { apply, fresh, resolve } from '../src/rules'
 
 // Batting off a real pitcher has to feel like the house swing. Each of these broke once:
 // full power only on the exact tick, and racks that most of their own painted band could not reach.
@@ -100,10 +100,10 @@ test('drives to second flatten the pitcher now and then, and rarely for good',()
 })
 
 test('every lit tick goes where the light says, and the arrow points there',()=>{
-  const lit = ['3B','HR','2B','HR','1B']
   for(const level of levels) for(const plan of [pitch(level),pitch(level,{stuff:'curve',aimX:-.3,breakX:.38}),
     ...level>=3 ? [pitch(level,{aimX:.26,grounded:true}),pitch(level,{aimX:-.24,grounded:true})] : []]){
-    const ct = contactTickFor(12,plan.speed), plate = swing(3001,plan,1,()=>true).plate!
+    const ct = contactTickFor(12,plan.speed), plate = swing(3001,plan,1,()=>true).plate!, gap = plan.grounded ? 'miss' : 'HR'
+    const lit = ['3B',gap,'2B',gap,'1B']
     for(const seed of [3001,3260]) for(let t=ct-30;t<=ct+30;t++){
       const v = computeReleaseVisual(t-1,ct,plate)
       if(!v.inWindow) continue
@@ -162,30 +162,38 @@ test('only the two hardest levels keep pitches in the yard, and only off the hea
   }
 })
 
-test('a pitch that stays in the yard shows no gold, never homers, and gives that room to the bases',()=>{
+test('a pitch that stays in the yard is just as hard to hit for a base, and its gaps are an out',()=>{
   for(const level of [3,4] as const) for(const aimX of [-.3,.22]){
     const plan = pitch(level,{aimX,grounded:true}), ct = contactTickFor(12,plan.speed), frame = swing(3001,plan,1,()=>true), plate = frame.plate!
     assert.ok(!hittable(frame) && hittable(swing(3001,pitch(level),1,()=>true)))
-    const ticks = {base:0,house:0}
+    const ticks = {base:0,gap:0}
     for(let t=ct-30;t<=ct+30;t++){
       const v = computeReleaseVisual(t-1,ct,plate)
       if(!v.inWindow) continue
-      ticks.base++
       assert.ok(!v.isHomerGap)
-      if(Math.abs(Math.abs(v.releaseOffset)-9)<=3) for(const seed of [3001,3038,3075,3260])
-        assert.notEqual(swing(seed,plan,t,f=>!!f.base).play?.result,'homer',`${LEVELS[level]} ${v.releaseOffset.toFixed(1)}`)
+      // Justin, 2026-12-30: the base bands must not grow into the room the diamonds leave.
+      const open = computeReleaseVisual(t-1,ct,{...plate,grounded:false})
+      assert.deepEqual([v.strip,v.targetBase,v.isDeadGap],[open.strip,open.targetBase,open.isHomerGap])
+      if(!v.isDeadGap){ticks.base++;continue}
+      ticks.gap++
+      for(const power of [1,.6]) for(const seed of [3001,3038,3075,3260]){
+        const {play} = swing(seed,plan,t,f=>!!f.play,power)
+        assert.equal(play!.result,'miss',`${LEVELS[level]} ${v.releaseOffset.toFixed(1)}`)
+        assert.equal(apply(fresh(),play!).outs,1)
+      }
     }
-    assert.ok(ticks.base>=48)
+    assert.ok(ticks.base>=36 && ticks.gap>=8,JSON.stringify(ticks))
   }
 })
 
 test('only All-Star and Legend heat runs on a quicker clock, and never at the batter',()=>{
   for(const level of [0,1,2] as const) for(const speed of [.75,1,1.35]) assert.equal(pitchRate(pitch(level,{speed})),PITCH_RATE)
   for(const level of [3,4] as const){
-    assert.equal(pitchRate(pitch(level,{speed:.9})),PITCH_RATE,'off-speed stays off-speed')
+    assert.ok(pitchRate(pitch(level,{speed:.9}))<=.62,'off-speed stays off-speed')
     assert.equal(pitchRate(pitch(level,{speed:1.35,bean:true})),PITCH_RATE)
     assert.equal(pitchRate(pitch(level,{speed:1.35,aimX:-.6})),PITCH_RATE)
   }
-  assert.ok(pitchRate(pitch(4,{speed:1.22}))>=.75 && pitchRate(pitch(3,{speed:1.22}))>=.6)
+  // Justin saw no fast pitches when the best heat still took a second and a half.
+  assert.ok(pitchRate(pitch(4,{speed:1.22}))>=1.1 && pitchRate(pitch(3,{speed:1.22}))>=.8)
   assert.equal(pitchRate(undefined),PITCH_RATE)
 })

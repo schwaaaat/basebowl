@@ -34,13 +34,13 @@ import {
   type HumanoidRig,
   type UniformPalette,
 } from '../art/geometry'
-import { ArtRegistry, createParkTextures, tabWidth, timingColors, timingStops, type ParkTextures } from '../art/textures'
+import { ArtRegistry, createParkTextures, deadGapColor, tabWidth, timingColors, timingStops, type ParkTextures } from '../art/textures'
 import { createFieldIdentity } from './parkIdentity'
 import { createRunnerActor } from './runnerActor'
 import { createBatterActor } from './batterActor'
 import { createPitcherActor } from './pitcherActor'
 import { createParkEffects } from './parkEffects'
-import { bandStops,
+import { BAND_STOPS,
   platePaint,
   ARROW_PLATEAU_TICKS,
   ARROW_TARGET_Z,
@@ -418,8 +418,8 @@ function createPocketBandSurface(reg: ArtRegistry): {
     const p0 = clamp(pockets[0], 0.25, 9)
     const p1 = clamp(pockets[1], 0.25, 9)
     const p2 = clamp(pockets[2], 0.25, 9)
-    const dKey = plate?.grounded ? 'g' : plate?.diamond ?? 0
-    const stops = bandStops(plate)
+    const dKey = (plate?.grounded ? 'g' : '') + (plate?.diamond ?? 0)
+    const stops = BAND_STOPS
     const key = `${Math.round(p0 * 50)}:${Math.round(p1 * 50)}:${Math.round(p2 * 50)}:${dKey}`
     if (key === lastKey) return
     lastKey = key
@@ -435,9 +435,16 @@ function createPocketBandSurface(reg: ArtRegistry): {
     for (const i of [1, 3] as const) {
       const start = stops[i]
       const end = stops[i + 1]
-      if (start === end) continue
       const mid = (start + end) * 0.5
       const ink = css(timingColors[i])
+      if (plate?.grounded) {
+        // Nothing to swing for. Dark, and quieter than any base.
+        ctx.fillStyle = '#0d1826'
+        ctx.globalAlpha = 0.86
+        ctx.fillRect(-1.17, start + 0.02, 2.34, end - start - 0.04)
+        ctx.globalAlpha = 1
+        continue
+      }
       ctx.fillStyle = ink
       ctx.globalAlpha = 0.82
       ctx.fillRect(-1.17, start + 0.02, 2.34, end - start - 0.04)
@@ -502,8 +509,8 @@ function createPocketBandSurface(reg: ArtRegistry): {
 }
 
 /** The same bands with the pitch's own shift and scale taken out, for paint that is moved into place afterwards. */
-const centeredPlate = (plate?: Plate): Plate | undefined => plate?.grounded ? { shift: 0, scale: 1, grounded: true }
-  : plate?.diamond ? { shift: 0, scale: 1, diamond: plate.diamond } : undefined
+const centeredPlate = (plate?: Plate): Plate | undefined => plate?.diamond
+  ? { shift: 0, scale: 1, diamond: plate.diamond, grounded: plate.grounded } : undefined
 
 /** Delegates directly to Codex 2's plate- and arrowTick-aware computeReleaseVisual. */
 function releaseVisualForFrame(frame: Frame): ReleaseVisual {
@@ -1147,12 +1154,12 @@ export function createPark(low: boolean): Park {
     if (aiming && aimGlow > .985) aimGlow = 1
     const crossing = rv.inWindow
     const strip = rv.strip
-    const color = timingColors[strip]
+    const color = rv.isDeadGap ? deadGapColor : timingColors[strip]
     if (crossing && aimGlow > .3) currentAimStrip = strip
 
     bandMesh.position.z = mapZ(-0.15)
     bandMesh.scale.set(2.4, 1, 4.1 * plateScaleZ)
-    const pockets = plate?.pockets, stops = bandStops(plate)
+    const pockets = plate?.pockets, stops = BAND_STOPS
     const showPockets = Boolean(pockets && pocketBands.texture && frameTick > 0 && reveal > 0.08)
     if (showPockets && pockets && pocketBands.texture) {
       pocketBands.draw(pockets, plate)
@@ -1170,7 +1177,7 @@ export function createPark(low: boolean): Park {
     const rackIdx: 0 | 1 | 2 | null = strip === 0 ? 0 : strip === 2 ? 1 : strip === 4 ? 2 : null
     const rackCenter = strip === 0 ? -RACK_SPACING : strip === 2 ? 0 : RACK_SPACING
     const pocketHalf = showPockets && pockets && rackIdx !== null ? clamp(pockets[rackIdx], 0.25, 9) : null
-    const inPocket = pocketHalf === null || Math.abs(rv.releaseOffset - rackCenter) <= pocketHalf
+    const inPocket = pocketHalf === null ? !rv.isDeadGap : Math.abs(rv.releaseOffset - rackCenter) <= pocketHalf
 
     hotMesh.visible = crossing
     if (crossing) {
@@ -1228,7 +1235,7 @@ export function createPark(low: boolean): Park {
       fanGroup.rotation.y = rv.fanYaw
       const range = Math.min(1,.41/Math.max(.01,Math.abs(Math.sin(rv.fanYaw))))
       fanGroup.scale.z = range
-      tagMesh.visible = !!textures.timing
+      tagMesh.visible = !!textures.timing && !rv.isDeadGap
       if (tagMesh.visible) {
         tagMesh.position.set(-Math.sin(rv.fanYaw)*7.1*range,.062,plateShiftZ-Math.cos(rv.fanYaw)*7.1*range)
       }

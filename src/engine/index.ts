@@ -179,11 +179,17 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
   // House pitches have a one-tick glancing edge. Planned offsets can
   // be fractional, so use the same inclusive diamond as the visual.
   const diamondError = Math.abs(Math.abs(offset)-9)
-  const diamond = !plate?.grounded && diamondError<=(own ? DIAMOND : 1)
+  const diamond = diamondError<=(own ? DIAMOND : 1)
   const edge = batting && !own && (frame.plan ? Math.abs(error)>BAND && !diamond : Math.abs(error)===BAND+1)
   const gap = frame.plan ? diamond : Math.abs(error)>BAND && !edge
   const weight = frame.weight??12, profile = weights[weight], power = frame.lean
   const target = center((2-lane) as Base), pocket = POCKET[clamp(lane,-1,1)+1]
+  // Where the gold would be on a mistake there is nothing at all on a good pitch. Straight up, and somebody is under it.
+  if(own && diamond && plate?.grounded){
+    frame.popup = true
+    const yaw = Math.sign(offset)*(Math.PI/8+variation*.04)
+    return {x:9*Math.sin(yaw),y:12.4+variation*2,z:-9*Math.cos(yaw)}
+  }
   if(frame.plan && !own && power>=.94 && diamondError>1 && diamondError<=3.5){
     frame.popup = true
     // Clip the underside. Drag drops the fly in the gap, short of all three racks.
@@ -279,7 +285,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         // Location still moves the bands, by less than a band. Heat never narrows them.
         const {shift,scale} = frame.plate
         frame.plate = {shift:clamp(shift*.4,-2.5,2.5),scale:Math.max(1,scale),
-          ...plan.grounded ? {pockets:[SIDE/2,SIDE/2,SIDE/2] as const,grounded:true} : {pockets:[SQUARE,SQUARE,SQUARE] as const,diamond:DIAMOND}}
+          pockets:[SQUARE,SQUARE,SQUARE],diamond:DIAMOND,...plan.grounded && {grounded:true}}
       }
       frame.spin = plan.breakX/profile.hook
     } else if(pitch){
@@ -665,8 +671,8 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     // The player's own throw replaces the fielder's while he still has the ball. Physics decides what it knocks down.
     if(command && !returned && !relayed && input.relay && input.relay.tick<=tick && tick<=frame.windup!.startTick+RELAY_DRAW){
       relayed = true
-      const {angle} = input.relay
-      command = {releaseTick:frame.windup!.startTick+RELAY_DRAW,velocity:{x:Math.sin(angle)*RELAY_SPEED,y:0,z:Math.cos(angle)*RELAY_SPEED}}
+      const {angle,speed=RELAY_SPEED} = input.relay
+      command = {releaseTick:frame.windup!.startTick+RELAY_DRAW,velocity:{x:Math.sin(angle)*speed,y:0,z:Math.cos(angle)*speed}}
       telegraph(base)
     }
     if(command && !returned && tick>=command.releaseTick){
@@ -710,11 +716,11 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     copy.free()
     if(!toppling.size) return null
     return {
-      left(angle){
+      left(angle,speed=RELAY_SPEED){
         const trial = R.World.restoreSnapshot(field), standing = new Set(waiting), thrown = trial.getRigidBody(ball.handle)
         thrown.setEnabled(true)
         thrown.setAngvel(zero,true)
-        thrown.setLinvel({x:Math.sin(angle)*RELAY_SPEED,y:0,z:Math.cos(angle)*RELAY_SPEED},true)
+        thrown.setLinvel({x:Math.sin(angle)*speed,y:0,z:Math.cos(angle)*speed},true)
         for(let i=0;i<latest && standing.size;i++){
           trial.step();fell(trial,standing)
           if(i>=36 && i%6===0 && settled(trial,standing,thrown)) break

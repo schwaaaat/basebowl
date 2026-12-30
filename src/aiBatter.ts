@@ -17,9 +17,11 @@ function roller(seed: number, inning: Inning) {
 }
 
 /** Rookie to Legend. Timing error in effective ticks, one standard deviation. A rack is about two ticks either side. */
-const SIGMA = [3.1,2.5,2.05,1.75,1.5] as const
+const SIGMA = [1.7,1.3,1.27,1.24,1.2] as const
 /** How often a good pitch to hit is swung at for the fence. */
-const GREED = [.06,.1,.15,.2,.24] as const
+const GREED = [.08,.14,.2,.25,.3] as const
+/** How much of a hard pitch still fools him. Better bats have seen a curve before. */
+const FOOLED = [.9,.6,.4,.2,.05] as const
 
 /**
  * How well the batter knows what is coming, 0..1, from the pitches already thrown this half, latest last.
@@ -48,7 +50,7 @@ export function decideAiSwing(delivery: PitchDelivery, seed: number, inning: Inn
   // Full games opt in on both sides of the inning. Preserve the original
   // pitch-only Swing for exhibitions, showcase seeds and old replays.
   const plan:PitchPlan|undefined = level!=null && seed>1000 ? {
-    level,aimX,breakX:finalX-aimX,speed,
+    level,aimX,breakX:finalX-aimX,speed,bowled:true,
     stuff:Math.abs(spin)>.2?'curve':speed<.95?'changeup':'fastball',
   } : undefined
   const plate = plan && plateForWeight(plan,weight)
@@ -77,10 +79,10 @@ export function decideAiSwing(delivery: PitchDelivery, seed: number, inning: Inn
   if (plan) {
     const pace = clamp((speed - 1) / 0.22, -1, 1), corner = clamp((Math.abs(finalX) - 0.18) / 0.4, 0, 1)
     // Everything that makes a pitch hard widens the miss. Seeing it again takes most of that back.
-    const hard = (.6 * breaking + .22 * Math.abs(pace) + .22 * corner + (weight === 16 ? .08 : 0)) * (1 - .7 * seen)
+    const hard = (.6 * breaking + .22 * Math.abs(pace) + .22 * corner + (weight === 16 ? .08 : 0)) * (1 - .7 * seen) * FOOLED[plan.level]
     if (breaking > .4 && roll(4) < breaking * (.2 - .03 * plan.level) * (1 - seen)) return { ...base, releaseTick: null, bailTick: contactTick - 20 }
     const error = (roll(7) + roll(8) + roll(10) - 1.5) * 2 * SIGMA[plan.level] * (1 + hard) * (1 - .15 * seen)
-      + pace * (1 - seen) * 1.2
+      + pace * (1 - seen) * 1.2 * FOOLED[plan.level]
     const fence = roll(5) < GREED[plan.level] * (1 + seen) * (1 - Math.min(.8, hard))
     const target = fence ? (roll(6) < .5 ? -9 : 9) : [-18, 0, 18][Math.floor(roll(6) * 3)]!
     const power = fence ? .92 + roll(9) * .08 : .95 - .2 * breaking - .08 * corner - roll(9) * .2 + .015 * skill

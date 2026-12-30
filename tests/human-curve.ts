@@ -67,7 +67,9 @@ if(policies.length>1){
         const contact = sim.frame.contactTick!, arrows = sim.frame.arrowTick??arrowTickFor(contact)
         const names = Object.keys(OFFSET)
         const aim = policy==='mix' ? names[Math.floor(random()*5)]
-          : policy==='away' ? (shift==='left' ? '1B' : shift==='right' ? '3B' : random()<.5 ? '1B' : '3B') : policy
+          : policy==='away' ? (shift==='left' ? '1B' : shift==='right' ? '3B' : random()<.5 ? '1B' : '3B')
+          // No diamond on it. Anybody who can see takes a base instead.
+          : policy.startsWith('HR') && plan?.grounded ? '2B' : policy
         // A batter reads most of a moving window, not all of it.
         const {shift:late,scale} = sim.frame.plate??{shift:0,scale:1}
         const lock = Math.round(arrows+gauss()*ms/perTick)

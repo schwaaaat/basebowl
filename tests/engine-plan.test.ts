@@ -245,7 +245,8 @@ test('AI levels improve reads of the same moving pitch and keep exhibition swing
       if(!input.releaseTick) continue
       const v = computeReleaseVisual(input.releaseTick-1,contactTickFor(pitch.weight,pitch.speed),
         plateForWeight(input.plan!,pitch.weight))
-      if(Math.abs(v.releaseOffset-Math.round(v.releaseOffset/18)*18)<2 && input.power!>.45) square++
+      // Better bats go for the fence more often, so a read counts whether he wanted a rack or the gap.
+      if(Math.abs(v.releaseOffset-Math.round(v.releaseOffset/9)*9)<1.5 && input.power!>.45) square++
     }
     results.push(square)
   }

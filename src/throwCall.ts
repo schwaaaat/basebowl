@@ -30,24 +30,27 @@ export const angleOf=(l:Leave,u:number)=>l.ref+l.lo+(l.flip?u:1-u)*(l.hi-l.lo)
 export const lineHalf=(level:Level)=>.1-.01*level
 export const secondsToThrow=(level:Level)=>1.15-.1*level
 
-/** On the gold the throw is the one that was seen to work. Anywhere else it goes where the player pointed. */
-export function callThrow(l:Leave,u:number,line:number,level:Level){
-  const locked=Math.abs(u-uOf(l,line))<=lineHalf(level)
-  return {angle:locked?line:angleOf(l,Math.max(0,Math.min(1,u))),locked}
+export type Line={angle:number,speed:number}
+/** On the gold the throw is the one that was seen to work. Anywhere else, or with no gold to aim at, it goes where the player pointed. */
+export function callThrow(l:Leave,u:number,line:Line|undefined,level:Level):Line&{locked:boolean}{
+  if(line && Math.abs(u-uOf(l,line.angle))<=lineHalf(level))return {...line,locked:true}
+  return {angle:angleOf(l,Math.max(0,Math.min(1,u))),speed:RELAY_SPEED,locked:false}
 }
 
-/** Lines worth trying: the one the fielder believes in, then either side of it. */
-export function* linesToTry(p:Pickup){
+/** Harder is not always better. Some racks want a firm push. */
+const SPEEDS=[RELAY_SPEED,80,50]
+/** Throws worth trying: the line the fielder believes in, then either side of it, each at every speed he has. */
+export function* linesToTry(p:Pickup):Generator<Line>{
   const {velocity:v}=plan(p,{speed:RELAY_SPEED,windup:RELAY_DRAW}),best=Math.atan2(v.x,v.z)
-  for(let i=0;i<17;i++)yield best+(i%2?1:-1)*Math.ceil(i/2)*.02
+  for(let i=0;i<17;i++)for(const speed of SPEEDS)yield {angle:best+(i%2?1:-1)*Math.ceil(i/2)*.02,speed}
 }
 
 const SWEEP=.95
 /** The picture, the clock and the press. Everything about where the ball goes is above. */
-export function createThrowCall(root:HTMLElement,onThrow:(call:{angle:number,locked:boolean})=>void){
+export function createThrowCall(root:HTMLElement,onThrow:(call:Line&{locked:boolean})=>void){
   const canvas=root.querySelector('canvas')!,label=root.querySelector('strong')!,g=canvas.getContext('2d')
   const coarse=matchMedia('(pointer:coarse)')
-  let leave:Leave|undefined,line=0,level:Level=0,elapsed=0,linger=0,open=false,keys=false,mark=0,thrown:{u:number,locked:boolean}|undefined
+  let leave:Leave|undefined,line:Line|undefined,level:Level=0,elapsed=0,linger=0,open=false,keys=false,mark=0,thrown:{u:number,locked:boolean}|undefined
   const marker=()=>{const t=(elapsed/SWEEP+.1)%2;return t<1?t:2-t}
   function paint(){
     if(!g || !leave)return
@@ -60,9 +63,11 @@ export function createThrowCall(root:HTMLElement,onThrow:(call:{angle:number,loc
     const wood=g.createLinearGradient(0,floor,0,h)
     wood.addColorStop(0,'#8a4f2a');wood.addColorStop(1,'#d08b4e')
     g.fillStyle=wood;g.fillRect(0,floor,w,h-floor)
-    const at=uOf(leave,line)*w,half=lineHalf(level)*w
-    g.fillStyle='#ffdb41b8';g.fillRect(at-half,0,half*2,h)
-    g.fillStyle='#fff9e5';g.fillRect(at-half,0,2,h);g.fillRect(at+half-2,0,2,h)
+    if(line){
+      const at=uOf(leave,line.angle)*w,half=lineHalf(level)*w
+      g.fillStyle='#ffdb41b8';g.fillRect(at-half,0,half*2,h)
+      g.fillStyle='#fff9e5';g.fillRect(at-half,0,2,h);g.fillRect(at+half-2,0,2,h)
+    }
     for(const {u,size} of leave.pins){
       const x=u*w,tall=h*.62*size,foot=floor+(h-floor)*(.2+.7*Math.max(0,(size-.45)/.55)),r=tall*.17
       g.fillStyle='#0004';g.beginPath();g.ellipse(x,foot,r*1.2,r*.4,0,0,Math.PI*2);g.fill()
@@ -78,7 +83,7 @@ export function createThrowCall(root:HTMLElement,onThrow:(call:{angle:number,loc
     if(thrown || keys || !coarse.matches){
       const x=(thrown?.u??mark)*w
       g.fillStyle='#101f32';g.fillRect(x-4,0,8,h)
-      g.fillStyle=thrown?(thrown.locked?'#89edb0':'#ff563b'):'#fff';g.fillRect(x-2,0,4,h)
+      g.fillStyle=thrown?(thrown.locked?'#89edb0':line?'#ff563b':'#fff'):'#fff';g.fillRect(x-2,0,4,h)
       g.beginPath();g.moveTo(x-9,0);g.lineTo(x+9,0);g.lineTo(x,12);g.closePath();g.fill()
     }
     const left=thrown?0:Math.max(0,1-elapsed/secondsToThrow(level))
@@ -89,7 +94,7 @@ export function createThrowCall(root:HTMLElement,onThrow:(call:{angle:number,loc
     if(!open || !leave)return
     const call=callThrow(leave,u,line,level)
     thrown={u,locked:call.locked}
-    shut(call.locked?'Locked on!':'Off the line!')
+    shut(call.locked?'Locked on!':line?'Off the line!':'Let it fly!')
     onThrow(call)
   }
   /** Stay on screen for a moment, so a late tap lands here and not on whatever comes next. */
@@ -106,9 +111,10 @@ export function createThrowCall(root:HTMLElement,onThrow:(call:{angle:number,loc
   }
   return {
     get isOpen(){return open},
-    open(next:Leave,at:number,opposition:Level){
+    /** No line means nobody can promise an out. The throw is still the player's to make. */
+    open(next:Leave,at:Line|undefined,opposition:Level){
       leave=next;line=at;level=opposition;elapsed=0;linger=0;mark=marker();thrown=undefined;open=true
-      label.textContent=coarse.matches&&!keys?'Tap the gold line!':'Throw on the gold line!'
+      label.textContent=!line?'No sure out. Pick your spot!':coarse.matches&&!keys?'Tap the gold line!':'Throw on the gold line!'
       root.hidden=false
       paint()
     },

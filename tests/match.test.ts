@@ -222,6 +222,15 @@ test('the visitors learn a repeated pitch, and level and variety both matter',as
   }
   const lazy=[allowed(0,()=>same),allowed(2,()=>same),allowed(4,()=>same)],careful=allowed(4,n=>corners[n%4]!)
   assert.ok(lazy[0]!<lazy[1]!&&lazy[1]!<lazy[2]!,`rises with level: ${lazy}`)
+  assert.ok(lazy[0]!>1.5,`even Rookies score off a pitcher who never changes: ${lazy[0]}`)
   assert.ok(lazy[2]!<12,`a Legend lineup is beatable: ${lazy[2]}`)
   assert.ok(careful>.2&&careful<lazy[2]!*.6,`corners help but are not a shutout: ${careful}`)
+})
+
+test('every arm knocked out of a Full Game is replaced by a better one',()=>{
+  // The default opponent once never got past Pro, so nobody met the pitchers who are hard to homer off.
+  let m=nextHalf(newMatch(9,1,3,4,names))
+  const met=[m.away.arm.level]
+  for(let i=0;i<4;i++){m=afterPitch(m,1,homer,{...quiet,killed:true},4,names).match;met.push(m.away.arm.level)}
+  assert.deepEqual(met,[1,2,3,4,4])
 })

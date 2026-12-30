@@ -1,7 +1,7 @@
 import * as T from 'three'
 import type { BoardState } from '../src/contracts'
 import { createMarbledBallTexture } from './balls'
-import { bandStops } from '../src/laneTiming'
+import { BAND_STOPS } from '../src/laneTiming'
 
 export type ScoreboardSurface = {
   texture?: T.CanvasTexture
@@ -562,6 +562,8 @@ function createPinTexture(reg: ArtRegistry): T.CanvasTexture | undefined {
 // The camera sees the plate at a shallow angle. Stretch lettering along the
 // boards and repeat on each shoulder so the ball never covers both labels.
 export const timingStops = [-1.9, -0.9, -0.45, 0.45, 0.9, 1.9]
+/** Between the bases on a pitch that cannot leave the yard. */
+export const deadGapColor = 0x93a1b0
 export const timingColors = [0x12dbff, 0xffcd32, 0x19ec91, 0xffcd32, 0xff6652]
 const timingNames = ['3B', '◆ HR', '2B', '◆ HR', '1B']
 const css = (hex: number) => '#' + hex.toString(16).padStart(6, '0')
@@ -608,7 +610,8 @@ function platePaint(reg: ArtRegistry, labels = true) {
 
 // Callouts for the clay beside the lane, each pointing back at its own band.
 export const tabWidth = 0.96
-function plateTabs(reg: ArtRegistry, stops: readonly number[]) {
+function plateTabs(reg: ArtRegistry, dead = false) {
+  const stops = BAND_STOPS
   const pair = makeCanvas(384, 1640)
   if (!pair) return
   const [canvas, c] = pair
@@ -620,7 +623,7 @@ function plateTabs(reg: ArtRegistry, stops: readonly number[]) {
   for (let i = 0; i < 5; i++) {
     const start = stops[i],
       end = stops[i + 1]
-    if (start === end) continue
+    const out = dead && i % 2 === 1
     const mid = (start + end) / 2,
       half = Math.min(0.36, (end - start) / 2 - 0.022)
     c.beginPath()
@@ -632,14 +635,14 @@ function plateTabs(reg: ArtRegistry, stops: readonly number[]) {
     c.closePath()
     c.fillStyle = '#071a2e'
     c.fill()
-    c.strokeStyle = c.fillStyle = css(timingColors[i])
+    c.strokeStyle = c.fillStyle = css(out ? deadGapColor : timingColors[i])
     c.lineWidth = 0.035
     c.stroke()
     c.save()
     c.translate(0.55, mid + 0.012)
     c.scale(0.01, i % 2 ? 0.0118 : 0.0142)
     c.font = '900 ' + (i % 2 ? 31 : 41) + 'px Arial'
-    c.fillText(timingNames[i], 0, 0, 68)
+    c.fillText(out ? 'OUT' : timingNames[i], 0, 0, 68)
     c.restore()
   }
   return finishCanvasTexture(reg, canvas)
@@ -1375,8 +1378,8 @@ export function createParkTextures(reg: ArtRegistry, low: boolean): ParkTextures
     lane: createMapleLaneTexture(reg, false, low),
     timing: platePaint(reg),
     bands: platePaint(reg, false),
-    tabs: plateTabs(reg, timingStops),
-    plainTabs: plateTabs(reg, bandStops({ shift: 0, scale: 1, grounded: true })),
+    tabs: plateTabs(reg),
+    plainTabs: plateTabs(reg, true),
     flyer: createMarbledBallTexture(reg, 8, low),
     anvil: createMarbledBallTexture(reg, 16, low),
     pin: createPinTexture(reg),

@@ -64,6 +64,7 @@ export function plainRead(offset:number,power?:number,grounded?:boolean):string{
   const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE))), error=homer?toHomer:offset-lane*SIDE
   const aim=homer?'◆ HR':(2-lane)+'B', size=Math.abs(error), when=error<0?'early':'late'
   const timing=Math.abs(offset)>24?(offset<0?'Way out in front':'Way behind it')
+    :grounded&&Math.abs(toHomer)<=2?'Between '+(offset<0?'3B and 2B':'2B and 1B')
     :size<=(homer?1:.75)?'Dead center on '+aim:(size<=3?'A hair ':size<=6?'Bit ':'Very ')+when+' for '+aim
   return join(timing[0].toUpperCase()+timing.slice(1),power!==undefined&&(power>=.94?'Full power':Math.round(power*100)+'% power'))
 }
@@ -76,9 +77,9 @@ export const HOMER_POWER=.78
  */
 export function plannedCall({offset,power=1,result,popup,grounded}:{offset:number,power?:number,result:Play['result'],popup?:boolean,grounded?:boolean}):string|undefined{
   const side=offset<0?-1:1, toHomer=offset-side*SIDE/2
+  if(popup&&grounded) return 'Swung in the gap · No ◆, so aim for a base'
   if(popup) return 'Popped up · Release a touch '+(toHomer>0?'sooner':'later')+' for ◆ HR'
   if(result==='death') return 'Inside pitch · Wait for it, then dodge'
-  if(grounded&&Math.abs(toHomer)<=2&&power>=HOMER_POWER) return 'That one was never leaving · Wait for a gold ◆'
   const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE))), error=offset-lane*SIDE, base=(2-lane)+'B'
   if(result==='foul') return 'Foul · '+(error<0?'Ahead of '+base+' · Hold longer':'Behind '+base+' · Release sooner')
   if(result!=='miss') return
