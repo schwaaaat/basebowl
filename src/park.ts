@@ -1914,6 +1914,31 @@ export function createPark(low: boolean): Park {
           const fDir = frame.fielderDown?.dir ?? frame.ballVel
           triggerFielderKo(fPos, fDir, frame.fielderDown?.tick ?? ev.tick, animTick)
         }
+      } else if (ev.kind === 'pitcherHit') {
+        const pPos = frame.pitcherDown?.pos ?? ev.pos ?? { x: pitcher.root.position.x, y: 0, z: pitcher.root.position.z }
+        const pDir = frame.pitcherDown?.dir ?? frame.ballVel
+        const fatal = Boolean(frame.pitcherDown?.fatal)
+        pitcher.onHit(pPos, pDir, fatal, frame.pitcherDown?.tick ?? ev.tick, animTick)
+        const pdx = pDir?.x ?? 0
+        const pdz = pDir?.z ?? -1
+        const pdl = Math.hypot(pdx, pdz) || 1
+        const pyaw = Math.atan2(pdx / pdl, pdz / pdl)
+        impact(pPos.x, 0.35, pPos.z, fatal ? 1.8 : 1.45, pyaw)
+        spawnBurst(
+          pPos.x,
+          0.6,
+          pPos.z,
+          low ? 6 : 12,
+          fatal ? 7.2 : 5.8,
+          fatal ? 0xffe45c : 0xd99252,
+          0xffefcc,
+          (pdx / pdl) * 3.6,
+          (pdz / pdl) * 3.6,
+        )
+        spawnShockwave(pPos.x, pPos.z, fatal ? 0xff4c3b : 0xffe45c, fatal ? 3.5 : 2.6, 0.36)
+        if (!fatal) {
+          effects.triggerFielderHit({ x: pPos.x, y: 1.0, z: pPos.z }, { x: pdx / pdl, y: 0, z: pdz / pdl })
+        }
       } else if (ev.kind === 'rack') {
         const hitBase = ev.base ?? frame.base ?? 2
         fieldIdentity.onRackHit(hitBase)

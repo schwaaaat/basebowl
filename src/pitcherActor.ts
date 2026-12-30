@@ -1,12 +1,15 @@
 import * as T from 'three'
 import {
   CONTACT,
+  HZ,
   MOUND,
   type Frame,
   type Level,
   type PitcherLook,
   type Stuff,
+  type Vec,
 } from './contracts'
+import { createHumanoidRig, type HumanoidRig } from '../art/geometry'
 import type { ArtRegistry, ParkTextures } from '../art/textures'
 
 const { clamp, lerp, smoothstep } = T.MathUtils
@@ -233,6 +236,7 @@ function buildProfile(level: Level, customLook: boolean) {
 export type PitcherActor = {
   root: T.Group
   setLook: (look: PitcherLook) => void
+  onHit: (pos: Vec, dir: Vec | undefined, fatal: boolean, tick: number, animTick: number) => void
   reset: () => void
   update: (
     frame: Frame,
@@ -473,6 +477,113 @@ export function createPitcherActor(
   const stompWorld = new T.Vector3()
   const puffCol = new T.Color()
 
+  // Flying / mound-settled pitcher cap (tinted to current look.cap & look.trim, hidden when worn)
+  const flyingCap = new T.Group()
+  const flyCrownMat = reg.mat(
+    low
+      ? new T.MeshLambertMaterial({ color: DEFAULT_LOOK.cap })
+      : new T.MeshStandardMaterial({ color: DEFAULT_LOOK.cap, roughness: 0.68, metalness: 0.05 }),
+  )
+  const flyBrimMat = reg.mat(
+    low
+      ? new T.MeshLambertMaterial({ color: DEFAULT_LOOK.cap })
+      : new T.MeshStandardMaterial({ color: DEFAULT_LOOK.cap, roughness: 0.64, metalness: 0.06 }),
+  )
+  const flyBtnMat = reg.mat(new T.MeshBasicMaterial({ color: DEFAULT_LOOK.trim }))
+  const flyCrown = new T.Mesh(
+    reg.geo(new T.SphereGeometry(0.22, low ? 10 : 14, low ? 8 : 10, 0, Math.PI * 2, 0, Math.PI * 0.56)),
+    flyCrownMat,
+  )
+  flyCrown.scale.set(1.0, 0.78, 1.08)
+  flyCrown.position.y = 0.01
+  const flyBrim = new T.Mesh(
+    reg.geo(new T.CylinderGeometry(0.2, 0.21, 0.024, low ? 10 : 14, 1, false, -0.9, 1.8)),
+    flyBrimMat,
+  )
+  flyBrim.position.set(0, 0.02, 0.145)
+  flyBrim.rotation.x = 0.08
+  const flyBtn = new T.Mesh(reg.geo(new T.SphereGeometry(0.026, 6, 6)), flyBtnMat)
+  flyBtn.position.set(0, 0.18, 0)
+  flyingCap.add(flyCrown, flyBrim, flyBtn)
+  flyingCap.visible = false
+  scene.add(flyingCap)
+
+  const flyingCapShadow = new T.Mesh(
+    reg.geo(new T.PlaneGeometry(0.68, 0.68)).rotateX(-Math.PI / 2),
+    reg.mat(
+      new T.MeshBasicMaterial({
+        map: textures.shadow,
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.65,
+      }),
+    ),
+  )
+  flyingCapShadow.position.y = 0.018
+  flyingCapShadow.visible = false
+  scene.add(flyingCapShadow)
+
+  // Orbiting comic dizzy stars for non-fatal knockdown recovery (hidden unless non-fatal down)
+  const starShape = new T.Shape()
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 === 0 ? 1 : 0.42
+    const a = (i / 10) * Math.PI * 2 - Math.PI * 0.5
+    if (i === 0) starShape.moveTo(Math.cos(a) * r, Math.sin(a) * r)
+    else starShape.lineTo(Math.cos(a) * r, Math.sin(a) * r)
+  }
+  starShape.closePath()
+  const dizzyGeo = reg.geo(new T.ShapeGeometry(starShape))
+  const dizzyMatGold = reg.mat(
+    new T.MeshBasicMaterial({ color: 0xffe44d, side: T.DoubleSide, transparent: true, opacity: 0.96, depthWrite: false }),
+  )
+  const dizzyMatWhite = reg.mat(
+    new T.MeshBasicMaterial({ color: 0xfff9cc, side: T.DoubleSide, transparent: true, opacity: 0.96, depthWrite: false }),
+  )
+  const dizzyGroup = new T.Group()
+  dizzyGroup.visible = false
+  dizzyGroup.renderOrder = 8
+  const dizzyStars: T.Mesh[] = []
+  for (let i = 0; i < 4; i++) {
+    const m = new T.Mesh(dizzyGeo, i % 2 === 0 ? dizzyMatGold : dizzyMatWhite)
+    m.scale.setScalar(0.15)
+    dizzyGroup.add(m)
+    dizzyStars.push(m)
+  }
+  scene.add(dizzyGroup)
+
+  // Two uniformed defense teammates for solemn, professional post-fatal carry-off (0 draw calls when hidden)
+  const carrierPalette = {
+    jersey: 0x172b45,
+    pants: 0xd8dde5,
+    accent: 0xc92a35,
+    cap: 0xc92a35,
+    skin: 0xd2976e,
+  }
+  const carriers: [HumanoidRig, HumanoidRig] = [
+    createHumanoidRig(reg, textures, carrierPalette, low),
+    createHumanoidRig(reg, textures, { ...carrierPalette, skin: 0xb97d56 }, low),
+  ]
+  for (const c of carriers) {
+    c.root.visible = false
+    c.root.name = 'Pitcher carrier'
+    scene.add(c.root)
+  }
+
+  // Comebacker & relief walk-in state
+  let downActive = false
+  let downFatal = false
+  let downTick = -1
+  let downAge = 0
+  const downPos = new T.Vector3(MOUND.x, 0, MOUND.z)
+  const downDir = new T.Vector3(0, 0, -1)
+  let pendingRelief = false
+  let lastFatalNumber = -1
+  let walkInActive = false
+  let walkInAge = 0
+  const carryOrigin = new T.Vector3()
+  const carryExit = new T.Vector3(10.2, 0, -11.2)
+  const carryPos = new T.Vector3()
+
   // Reusable color table
   const tmpColor = new T.Color()
   const skinCalm = new T.Color(0xdca57c)
@@ -511,6 +622,9 @@ export function createPitcherActor(
       attr.needsUpdate = true
     }
     numSurface.draw(look.number, look.jersey, look.trim)
+    flyCrownMat.color.setHex(look.cap)
+    flyBrimMat.color.setHex(look.cap).multiplyScalar(0.84)
+    flyBtnMat.color.setHex(look.trim)
   }
 
   const applyBuild = () => {
@@ -530,13 +644,47 @@ export function createPitcherActor(
   applyBuild()
 
   const setLook = (look: PitcherLook) => {
+    const numChanged = look.number !== currentLook.number
     hasCustomLook = true
     currentLook = { ...look }
     applyColors(currentLook)
     applyBuild()
+    if (pendingRelief && (numChanged || look.number !== lastFatalNumber)) {
+      pendingRelief = false
+      walkInActive = !reduced
+      walkInAge = 0
+    }
+  }
+
+  const onHit: PitcherActor['onHit'] = (pos, dir, fatal, tick, animTick) => {
+    if (downActive && downTick === tick && downFatal === fatal) return
+    downActive = true
+    downFatal = fatal
+    downTick = tick
+    downAge = Math.max(0, (animTick - tick) / HZ)
+    downPos.set(pos.x, 0, pos.z)
+    const dx = dir?.x ?? 0
+    const dz = dir?.z ?? -1
+    const dl = Math.hypot(dx, dz)
+    if (dl > 1e-4) downDir.set(dx / dl, 0, dz / dl)
+    else downDir.set(0, 0, -1)
+    if (fatal) {
+      pendingRelief = true
+      lastFatalNumber = currentLook.number
+    }
+    capGroup.visible = false
+    rageRing.visible = false
+    gripGlow.visible = false
+    puffMesh.visible = false
+    puffMesh.count = 0
   }
 
   const reset = () => {
+    downActive = false
+    downFatal = false
+    downTick = -1
+    downAge = 0
+    root.visible = true
     body.position.set(0, 0, 0)
     body.rotation.set(0, 0, 0)
     head.rotation.set(0, 0, 0)
@@ -554,6 +702,141 @@ export function createPitcherActor(
     gripGlow.visible = false
     puffMesh.visible = false
     puffMesh.count = 0
+    flyingCap.visible = false
+    flyingCapShadow.visible = false
+    dizzyGroup.visible = false
+    carriers[0].root.visible = false
+    carriers[1].root.visible = false
+  }
+
+  const poseSprawl = (fall: number, lift: number, sway: number) => {
+    body.rotation.set(Math.PI * 0.49 * fall, 0, sway * 0.25, 'YXZ')
+    body.position.set(0, fall * (0.19 + 0.02 * lift), 0)
+    head.rotation.set(-0.32 * fall, 0.92 * fall, 0.08 * fall)
+    leftLeg.rotation.set(0.35 * lift, 0, -0.24 * fall * (1 - lift))
+    rightLeg.rotation.set(0.14 * fall, 0.12, 0.3 * fall)
+    leftArm.rotation.set(-0.14 * fall, 0, -1.25 * fall - 0.15 * lift)
+    rightArm.rotation.set(-0.1 * fall, 0, 1.85 * fall - 0.18 * lift, 'YXZ')
+    rightForearm.rotation.set(-0.22 * fall, 0, 0)
+    rightHand.rotation.set(0, 0, 0)
+    shadow.position.set(0, 0.02, 0.96 * fall)
+    shadow.scale.set(1 + 0.6 * fall, 1 + 1.2 * fall, 1)
+  }
+
+  const updateKnockdown = (t: number) => {
+    const safeT = Math.max(0, t)
+    const tumbleDur = downFatal ? 0.42 : 0.36
+    const u = clamp(safeT / tumbleDur, 0, 1)
+    const ease = 1 - Math.pow(1 - u, 2.35)
+    const flyDist = (downFatal ? 1.95 : 1.55) * ease
+    const arcY = Math.sin(u * Math.PI) * (downFatal ? 0.78 : 0.66)
+    const afterT = Math.max(0, safeT - tumbleDur)
+    const bounceY = afterT > 0 ? Math.abs(Math.sin(afterT * 15)) * Math.exp(-afterT * 9.5) * 0.12 : 0
+    const yaw = Math.atan2(downDir.x, downDir.z)
+    const px = downPos.x + downDir.x * flyDist
+    const pz = downPos.z + downDir.z * flyDist
+
+    capGroup.visible = false
+    rageRing.visible = false
+    gripGlow.visible = false
+    puffMesh.visible = false
+    puffMesh.count = 0
+
+    // Cap trajectory: fatal cap arcs and settles respectfully right on the mound; non-fatal spins further off to the side
+    const perpX = -downDir.z
+    const perpZ = downDir.x
+    const capT = Math.min(safeT, 1.05)
+    let capY = 0.045
+    if (safeT < 0.74) {
+      capY = Math.max(0.045, 1.85 + 3.9 * safeT - 8.5 * safeT * safeT)
+    } else if (safeT < 1.05) {
+      const b = (safeT - 0.74) / 0.31
+      capY = 0.045 + Math.sin(b * Math.PI) * 0.34
+    }
+    const targetCapX = downFatal ? MOUND.x + 0.14 : downPos.x + downDir.x * 2.1 + perpX * 1.45
+    const targetCapZ = downFatal ? MOUND.z + 0.24 : downPos.z + downDir.z * 2.1 + perpZ * 1.45
+    const capFrac = clamp(capT / 1.05, 0, 1)
+    const capX = lerp(downPos.x, targetCapX, capFrac)
+    const capZ = lerp(downPos.z, targetCapZ, capFrac)
+    flyingCap.visible = true
+    flyingCap.position.set(capX, capY, capZ)
+    if (safeT < 1.05 && !reduced) {
+      flyingCap.rotation.set(safeT * 12.2, safeT * 8.6 + yaw, safeT * 9.4)
+    } else {
+      flyingCap.rotation.set(downFatal ? 0.08 : Math.PI - 0.12, yaw + 0.75, -0.06)
+    }
+    flyingCapShadow.visible = true
+    flyingCapShadow.position.set(capX, 0.018, capZ)
+    flyingCapShadow.scale.setScalar(1 / (1 + capY * 0.32))
+
+    if (downFatal) {
+      // Fatal: knocked flat and stays completely motionless (no gore, no dizzy stars)
+      root.visible = true
+      root.position.set(px, arcY + bounceY, pz)
+      root.rotation.set(0, yaw, 0)
+      const fall = clamp(u * 1.15, 0, 1)
+      poseSprawl(fall, Math.sin(u * Math.PI) * 0.7, Math.sin(u * Math.PI) * 0.8)
+      shadow.position.y = 0.02 - (arcY + bounceY)
+      dizzyGroup.visible = false
+      return
+    }
+
+    // Non-fatal: knocked flat (0..1.15s), pushes up unsteadily (1.15..2.05s), sways dizzy clutching head (2.05s+)
+    const rise = smoothstep(safeT, 1.15, 2.05)
+    const sway = reduced ? 0.08 : Math.sin(safeT * 5.2) * (0.2 + 0.12 * rise)
+    const wobble = reduced ? 0 : Math.cos(safeT * 3.8) * 0.14 * rise
+    root.visible = true
+    root.position.set(px, (1 - rise) * (arcY + bounceY), pz)
+    root.rotation.set(0, lerp(yaw, 0.15 + wobble, rise), 0)
+
+    if (rise < 0.99) {
+      const fall = clamp(u * 1.15, 0, 1) * (1 - rise)
+      poseSprawl(fall, Math.sin(u * Math.PI) * 0.7 * (1 - rise), Math.sin(u * Math.PI) * (1 - rise))
+      if (rise > 0.02) {
+        // Push-up transition onto feet
+        const midPush = Math.sin(rise * Math.PI)
+        body.position.y = lerp(0.19, 0, rise) - midPush * 0.24
+        body.rotation.x = lerp(Math.PI * 0.49, 0.14, rise) + midPush * 0.25
+        body.rotation.z = sway * rise
+        leftLeg.rotation.x = -midPush * 0.85
+        rightLeg.rotation.x = midPush * 0.45
+        leftArm.rotation.set(-0.9 * midPush, 0, -0.35 * (1 - rise))
+        rightArm.rotation.set(-1.35 * rise - 0.5 * midPush, 0, lerp(1.5, -0.32, rise), 'YXZ')
+        rightForearm.rotation.set(-1.15 * rise, 0, 0)
+      }
+      shadow.position.y = 0.02 - root.position.y
+    } else {
+      // Standing woozily, right hand rubbing head, knees soft
+      body.position.set(wobble * 0.35, -0.06 + Math.abs(sway) * 0.04, 0)
+      body.rotation.set(0.14 + Math.abs(sway) * 0.18, wobble * 0.6, sway, 'YXZ')
+      head.rotation.set(0.22, -sway * 1.1, -sway * 0.6)
+      leftLeg.rotation.set(-0.14, 0, -0.1)
+      rightLeg.rotation.set(0.14, 0, 0.1)
+      leftArm.rotation.set(-0.35 + sway * 0.8, 0, -0.38)
+      rightArm.rotation.set(-2.05, 0, -0.28, 'YXZ')
+      rightForearm.rotation.set(-1.35, 0, -0.25)
+      rightHand.rotation.set(0, 0, 0)
+      shadow.position.set(0, 0.02, 0)
+      shadow.scale.setScalar(1)
+    }
+
+    // Orbiting comic dizzy stars above his head
+    const showStars = safeT >= 0.24
+    dizzyGroup.visible = showStars
+    if (showStars) {
+      root.updateWorldMatrix(true, false)
+      head.getWorldPosition(capWorld)
+      dizzyGroup.position.set(capWorld.x, capWorld.y + 0.44, capWorld.z)
+      dizzyGroup.rotation.set(0.16 * Math.sin(safeT * 2.5), 0, 0.14 * Math.cos(safeT * 2.1))
+      const orbitR = 0.46
+      for (let i = 0; i < dizzyStars.length; i++) {
+        const a = (reduced ? 0.5 : safeT * 4.8) + (i / dizzyStars.length) * Math.PI * 2
+        const m = dizzyStars[i]
+        m.position.set(Math.cos(a) * orbitR, Math.sin(a * 2) * 0.055, Math.sin(a) * orbitR * 0.78)
+        m.rotation.set(-0.3, -a + Math.PI * 0.5, (reduced ? 0 : safeT * 5.2) + i)
+        m.scale.setScalar(0.15 + 0.025 * Math.sin(safeT * 8 + i))
+      }
+    }
   }
 
   // Updates twin pressurized cap steam plumes & angry cleat stomp dust deterministically from animTick.
@@ -827,13 +1110,57 @@ export function createPitcherActor(
     }
   }
 
-  const update: PitcherActor['update'] = (frame, { animTick, batting, previewActive }) => {
+  const update: PitcherActor['update'] = (frame, { dt, animTick, batting, previewActive }) => {
+    if (frame.pitcherDown) {
+      if (!downActive || downTick !== frame.pitcherDown.tick) {
+        onHit(frame.pitcherDown.pos, frame.pitcherDown.dir, frame.pitcherDown.fatal, frame.pitcherDown.tick, animTick)
+      }
+    }
+    if (downActive) {
+      downAge = downTick >= 0 ? Math.max(downAge + dt, (animTick - downTick) / HZ) : downAge + dt
+      updateKnockdown(downAge)
+      return
+    }
+
     const plan = frame.plan
     const level: Level = plan?.level ?? currentLook.level
     const effectiveProfile = buildProfile(level, hasCustomLook || Boolean(plan))
     const rage = clamp(currentLook.rage, 0, 1)
     const bean = Boolean(plan?.bean)
     const effRage = bean ? Math.max(rage, 0.92) : rage
+
+    // Relief pitcher walks smoothly onto the mound from the bullpen between pitches (snaps to rubber as soon as pitch starts)
+    if (walkInActive) {
+      if (frame.tick > 0) {
+        walkInActive = false
+      } else {
+        walkInAge += dt > 0 ? dt : 1 / 60
+        const w = smoothstep(walkInAge, 0, 1.15)
+        const baseX = batting && !previewActive ? 0 : -1.02
+        const startX = 4.6
+        const startZ = -22.4
+        const wx = lerp(startX, baseX, w)
+        const wz = lerp(startZ, -15.4, w)
+        const step = Math.sin(walkInAge * 13) * (1 - w)
+        const walkYaw = Math.atan2(baseX - startX, -15.4 - startZ)
+        root.visible = true
+        root.position.set(wx, 0, wz)
+        root.rotation.set(0, lerp(walkYaw, 0, smoothstep(w, 0.72, 1)), 0)
+        body.position.set(0, Math.abs(step) * 0.055, 0)
+        body.rotation.set(0.08 * (1 - w), 0, step * 0.06, 'YXZ')
+        head.rotation.set(0, 0, 0)
+        capGroup.rotation.set(effectiveProfile.capTilt, 0, 0)
+        leftLeg.rotation.set(step * 0.62, 0, 0)
+        rightLeg.rotation.set(-step * 0.62, 0, 0)
+        leftArm.rotation.set(-step * 0.55 - 0.14, 0, 0)
+        rightArm.rotation.set(step * 0.55 - 0.14, 0, 0)
+        rightForearm.rotation.set(-0.2, 0, 0)
+        rightHand.rotation.set(0, 0, 0)
+        updateRageEffects(rage, false, animTick, 0, false)
+        if (w >= 1) walkInActive = false
+        return
+      }
+    }
 
     // Legacy behavior when no plan & no rage is active
     if (!plan && effRage <= 0.02) {
@@ -871,19 +1198,27 @@ export function createPitcherActor(
         rightLeg.rotation.set(0.38 * Math.sin(pitchT * Math.PI), 0, 0)
       } else {
         const aside = clamp((frame.tick - 42) / 36, 0, 1)
+        const battedBack =
+          frame.ballVel !== undefined &&
+          frame.ballVel.z < -4 &&
+          frame.ball.z < -2 &&
+          frame.ball.z > -18 &&
+          Math.abs(frame.ball.x) < 2.2
+        const dodgeDir = frame.ball.x >= 0 ? -1 : 1
+        const skip = battedBack ? smoothstep(frame.ball.z, -2, -11) : 0
         const pIdle = aside >= 1 && !reduced ? Math.sin(animTick * 0.042 + 0.8) * 0.022 : 0
-        root.position.set(-1.55 * aside, 0, -14.05 - 1.15 * aside)
-        root.rotation.set(0, aside * 0.35, 0)
+        root.position.set(-1.55 * aside + dodgeDir * skip * 1.15, skip * 0.14, -14.05 - 1.15 * aside)
+        root.rotation.set(0, aside * 0.35 - dodgeDir * skip * 0.45, 0)
         body.position.set(0, pIdle, 0)
-        body.rotation.set(0.05 * aside, 0, 0)
-        rightArm.rotation.set(-1.48 * (1 - aside) ** 2 - pIdle * 2, 0, 0)
+        body.rotation.set(0.05 * aside, 0, dodgeDir * skip * 0.28)
+        rightArm.rotation.set(-1.48 * (1 - aside) ** 2 - pIdle * 2 - skip * 0.7, 0, skip * 0.5)
         rightForearm.rotation.set(0, 0, 0)
         rightHand.rotation.set(0, 0, 0)
         head.rotation.set(0, 0, 0)
         capGroup.rotation.set(effectiveProfile.capTilt, 0, 0)
-        leftArm.rotation.set(pIdle * 2.0, 0, 0)
-        leftLeg.rotation.set(0, 0, 0)
-        rightLeg.rotation.set(0, 0, 0)
+        leftArm.rotation.set(pIdle * 2.0 - skip * 0.7, 0, -skip * 0.5)
+        leftLeg.rotation.set(-skip * 0.55, 0, 0)
+        rightLeg.rotation.set(skip * 0.55, 0, 0)
       }
       updateRageEffects(0, false, animTick, 0, false)
       return
@@ -1023,9 +1358,85 @@ export function createPitcherActor(
     updateRageEffects(rage, bean, animTick, 0, effRage >= 0.4 && follow < 0.8)
   }
 
-  const aftermath: PitcherActor['aftermath'] = () => {
-    // Extended in Item 5 (stretcher carry / knockdown recovery)
+  const aftermath: PitcherActor['aftermath'] = (_frame, seconds) => {
+    if (!downActive) return
+    if (!downFatal) {
+      updateKnockdown(downAge + seconds)
+      return
+    }
+
+    // Fatal aftermath: cap remains on the mound; two teammates march out, hoist him cleanly and carry him off!
+    updateKnockdown(downAge + Math.min(seconds, 0.5))
+    const begin = 0.45
+    const arrive = 1.15
+    const hoistDone = 1.55
+    const clearDone = 3.35
+
+    if (seconds < begin) {
+      carriers[0].root.visible = carriers[1].root.visible = false
+      return
+    }
+
+    carryOrigin.set(downPos.x + downDir.x * 1.95, 0, downPos.z + downDir.z * 1.95)
+    const carryYaw = Math.atan2(carryExit.x - carryOrigin.x, carryExit.z - carryOrigin.z)
+    const fx = Math.sin(carryYaw)
+    const fz = Math.cos(carryYaw)
+
+    if (seconds >= clearDone) {
+      root.visible = false
+      carriers[0].root.visible = carriers[1].root.visible = false
+      return
+    }
+
+    const jogIn = smoothstep(seconds, begin, arrive)
+    const kneel = smoothstep(seconds, arrive - 0.08, arrive + 0.16) * (1 - smoothstep(seconds, hoistDone - 0.12, hoistDone + 0.08))
+    const lift = smoothstep(seconds, arrive + 0.14, hoistDone)
+    const march = smoothstep(seconds, hoistDone, clearDone)
+
+    // Keep pitcher horizontal at waist height as both teammates carry him off in crisp step
+    carryPos.lerpVectors(carryOrigin, carryExit, march)
+    const stride = reduced ? 0 : Math.sin(seconds * 14)
+    const moving = (seconds < arrive ? 1 - jogIn * 0.2 : march > 0 ? 1 : 0) * (reduced ? 0 : 1)
+    const marchBob = moving * Math.abs(stride) * 0.045
+
+    root.visible = true
+    root.position.set(carryPos.x, lift * 0.86 + marchBob * lift, carryPos.z)
+    root.rotation.set(0, lerp(Math.atan2(downDir.x, downDir.z), carryYaw, smoothstep(seconds, arrive, hoistDone)), 0)
+    poseSprawl(1, 0, 0)
+    // Align shadow cleanly on ground beneath carried body
+    shadow.position.set(0, 0.02 - root.position.y, 0.92)
+    shadow.scale.set(1.5, 2.0, 1)
+
+    // Carrier 0 holds shoulders (front along carryYaw), Carrier 1 holds ankles (rear)
+    for (let i = 0; i < 2; i++) {
+      const c = carriers[i]
+      c.root.visible = true
+      const slotOffset = i === 0 ? 1.85 : -0.35
+      const sideBias = i === 0 ? 0.34 : -0.34
+      const targetX = carryPos.x + fx * slotOffset - fz * sideBias * (1 - lift)
+      const targetZ = carryPos.z + fz * slotOffset + fx * sideBias * (1 - lift)
+      const entryX = carryExit.x + (i === 0 ? -0.6 : 0.6)
+      const entryZ = carryExit.z + (i === 0 ? -0.8 : 0.8)
+      const cx = seconds < arrive ? lerp(entryX, targetX, jogIn) : targetX
+      const cz = seconds < arrive ? lerp(entryZ, targetZ, jogIn) : targetZ
+
+      c.root.position.set(cx, 0, cz)
+      c.root.rotation.y =
+        seconds < arrive
+          ? Math.atan2(targetX - entryX, targetZ - entryZ)
+          : carryYaw
+      const legSwing = moving * stride * (i === 0 ? 0.62 : 0.62)
+      c.body.position.set(0, -kneel * 0.24 + marchBob, 0)
+      c.body.rotation.set(0.1 + kneel * 0.56 + lift * 0.06, 0, 0)
+      c.head.rotation.set(kneel * 0.25, 0, 0)
+      c.leftLeg.rotation.set(legSwing - kneel * 0.45, 0, 0)
+      c.rightLeg.rotation.set(-legSwing + kneel * 0.32, 0, 0)
+      // Professional firm under-arm support grip: front carrier reaches back, rear carrier reaches forward
+      const holdAngle = i === 0 ? 0.58 * lift + kneel * 0.85 : -1.05 * lift - kneel * 0.75
+      c.leftArm.rotation.set(holdAngle - (1 - lift) * legSwing * 0.5, 0, -0.14)
+      c.rightArm.rotation.set(holdAngle + (1 - lift) * legSwing * 0.5, 0, 0.14)
+    }
   }
 
-  return { root, setLook, reset, update, aftermath }
+  return { root, setLook, onHit, reset, update, aftermath }
 }
