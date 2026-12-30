@@ -1501,6 +1501,28 @@ export function beanCall(batter: number, seed: number): string {
   ], seed)
 }
 
+export function beanKill(pitcher: string, batter: number, seed: number): string {
+  const id = pad(batter)
+  return pick([
+    `${pitcher} had kept count and meant the fatal pitch at #${id}.`,
+    `${pitcher} meant that fatal pitch for #${id} after the home runs.`,
+    `${pitcher}'s deliberate fatal beanball answered the homers on #${id}.`,
+    `${pitcher} had marked #${id} for the homers and meant the fatal pitch.`,
+    `Angry about the homers, ${pitcher} threw at #${id} and the result was fatal.`,
+    `${pitcher} had not forgotten the home runs and meant the fatal pitch at #${id}.`,
+    `${pitcher} aimed at #${id} for the homers, and the pitch was fatal.`,
+    `${pitcher} meant to settle the homer count with a fatal pitch at #${id}.`,
+    `A deliberate beanball from ${pitcher} left #${id} deceased after the homers.`,
+    `${pitcher} had been watching #${id} after the homers, and meant the fatal pitch.`,
+    `The fatal pitch at #${id} was no accident, and ${pitcher} had kept count.`,
+    `${pitcher} threw at #${id} on purpose after those home runs, and it was fatal.`,
+    `Procedure noted ${pitcher} meant the fatal beanball at #${id} for the homers.`,
+    `#${id} is deceased after ${pitcher} answered the homers on purpose.`,
+    `The league had the count too, and ${pitcher} meant the fatal pitch at #${id}.`,
+    `${pitcher} had kept the homer book and meant the fatal pitch at #${id}.`,
+  ], seed)
+}
+
 export function dodgeCall(brave: boolean, seed: number): string {
   if (brave) {
     return pick([
