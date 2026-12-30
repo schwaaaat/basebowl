@@ -162,7 +162,7 @@ async function start(){
     $('#channel-note').hidden=now==='on'
   }
   tuner.onclick=()=>{dialog.close();room.open()}
-  let bangs=0, knock:{x:number,y:number}|undefined
+  let bangs=0
   function bang(){
     if(away() || mode!=='result' || !crt.isActive() || signal()!=='off')return
     set.dataset.bangs=String(++bangs)
@@ -453,8 +453,9 @@ async function start(){
     }
     if(pitching && !replaying && !(match && state.over)){
       delete game.dataset.batStep
-      label=idle?'Bowl':'AI batting'
-      hint=idle?(matchMedia('(pointer: coarse)').matches?'Swipe up to bowl · Bend for spin':'Swipe up to bowl · ← → aim · Q / E spin · 1 / 2 / 3 weight · Space bowls'):'Watch the batter'
+      const again=next==='result', touch=matchMedia('(pointer: coarse)').matches
+      label=!idle?'AI batting':!again?'Bowl':state.over?'New inning':state.batter===beforeState.batter?'Next pitch':'Next batter'
+      hint=again?(touch?'Tap to line up your next pitch':'Space lines up your next pitch'):idle?(touch?'Swipe up to bowl · Bend for spin':'Swipe up to bowl · ← → aim · Q / E spin · 1 / 2 / 3 weight · Space bowls'):'Watch the batter'
     }
     scout.hidden=replaying || next==='flight' || (next==='result' && !pitching)
     if(!scout.hidden)scouting(sim.frame)
@@ -471,6 +472,8 @@ async function start(){
     replayTag.hidden=!replaying
     if(next!=='result'){boxEl.hidden=true;replayBtn.hidden=true;highlight.hidden=true;telemetryEl.textContent=''}
     if(next!=='pitch')meterEl.removeAttribute('data-zone')
+    // What the button would throw is always on the lane.
+    if(next==='ready' && pitching)preview(delivery)
   }
   function scouting(f:Frame){
     if(pitching){showDelivery(delivery);return}
@@ -1014,6 +1017,49 @@ async function start(){
     if(document.hidden)motor.stop()
     audio.pause?.(document.hidden || away())
   })
+  /** Rack a fresh pitch after a ruling. False when that opened something else instead. */
+  function nextUp(){
+    if(challenge && progress==='won'){
+      const next=nextChallenge(challenge.id,completed)
+      if(!next){openHelp();return false}
+      challenge=next
+      resetToNewInning()
+      return false
+    }
+    if(match && state.over){advanceHalf();return false}
+    if(state.over || progress!=='continue'){
+      resetToNewInning()
+    }else{
+      if(arcade()){
+        state=fresh()
+        if(duel)box=freshBox()
+        board()
+      }
+      seed=rush?COURSE[rush.shots.length].seed:practice?drillSeed:challenge?challengeSeed(challenge,++attemptPitch):(replay||dailyMode)?seed+1:nextPitch()
+      game.dataset.seed=String(seed)
+      makeSim()
+    }
+    return true
+  }
+  /** Bowling waits at the lane between plays, so the next pitch can be aimed before it is thrown. */
+  function setUp(){
+    if(!pitching || away())return false
+    if(replaying){
+      leaveReplay()
+      contactTick=0
+      change('result')
+    }else if(mode!=='result' || rest<.24)return false
+    if(match && state.over)return false
+    dismissClip()
+    audio.unlock()
+    if(!nextUp())return false
+    input={seed,holdTick:0,releaseTick:null}
+    contactTick=0;remaining=0;freeze=0;coastRemaining=0;boardFlash='';rest=0
+    view.update(sim.frame)
+    change('ready')
+    syncJumbotron()
+    return true
+  }
   function begin(deliverOnly=false,bowl?:PitchDelivery){
     if(away())return false
     dismissClip()
@@ -1057,26 +1103,7 @@ async function start(){
     audio.unlock()
     if(mode==='result'){
       if(!bowl && rest<.24 && contactTick>0)return false
-      if(challenge && progress==='won'){
-        const next=nextChallenge(challenge.id,completed)
-        if(!next){openHelp();return false}
-        challenge=next
-        resetToNewInning()
-        return false
-      }
-      if(match && state.over){advanceHalf();return false}
-      if(state.over || progress!=='continue'){
-        resetToNewInning()
-      }else{
-        if(arcade()){
-          state=fresh()
-          if(duel)box=freshBox()
-          board()
-        }
-        seed=rush?COURSE[rush.shots.length].seed:practice?drillSeed:challenge?challengeSeed(challenge,++attemptPitch):(replay||dailyMode)?seed+1:nextPitch()
-        game.dataset.seed=String(seed)
-        makeSim()
-      }
+      if(!nextUp())return false
     }
     splitSeen=false;liveCoast=false
     view.setPitchPreview(null)
@@ -1179,6 +1206,7 @@ async function start(){
   }
   function adjust(change:Partial<PitchDelivery>){
     if(!canBowl())return
+    if(mode==='result' && !state.over && !setUp())return
     delivery={...delivery,...change}
     showWeights()
     preview(delivery)
@@ -1210,8 +1238,7 @@ async function start(){
   }
   game.onpointerdown=e=>{
     const el=e.target as Element
-    knock=mode==='result' && e.isPrimary && el.closest('.dbl-crt')?{x:e.clientX,y:e.clientY}:undefined
-    if(knock && !pitching){bang();return}
+    if(mode==='result' && e.isPrimary && el.closest('.dbl-crt')){bang();return}
     if(el.closest('#bail')){bail();return}
     if(el.closest('#verdict-actions,#pitch-btn,#weights,#drill'))return
     if(review.active && !reviewTag.hidden && !el.closest('nav')){endReview();return}
@@ -1220,7 +1247,11 @@ async function start(){
     e.preventDefault()
     if(match && state.over && !replaying)return
     if(pitching){
-      if(replaying || el.closest('#swing')){bowl(delivery);return}
+      if(replaying){setUp();return}
+      // From a ruling, any touch goes back to the lane first. A swipe can carry straight on from there.
+      const settled=mode!=='result'
+      if(!settled && !setUp())return
+      if(el.closest('#swing')){if(settled)bowl(delivery);return}
       if(!canBowl() || el.closest('#panel'))return
       swipe=[]
       sample(e)
@@ -1245,13 +1276,12 @@ async function start(){
     if(!pitching){release();return}
     const p=sample(e)
     swipe=[]
-    preview(null)
     if(p)bowl(p)
-    else if(knock && Math.hypot(e.clientX-knock.x,e.clientY-knock.y)<12)bang()
+    else preview(mode==='ready'?delivery:null)
   }
   function cancelInput(){
     pointer=null
-    if(swipe.length){swipe=[];preview(null)}
+    if(swipe.length){swipe=[];preview(mode==='ready'?delivery:null)}
     bail()
   }
   game.onpointercancel=cancelInput
@@ -1288,6 +1318,9 @@ async function start(){
       if(!pitching && (mode==='ready'||mode==='result'||replaying)){
         prevent()
         if(pointer===null)begin(true)
+      }else if(pitching && (replaying||mode==='result')){
+        prevent()
+        if(pointer===null)setUp()
       }
       return
     }
@@ -1295,7 +1328,6 @@ async function start(){
     if(document.activeElement?.matches('nav button:focus-visible,#pitch-btn:focus-visible,#drill button:focus-visible,#verdict-actions button:focus-visible'))return
     prevent()
     if(pointer!==null)return
-    if(pitching){bowl(delivery);return}
     if(replaying){
       leaveReplay()
       contactTick=0
@@ -1306,6 +1338,7 @@ async function start(){
       syncJumbotron(lastBoardTitle||undefined,lastBoardDetail||undefined)
       return
     }
+    if(pitching){if(mode==='result')setUp();else bowl(delivery);return}
     if(mode==='ready'||mode==='result'){nudgePitch();return}
     begin()
   }

@@ -47,6 +47,11 @@ const game=(page:Page)=>page.locator('#game')
 /** Let one pitch run to its ruling without touching anything else. */
 async function onePitch(page:Page,key:'Space'|'Enter'){
   await advance(page,400)
+  if(key==='Space' && await game(page).getAttribute('data-mode')==='result'){
+    // The first press goes back to the lane. The second one throws.
+    await page.keyboard.press('Space')
+    await expect(game(page)).toHaveAttribute('data-mode','ready')
+  }
   await page.keyboard.press(key)
   await page.evaluate(()=>{
     const el=document.querySelector<HTMLElement>('#game')!
@@ -131,6 +136,70 @@ test('a homer can bring on the mercy rule, and runs that land afterwards reach t
   await expect(page.locator('#ruling')).toContainText(String(await page.locator('#runs').textContent()))
   await page.keyboard.press('Enter')
   await expect(page.locator('#target')).toHaveText('▲ 2 of 3')
+})
+
+test.describe('bowling waits at the lane between plays',()=>{
+  // Two plays at most in each, so three outs can never end the half first.
+  const mode=(page:Page,m:string)=>expect(game(page)).toHaveAttribute('data-mode',m)
+  const ruling=async(page:Page)=>{
+    await mode(page,'pitch')
+    for(let n=0;n<60 && await game(page).getAttribute('data-mode')!=='result';n++)await advance(page,1500)
+    await mode(page,'result')
+    await advance(page,1500)
+  }
+  test.beforeEach(async({page})=>{
+    await open(page,'?mode=game',{'dbl.gameLength':'3','dbl.gameLevel':'1'})
+    await expect(page.locator('#swing span')).toHaveText('Bowl')
+    await page.keyboard.press('Space')
+    await ruling(page)
+  })
+  test('the button leaves the ruling and does not throw',async({page})=>{
+    const label=page.locator('#swing span'), read=page.locator('#scout')
+    await expect(label).toHaveText(/^Next (batter|pitch)$/)
+    const score=await page.locator('.score').textContent()
+    await page.locator('#swing').click()
+    await mode(page,'ready')
+    await expect(page.locator('#verdict')).toBeHidden()
+    await expect(label).toHaveText('Bowl')
+    await advance(page,5000)
+    await mode(page,'ready')
+    expect(await page.locator('.score').textContent()).toBe(score)
+    await page.keyboard.press('ArrowLeft')
+    await page.keyboard.press('Digit3')
+    await expect(read).toContainText('16 lb')
+    await expect(read).toContainText('Aim L 0.10')
+    await page.locator('#swing').click()
+    await ruling(page)
+    await expect(page.locator('#telemetry')).toContainText('Aim L 0.10')
+  })
+  for(const [name,back,shows] of [
+    ['an aim key',(p:Page)=>p.keyboard.press('ArrowLeft'),'Aim L 0.10'],
+    ['a weight',(p:Page)=>p.locator('#weights button').first().click(),'8 lb'],
+    ['Enter',(p:Page)=>p.keyboard.press('Enter'),'Aim 0'],
+    ['a tap on the grass',(p:Page)=>p.mouse.click(640,300),'Aim 0'],
+  ] as const)test(name+' goes back to the lane without throwing',async({page})=>{
+    await back(page)
+    await mode(page,'ready')
+    await expect(page.locator('#scout')).toContainText(shows)
+    await advance(page,3000)
+    await mode(page,'ready')
+  })
+  test('one swipe can still line up and throw',async({page})=>{
+    await page.mouse.move(640,420)
+    await page.mouse.down()
+    await mode(page,'ready')
+    for(let i=1;i<=8;i++){await page.mouse.move(640+i*3,420-i*25);await page.waitForTimeout(8)}
+    await mode(page,'ready')
+    await page.mouse.up()
+    await ruling(page)
+    // Leaving a replay lines up too.
+    if(await page.locator('#replay').isVisible()){
+      await page.locator('#replay').click()
+      await mode(page,'pitch')
+      await page.mouse.click(640,300)
+      await mode(page,'ready')
+    }
+  })
 })
 
 test('the cap limits who you face, saves, and trims the opponent list',async({page})=>{

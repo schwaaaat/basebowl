@@ -278,6 +278,8 @@ This applies off real pitchers, in Bat and Full Game. Practice, Rack Rush, 2P Du
 - The aim arrow swept through a band while the ball went to the rack, up to 19° apart. It now holds on the rack, within 7°.
 - The outer ticks of a lit band could miss or fly over the rack. Off a real pitcher, 3101 of 3101 lit release ticks now go where the light says (2992 before), and 3698 of 3698 across all five pitch types. Pitches at the batter are left out, because those are for dodging. A gold swing under 80% power still drops short.
 
+**Aiming between pitches, 2026-12-30.** Justin could not aim any pitch after the first in a Full Game. The ruling covered the lane and its only button threw the ball. Bowling now goes back to the lane first (`setUp` in `src/main.ts`), in Full Game and in Pitch. The button, a tap, Space, Enter, an aim key, a weight or leaving a replay all line up the next pitch, and none of them throw. The aim line shows what Bowl would throw. One swipe from the ruling still lines up and throws.
+
 **Channel 07 screening room.** All 197 shorts play inside the game from `channel.html` in a frame (`src/screening.ts`, `src/channelPlayer.ts`). It is locked until somebody finds it and solves it (`src/channelLock.ts`). Game modes carries the hint. The answers are only in the lock and in `browser/screening.spec.ts`. Once solved it is on the title screen and in Game modes. That spec opens and solves it by keyboard and by touch, and checks every control at seven sizes from 320×568 to 1280×800. It passes on Chrome, WebKit and Firefox. A browser without `AudioContext` used to refuse to pitch at all. It now plays silently.
 
 **Not verified.** Physical phones, real Safari, the 3D park on Firefox and WebKit, sound by ear, and difficulty with human players.

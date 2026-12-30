@@ -23,7 +23,7 @@ Use the mode button at the top right in the park. Switching modes starts a new g
 - **Rack Rush** gives you ten balls. Safe scores 10, clearing the rack scores 20 and a homer scores 15. Reaching the called base adds 10 before multiplying the shot by up to three for consecutive calls. An off-target result breaks the chain.
 - **2P Duel** alternates players on one device. Both face the same five deliveries with separate Rack Rush scores and streaks.
 - **Challenges** has eight drills and seven situations in The Long Ninth. A win offers the next unfinished goal.
-- **Pitch** puts you on the mound against an AI batter. Swipe to bowl or use left and right to aim, Q and E for spin, 1–3 for weight and Space to deliver.
+- **Pitch** puts you on the mound against an AI batter. Swipe to bowl or use left and right to aim, Q and E for spin, 1–3 for weight and Space to deliver. After each play the first tap or press goes back to the lane, so every pitch can be aimed.
 
 On a standard controller use X to pitch, A to swing, sprint, dive or bowl, B to bail, Y to replay, and Start for modes. In Pitch, use the directional pad for aim and weight and the bumpers for spin.
 
