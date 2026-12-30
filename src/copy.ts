@@ -1,4 +1,5 @@
-import type {BallWeight, Base, PitchZone, Play, Result, Shift} from './contracts'
+import type {BallWeight, Base, Level, PitchZone, Play, Result, Shift, Stuff} from './contracts'
+import {LEVELS} from './contracts'
 
 const BASE = ['', 'first', 'second', 'third'] as const
 
@@ -1306,4 +1307,370 @@ export function lightShatterCall(towerName: string, brokenCount: number, seed?: 
     `Roy Hobbs territory in ${towerName}. Fifty-five bulbs converted to confetti. +3 bonus.`,
     `${towerName} tower dark. Management classifies falling tungsten as an ambiance upgrade. +3 bonus.`,
   ], n)
+}
+
+const STUFF_NAME: Record<Stuff, string> = {
+  fastball: 'fastball',
+  changeup: 'changeup',
+  curve: 'curve',
+  slider: 'slider',
+  stall: 'stall',
+}
+
+function levelName(level: Level) {
+  return LEVELS[level] ?? LEVELS[0]
+}
+
+function ordinal(n: number) {
+  const v = Math.max(0, n | 0)
+  const teen = v % 100
+  if (teen >= 11 && teen <= 13) return `${v}th`
+  if (v % 10 === 1) return `${v}st`
+  if (v % 10 === 2) return `${v}nd`
+  if (v % 10 === 3) return `${v}rd`
+  return `${v}th`
+}
+
+function halfName(half: 'top' | 'bottom') {
+  return half === 'bottom' ? 'bottom' : 'top'
+}
+
+/** Forty alley surnames with initials. Original staff, not a real roster. */
+export const PITCHER_NAMES = [
+  'R. Dunleavy',
+  'M. Skovran',
+  'T. Pell',
+  'J. Harrow',
+  'D. Kowal',
+  'B. Rennick',
+  'C. Voss',
+  'A. Lentz',
+  'P. Gorski',
+  'H. Mullen',
+  'S. Brubaker',
+  'W. Tkach',
+  'F. Odell',
+  'L. Pender',
+  'N. Krupa',
+  'E. Sotak',
+  'G. Wenzel',
+  'K. Duda',
+  'R. Mabry',
+  'T. Holveck',
+  'J. Pruitt',
+  'M. Zeller',
+  'D. Fenwick',
+  'B. Ostrow',
+  'C. Lapp',
+  'A. Novak',
+  'P. Rudd',
+  'H. Sipe',
+  'S. Colvin',
+  'W. Dreher',
+  'F. Banas',
+  'L. Keough',
+  'N. Palko',
+  'E. Trask',
+  'G. Mertz',
+  'K. Hoban',
+  'R. Stoltz',
+  'T. Ivey',
+  'J. Cermak',
+  'M. Ullman',
+] as const
+
+export function pitchCall(stuff: Stuff, level: Level, seed: number): string {
+  const pitch = STUFF_NAME[stuff] ?? 'offering'
+  const grade = levelName(level)
+  return pick([
+    `The ${grade} arm offers a ${pitch}.`,
+    `A ${pitch} is on the way from a ${grade} pitcher.`,
+    `${grade} delivery of a ${pitch} is entered without comment.`,
+    `The book lists this offering as a ${pitch}.`,
+    `${pitch[0]!.toUpperCase()}${pitch.slice(1)} from the ${grade} chair.`,
+    `The ${grade} arm has declared a ${pitch}.`,
+    `This pitch is a ${pitch} thrown at ${grade} pace.`,
+    `The ${grade} pitcher has chosen the ${pitch}.`,
+    `The lane is set for a ${pitch} at ${grade} grade.`,
+    `A ${pitch} leaves the hand on ${grade} work.`,
+  ], seed)
+}
+
+export function pitcherIntro(name: string, number: number, level: Level, seed: number): string {
+  const id = pad(number)
+  const grade = levelName(level)
+  return pick([
+    `${name}, number ${id}, takes the rubber at ${grade} grade.`,
+    `Now pitching ${name}, number ${id}, listed ${grade}.`,
+    `${name} enters wearing ${id} and carded as ${grade}.`,
+    `The staff sends ${name}, number ${id}, a ${grade} arm.`,
+    `${name} of the ${grade} chair, number ${id}, has the ball.`,
+    `The change is complete with ${name}, number ${id}, ${grade}.`,
+    `${name} walks in at ${grade} pace wearing number ${id}.`,
+    `On the rubber is ${name}, number ${id}, ${grade} as filed.`,
+    `The league introduces ${name}, number ${id}, ${grade}.`,
+    `${name}, number ${id}, will work this half at ${grade}.`,
+    `A ${grade} assignment goes to ${name} wearing ${id}.`,
+    `${name} is announced at number ${id} and grade ${grade}.`,
+  ], seed)
+}
+
+export function pitcherAngry(name: string, batter: number, homers: number, seed: number): string {
+  const id = pad(batter)
+  const n = Math.max(0, homers | 0)
+  const times = n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`
+  return pick([
+    `${name} has noticed that batter ${id} has homered ${times}.`,
+    `The arm is watching batter ${id} after ${n} home runs.`,
+    `${name} keeps a book on batter ${id} after ${n} home runs.`,
+    `Staff notes ${name} is displeased with batter ${id} and ${n} homers.`,
+    `${name} has seen batter ${id} go deep ${times} and has not forgotten.`,
+    `Pitcher ${name} has marked batter ${id} for ${n} home runs.`,
+    `${name} looks in at batter ${id} with a homer count of ${n}.`,
+    `Anger is on the card for ${name} versus batter ${id} after ${n} homers.`,
+    `${name} remembers ${times} going deep from batter ${id}.`,
+    `The league records ${name} watching batter ${id} after ${n} homers.`,
+    `${name} has not forgotten batter ${id} and those ${n} home runs.`,
+    `A temper is filed for ${name} versus batter ${id} with ${n} homers.`,
+  ], seed)
+}
+
+export function beanCall(batter: number, seed: number): string {
+  const id = pad(batter)
+  return pick([
+    `The pitch is aimed at batter ${id} and a bail remains available.`,
+    `Batter ${id} is the target and the league still allows a bail.`,
+    `This one is inside and at the body of batter ${id}.`,
+    `This offering is thrown at batter ${id} rather than the plate.`,
+    `Batter ${id} faces a pitch with no interest in the strike zone.`,
+    `The arm has chosen batter ${id} rather than the strike zone.`,
+    `A beanball is declared toward batter ${id} with lean or leave.`,
+    `Batter ${id} is in the path of a pitch not seeking a strike.`,
+    `The league notes that this one is thrown at batter ${id}.`,
+    `Thrown at batter ${id}, with a bail still on the card.`,
+  ], seed)
+}
+
+export function dodgeCall(brave: boolean, seed: number): string {
+  if (brave) {
+    return pick([
+      'The batter held and the pitch went by for a ball.',
+      'A late lean off the ball charges no strike.',
+      'The offering missed the body and the count does not move.',
+      'Brave and still standing, the batter takes a ball.',
+      'The batter stayed while the ball did not, so no strike.',
+      'The brave bail meets empty air and is entered as a ball.',
+      'The pitch passed, the batter remains, and a ball is entered.',
+      'The box was held, the pitch was lost, and the call is ball.',
+      'A close miss of the uniform leaves the count unchanged.',
+      'The ball went by the ear and is called a ball.',
+      'A brave lean and empty air put a ball on the board.',
+      'The batter did not leave and the pitch did, for a ball.',
+    ], seed)
+  }
+  return pick([
+    'The batter left early and the pitch is still a ball.',
+    'An early bail charges no strike on the leave.',
+    'The box was vacated and the pitch is entered as a ball.',
+    'An early exit from the pitch leaves the count where it was.',
+    'The batter stepped off and the rule still calls it a ball.',
+    'Leaving before the break still makes the pitch a ball.',
+    'An early lean away is followed by no strike.',
+    'The batter declined the lane and a ball is recorded.',
+    'The bail came soon and the offering is a ball.',
+    'The plate was empty and a ball is calmly entered.',
+    'An early departure from the box is still a ball.',
+    'The batter was gone and the pitch missed for a ball.',
+  ], seed)
+}
+
+export function popupCall(seed: number): string {
+  return pick([
+    'The popup never troubled a rack and is an out.',
+    'A high drive consulted no timber and is an out.',
+    'The shot went skyward, stayed unemployed, and is an out.',
+    'The popup stayed in fair air and is entered as an out.',
+    'The ball climbed, found no rack, and is an out.',
+    'Skyed contact left the pins unrequired and is an out.',
+    'A popup is entered and the defense may sit.',
+    'High, short, and harmless to every pin, the play is an out.',
+    'The drive never arrived at a rack and is an out.',
+    'The ball was popped into the lights and is an out.',
+  ], seed)
+}
+
+export function pitcherDownCall(name: string, fatal: boolean, seed: number): string {
+  if (fatal) {
+    return pick([
+      `${name} is down and deceased, and the staff will proceed.`,
+      `The comebacker found ${name} and a fatality is noted.`,
+      `${name} was hit on the rubber and is deceased.`,
+      `Pitcher ${name} is deceased and procedure follows.`,
+      `The line drive retired ${name} permanently.`,
+      `${name} will not finish the pitch after a recorded death.`,
+      `A fatal return struck ${name} and the book is applied.`,
+      `${name} is deceased on the mound while play holds.`,
+      `The league records the death of pitcher ${name}.`,
+      `${name} took the ball back and the cap is collected.`,
+      `A fatal comebacker to ${name} means the staff will be adjusted.`,
+      `${name} is deceased and the next arm will be named.`,
+    ], seed)
+  }
+  return pick([
+    `${name} is down on the rubber and play is delayed.`,
+    `The comebacker knocked ${name} off the mound.`,
+    `${name} was hit and is receiving attention.`,
+    `Pitcher ${name} is down while the staff is checking.`,
+    `${name} took the return and is on the dirt.`,
+    `A line drive found ${name} and the arm is down.`,
+    `${name} is off the rubber while medical staff attends.`,
+    `Pitcher ${name} is down and procedure pauses.`,
+    `${name} absorbed the shot and status is being taken.`,
+    `${name} is down while the league waits for a ruling.`,
+    `A comebacker to ${name} has left the mound occupied.`,
+    `${name} was struck and is not yet cleared.`,
+  ], seed)
+}
+
+export function pitcherObituary(name: string, number: number, gamesWorked: number, seed: number): string {
+  const id = pad(number)
+  const games = Math.max(0, gamesWorked | 0)
+  return pick([
+    `${name}, number ${id}, worked ${games} games and the staff proceeds.`,
+    `The obituary for ${name}, number ${id}, lists ${games} games on the card.`,
+    `${name} is deceased after ${games} games and the next arm follows.`,
+    `The league notes ${name}, number ${id}, and ${games} games worked.`,
+    `${name} will not pitch again after ${games} games worked.`,
+    `The staff ledger closes ${name}, number ${id}, at ${games} games.`,
+    `A brief silence for ${name} follows ${games} games on the book.`,
+    `${name}, number ${id}, is entered among the deceased.`,
+    `Pitcher ${name} finished at ${games} games and procedure holds.`,
+    `Notice is entered for ${name}, number ${id}, after ${games} games.`,
+    `The rubber is empty of ${name} after ${games} filed games.`,
+    `${name} worked ${games} games and the league continues in order.`,
+  ], seed)
+}
+
+export function pitchingChange(outName: string, inName: string, fatal: boolean, seed: number): string {
+  if (fatal) {
+    return pick([
+      `${outName} is deceased and ${inName} takes the ball.`,
+      `After the fatality, ${inName} replaces ${outName}.`,
+      `${inName} enters because ${outName} will not return.`,
+      `The staff retires ${outName} and ${inName} is next.`,
+      `${outName} is gone and ${inName} walks to the rubber.`,
+      `The fatal change sends ${outName} out and ${inName} in.`,
+      `${inName} inherits the ball from ${outName}.`,
+      `Procedure replaces ${outName} with ${inName}.`,
+      `${outName} is off the staff and ${inName} is announced.`,
+      `The book sends ${inName} in for ${outName}.`,
+      `${inName} takes over after ${outName} is deceased.`,
+      `A new arm, ${inName}, follows ${outName}.`,
+    ], seed)
+  }
+  return pick([
+    `${outName} is relieved and ${inName} takes the ball.`,
+    `The pitching change sends ${outName} out and ${inName} in.`,
+    `${inName} replaces ${outName} on the rubber.`,
+    `The staff lifts ${outName} and ${inName} enters.`,
+    `${outName} walks off and ${inName} has the ball.`,
+    `A change is entered with ${inName} for ${outName}.`,
+    `${inName} comes on because ${outName} is finished.`,
+    `The league sends ${inName} in to relieve ${outName}.`,
+    `${outName} is done for the half and ${inName} works.`,
+    `Reliever ${inName} takes over from ${outName}.`,
+    `${inName} is announced in place of ${outName}.`,
+    `The ball moves from ${outName} to ${inName}.`,
+  ], seed)
+}
+
+export function sideChange(half: 'top' | 'bottom', inning: number, awayRuns: number, homeRuns: number, seed: number): string {
+  const side = halfName(half)
+  const Side = `${side[0]!.toUpperCase()}${side.slice(1)}`
+  const inn = ordinal(inning)
+  const away = Math.max(0, awayRuns | 0)
+  const home = Math.max(0, homeRuns | 0)
+  return pick([
+    `${Side} of the ${inn}, visitors ${away}, home ${home}.`,
+    `We turn to the ${side} of the ${inn} at ${away} to ${home}.`,
+    `The side change opens the ${side} of the ${inn} at ${away}-${home}.`,
+    `The ${side} half of the ${inn} begins at ${away} and ${home}.`,
+    `The ${inn} inning ${side} half starts with visitors ${away} and home ${home}.`,
+    `Now the ${side} of the ${inn}, with the board at ${away}-${home}.`,
+    `The sides switch to the ${side} of the ${inn} at ${away} to ${home}.`,
+    `The book opens the ${side} of the ${inn} at ${away}-${home}.`,
+    `${Side} of the ${inn}, with the score ${away} to ${home}.`,
+    `The half is over and the ${side} of the ${inn} starts at ${away}-${home}.`,
+    `Play moves to the ${side} of the ${inn} with the score ${away} to ${home}.`,
+    `The ${inn} continues in the ${side} at ${away} against ${home}.`,
+  ], seed)
+}
+
+export function walkoffCall(runs: number, seed: number): string {
+  const n = Math.max(0, runs | 0)
+  const tally = n === 1 ? 'one run' : `${n} runs`
+  return pick([
+    `The walkoff scores ${tally} for the home side and ends the game.`,
+    `The winning run is in on a walkoff worth ${tally}.`,
+    `Home scores ${tally} and the book closes the game.`,
+    `A walkoff is entered after ${tally} finished it.`,
+    `The game ends on a walkoff worth ${tally}.`,
+    `Home needed ${tally} and has them on the walkoff.`,
+    `The walkoff is recorded after the last play scored ${tally}.`,
+    `The park may empty after a walkoff worth ${tally}.`,
+    `The final play is a walkoff worth ${tally} for the home side.`,
+    `The home half ends the game with ${tally}.`,
+  ], seed)
+}
+
+export function extraInnings(inning: number, seed: number): string {
+  const inn = ordinal(inning)
+  return pick([
+    `The game is tied and extra innings begin with the ${inn}.`,
+    `Regulation is complete and the league will play the ${inn}.`,
+    `The score is tied after nine and the ${inn} inning is ordered.`,
+    `Extras are on and the book opens the ${inn}.`,
+    `No winner yet, so procedure continues into the ${inn}.`,
+    `The score is level and extra work starts in the ${inn}.`,
+    `The tied game moves to extra innings and the ${inn}.`,
+    `The league extends play into the ${inn} inning.`,
+    `Nine were not enough and the ${inn} is underway.`,
+    `Extras are declared and the ${inn} inning follows.`,
+  ], seed)
+}
+
+export function gameOver(won: boolean, forRuns: number, againstRuns: number, dead: number, seed: number): string {
+  const us = Math.max(0, forRuns | 0)
+  const them = Math.max(0, againstRuns | 0)
+  const gone = Math.max(0, dead | 0)
+  if (won) {
+    return pick([
+      `The game is won ${us} to ${them} with ${gone} deceased.`,
+      `The win is entered at ${us}-${them} with ${gone} dead on the card.`,
+      `The final is a win at ${us} to ${them} with ${gone} deaths recorded.`,
+      `Won ${us} to ${them}, and the book also lists ${gone} deceased.`,
+      `Victory at ${us}-${them} leaves ${gone} names in the ledger.`,
+      `The game is won ${us} to ${them} and ${gone} are deceased.`,
+      `The win is ${us} runs to ${them} with ${gone} deceased by rule.`,
+      `The book closes as a win at ${us}-${them} with memorial count ${gone}.`,
+      `The winner has ${us}, the loser ${them}, and the dead number ${gone}.`,
+      `A win is filed at ${us} to ${them} with the dead numbering ${gone}.`,
+      `Game over is a win at ${us}-${them} with ${gone} deceased.`,
+      `The league records a ${us} to ${them} win and ${gone} deaths.`,
+    ], seed)
+  }
+  return pick([
+    `The game is lost ${us} to ${them} with ${gone} deceased.`,
+    `The loss is entered at ${us}-${them} with ${gone} dead on the card.`,
+    `The final is a loss at ${us} to ${them} with ${gone} deaths recorded.`,
+    `Lost ${us} to ${them}, and the book also lists ${gone} deceased.`,
+    `Defeat at ${us}-${them} leaves ${gone} names in the ledger.`,
+    `The game is lost ${us} to ${them} and ${gone} are deceased.`,
+    `The loss is ${us} runs to ${them} with ${gone} deceased by rule.`,
+    `The book closes as a loss at ${us}-${them} with memorial count ${gone}.`,
+    `The losing side has ${us}, the winner ${them}, and the dead number ${gone}.`,
+    `A loss is filed at ${us} to ${them} with the dead numbering ${gone}.`,
+    `Game over is a loss at ${us}-${them} with ${gone} deceased.`,
+    `The league records a ${us} to ${them} loss and ${gone} deaths.`,
+  ], seed)
 }
