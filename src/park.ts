@@ -1487,9 +1487,9 @@ export function createPark(low: boolean): Park {
   const ump = createHumanoidRig(reg,textures,{
     role:'umpire', jersey:0x152537,pants:0x454e59,cap:0x0d1828,accent:0xeff0da,skin:0xb97250,
   },low)
-  // Positioned well behind home plate so the low ready-screen camera never puts him over the plate bands or tabs.
-  const UMP_HOME_X = -0.12
-  const UMP_HOME_Z = 5.25
+  // Positioned behind left-back home plate in a low crouch so all 5 plate band labels (3B, HR, 2B, HR, 1B) stay clear at 1280x800 and 390x844.
+  const UMP_HOME_X = -0.92
+  const UMP_HOME_Z = 5.85
   ump.root.position.set(UMP_HOME_X,0,UMP_HOME_Z)
   ump.root.rotation.y = Math.PI
   ump.leftLeg.position.x = -.24
@@ -1500,6 +1500,8 @@ export function createPark(low: boolean): Park {
     const grief = call === 'death' ? T.MathUtils.smoothstep(seconds,0,.58) : 0
     const point = call === 'whiff' || call === 'taken' || call === 'foul' || call === 'out'
       ? T.MathUtils.smoothstep(seconds,0,.154) : 0
+    const stand = result ? T.MathUtils.smoothstep(seconds, 0, .18) : 0
+    const crouch = 1 - stand
     if (call === 'death') {
       ump.root.position.x = T.MathUtils.lerp(UMP_HOME_X, 0.28, grief)
       ump.root.position.z = T.MathUtils.lerp(UMP_HOME_Z, 3.45, grief)
@@ -1508,10 +1510,14 @@ export function createPark(low: boolean): Park {
       ump.root.position.z = UMP_HOME_Z
       ump.root.rotation.y = Math.PI
     }
-    ump.body.rotation.z = result ? 0 : .038*Math.sin(seconds*3.3)
-    ump.head.rotation.x = .13+grief*.65
-    ump.rightArm.rotation.set(-.19-point*1.34-grief*1.11,0,point*.51-grief*.58)
-    ump.leftArm.rotation.x = -.18-point*.59
+    ump.body.position.y = -0.10 * crouch
+    ump.body.rotation.x = 0.28 * crouch
+    ump.body.rotation.z = result ? 0 : .032*Math.sin(seconds*3.3)
+    ump.leftLeg.rotation.set(-0.34 * crouch, 0, -0.34 * crouch)
+    ump.rightLeg.rotation.set(-0.34 * crouch, 0, 0.34 * crouch)
+    ump.head.rotation.x = .13 - .24 * crouch + grief*.65
+    ump.rightArm.rotation.set(-.42*crouch-.19*stand-point*1.34-grief*1.11,0,point*.51-grief*.58)
+    ump.leftArm.rotation.x = -.42*crouch-.18*stand-point*.59
     // Move the same cap between head and breast pocket.
     const parent = grief > 0 ? ump.body : ump.head
     if (ump.hat.parent !== parent) parent.add(ump.hat)
