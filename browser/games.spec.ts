@@ -61,6 +61,24 @@ async function onePitch(page:Page,key:'Space'|'Enter'){
   // Homers keep paying while the ball bounces.
   await advance(page,6500)
 }
+/** Bat one pitch by the same prompts a player reads. */
+async function hit(page:Page,goal:'HR'|'2B'){
+  await page.evaluate(goal=>{
+    const q=(s:string)=>document.querySelector<HTMLElement>(s)!,by=(window as unknown as Hand).framesBy
+    const key=(type:string,code:string)=>document.body.dispatchEvent(new KeyboardEvent(type,{code,key:code==='Space'?' ':code,bubbles:true}))
+    by(400);key('keydown','Enter');key('keyup','Enter')
+    let held=false,done=false,lit=0
+    for(let i=0;i<900 && q('#game').dataset.mode!=='result';i++){
+      by(16)
+      const cue=q('#cue').textContent??'',tone=q('#cue').dataset.tone
+      if(!done && tone==='danger' && /now/i.test(cue)){key('keydown','ArrowUp');key('keyup','ArrowUp');done=true}
+      if(!held && !done && tone==='now'){key('keydown','Space');held=true}
+      // The band lights up at its early edge. Wait for the middle of it.
+      if(held && !done && cue.includes(goal+' · Release') && ++lit>(goal==='HR'?1:7)){key('keyup','Space');done=true}
+    }
+    if(held && !done)key('keyup','Space')
+  },goal)
+}
 const button=(page:Page)=>page.locator('#pitch-btn span')
 const overlap=(page:Page,a:string,b:string)=>page.evaluate(([a,b])=>{
   const [p,q]=[a,b].map(s=>document.querySelector(s!)!.getBoundingClientRect()) as [DOMRect,DOMRect]
@@ -111,21 +129,7 @@ test('a homer can bring on the mercy rule, and runs that land afterwards reach t
   for(let n=0;n<40 && !(await page.locator('.line').isVisible());n++){
     // Doubles first, so the homer that ends it still has floodlights to break. Reads the same prompts a player does.
     const goal=Number(await page.locator('#runs').textContent())>=8?'HR':'2B'
-    await page.evaluate(goal=>{
-      const q=(s:string)=>document.querySelector<HTMLElement>(s)!,by=(window as unknown as Hand).framesBy
-      const key=(type:string,code:string)=>document.body.dispatchEvent(new KeyboardEvent(type,{code,key:code==='Space'?' ':code,bubbles:true}))
-      by(400);key('keydown','Enter');key('keyup','Enter')
-      let held=false,done=false,lit=0
-      for(let i=0;i<900 && q('#game').dataset.mode!=='result';i++){
-        by(16)
-        const cue=q('#cue').textContent??'',tone=q('#cue').dataset.tone
-        if(!done && tone==='danger' && /now/i.test(cue)){key('keydown','ArrowUp');key('keyup','ArrowUp');done=true}
-        if(!held && !done && tone==='now'){key('keydown','Space');held=true}
-        // The band lights up at its early edge. Wait for the middle of it.
-        if(held && !done && cue.includes(goal+' · Release') && ++lit>(goal==='HR'?1:7)){key('keyup','Space');done=true}
-      }
-      if(held && !done)key('keyup','Space')
-    },goal)
+    await hit(page,goal)
     ruled=Number(await page.locator('#runs').textContent())
     await advance(page,6500)
   }
@@ -249,6 +253,27 @@ test.describe('the end of an inning on the mound',()=>{
       await expect(button(page)).toHaveText('Batter up')
       await expect(page.locator('#replay')).toBeVisible()
     })
+})
+
+test('broken floodlights come back on by themselves',async({page})=>{
+  await open(page,'?mode=bat',{'dbl.pitcherCap':'0'},.37)
+  const dark=async()=>{
+    await page.locator('#modes').click()
+    const shown=await page.locator('#clear-stands').isVisible() && /light/i.test((await page.locator('#clear-stands').textContent())!)
+    await page.keyboard.press('Escape')
+    return shown
+  }
+  let broke=false
+  for(let n=0;n<45 && !broke;n++){
+    await hit(page,'HR')
+    await advance(page,6500)
+    broke=/lights out|blackout/i.test((await page.locator('#headline').textContent())!)
+  }
+  expect(broke).toBe(true)
+  expect(await dark()).toBe(true)
+  // Pitches watched go by are enough. Nobody has to open the menu.
+  for(let n=0;n<26 && await dark();n++)await onePitch(page,'Enter')
+  expect(await dark()).toBe(false)
 })
 
 test('the cap limits who you face, saves, and trims the opponent list',async({page})=>{

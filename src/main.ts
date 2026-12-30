@@ -1,3 +1,4 @@
+import {groundsCrew} from './crew'
 import css from './style.css?inline'
 document.head.appendChild(document.createElement('style')).textContent=css
 import { CONTACT,HZ,LEVELS,PITCH_RATE,STADIUM_LIGHTS,type Level,type PitchPlan,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
@@ -212,7 +213,7 @@ async function start(){
       if(cue==='miss'||cue==='whiff'||cue==='safe')return
     }
     crt.play(cue,{seed,count:cue==='lightOut'?outLights().size:count,subtitle:cue==='split'?splitLabel+' · DAD KEPT THE HOUSE'
-      :cue==='lightOut'?(outLights().size>=4?'ALL 4 TOWERS DESTROYED · +8 BONUS':'FLOODLIGHT SHATTERED · +3 BONUS')
+      :cue==='lightOut'?(outLights().size>=4?'ALL 4 TOWERS DESTROYED':'FLOODLIGHT SHATTERED')+' · +'+lightAward+' BONUS'
       :cue==='cleanExit'?'PARKING LOT TOTALED · AIM FOR LIGHTS'
       :cue==='fielderDown'?'NO SPARE ATTEMPT FORTHCOMING'
       :cue==='homer'?count ? count+' DOWN · '+(count===1?'SINGLE SEAT AVAILABLE':'GROUP RATE STILL APPLIES'):'THE NET WAS AN ADD-ON'
@@ -252,6 +253,14 @@ async function start(){
   const brokenLights=new Set<number>()
   const arcadeLights=new Set<number>()
   const outLights=()=>arcade()?arcadeLights:brokenLights
+  const crew=groundsCrew()
+  let relit:string|undefined, blackedOut=false, lightAward=3
+  /** A tower came back on. The park shows it now and the big board says so with the next pitch. */
+  function repaired(tower:number|undefined){
+    if(tower===undefined)return
+    relit=(STADIUM_LIGHTS[tower]?.name??'Outfield').toUpperCase()+' TOWER REPAIRED'
+    view.setBrokenLights(outLights())
+  }
   let diehardBonus=0,liveCoast=false,combo=0,lastReplayable=false
   let inningFanKills=0,inningBestCombo=0,inningFanBonus=0,inningLightsBroken=0,inningPitchK=0,inningPitchOuts=0
   let delivery:PitchDelivery={weight:12,speed:1,spin:0,aimX:0}
@@ -869,6 +878,8 @@ async function start(){
     replaying=false;replayCoasting=false;replayCoastElapsed=0;liveCoast=false;pointer=null;swipe=[]
     arcadeSeats.clear()
     arcadeLights.clear()
+    relit=undefined;blackedOut=false
+    repaired(crew.inning(brokenLights))
     progress='continue';attemptPitch=0;reel=freshReel();diehardBonus=0
     inningFanKills=0;inningBestCombo=0;inningFanBonus=0;inningLightsBroken=0;inningPitchK=0;inningPitchOuts=0
     state=challenge?createChallengeInning(challenge):match?openHalf(match):fresh()
@@ -1044,7 +1055,7 @@ async function start(){
         state=fresh()
         if(duel)box=freshBox()
         board()
-      }
+      }else repaired(crew.pitch(brokenLights))
       seed=rush?COURSE[rush.shots.length].seed:practice?drillSeed:challenge?challengeSeed(challenge,++attemptPitch):(replay||dailyMode)?seed+1:nextPitch()
       game.dataset.seed=String(seed)
       makeSim()
@@ -1066,7 +1077,7 @@ async function start(){
     contactTick=0;remaining=0;freeze=0;coastRemaining=0;boardFlash='';rest=0
     view.update(sim.frame)
     change('ready')
-    syncJumbotron()
+    syncJumbotron(relit&&'LIGHTS BACK ON',relit)
     return true
   }
   function begin(deliverOnly=false,bowl?:PitchDelivery):boolean{
@@ -1137,7 +1148,8 @@ async function start(){
     fielderKnocked=false;corpseHitBase=undefined;smoothFlightRate=1
     view.update(sim.frame)
     if(!pitching)meter(sim.frame)
-    syncJumbotron()
+    syncJumbotron(relit&&'LIGHTS BACK ON',relit)
+    relit=undefined
     return true
   }
   function shape(side:Swing['hook']){
@@ -1630,21 +1642,23 @@ async function start(){
           light(e.pos?.x??0)
           continue
         }
-        const award=blackout?8:3
+        // The crew keeps fixing them, so a blackout only pays its big bonus once an inning.
+        const award=lightAward=blackout&&!blackedOut?8:3
+        blackedOut||=blackout
         diehardBonus+=award
         inningFanBonus+=award
         inningLightsBroken++
         state={...state,runs:state.runs+award}
         scoreBonus()
         board()
-        const call=blackout?'TOTAL BLACKOUT! +8!':'LIGHTS OUT! +3!'
+        const call=(blackout?'TOTAL BLACKOUT! +':'LIGHTS OUT! +')+award+'!'
         punch(call)
         light(e.pos?.x??0)
         if(!state.over){
           $('#headline').textContent=blackout?'Total blackout! +'+award:'Lights out! +'+award
           $('#ruling').textContent=lightShatterCall(towerName,totalOut,seed+e.light)
           $('#coaching').textContent=blackout
-            ?'All 4 outfield floodlights destroyed · +8 Blackout bonus'
+            ?'All 4 outfield floodlights destroyed · +'+award+' Blackout bonus'
             :towerName+' floodlight shattered · +3 bonus · '+String(4-totalOut)+' left standing'
         }
         if(f.play){
@@ -1657,7 +1671,7 @@ async function start(){
           lastTelemetry=smallPrint(tel.detail)
           telemetryEl.textContent=lastTelemetry
         }
-        lastBoardTitle=blackout?'BLACKOUT! +8':'LIGHTS OUT! +3'
+        lastBoardTitle=(blackout?'BLACKOUT! +':'LIGHTS OUT! +')+award
         lastBoardDetail=towerName.toUpperCase()+' TOWER DARK'
         syncJumbotron(lastBoardTitle,lastBoardDetail)
         continue
