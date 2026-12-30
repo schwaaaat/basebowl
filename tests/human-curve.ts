@@ -68,7 +68,7 @@ if(policies.length>1){
         const {shift:late,scale} = sim.frame.plate??{shift:0,scale:1}
         const lock = Math.round(arrows+gauss()*ms/perTick)
         const release = Math.round(contact+late*(1+gauss()*.25)+OFFSET[aim]*scale+gauss()*ms/perTick)
-        const power = powerAtTick(lock-arrows+arrowTickFor(contact),contact)
+        const power = powerAtTick(lock,contact,arrows,level)
         const input:Swing = sim.frame.inside
           // A regular waits out the brushback, then goes. Late enough to be brave, usually.
           ? {seed,...base,holdTick:Infinity,releaseTick:null,bailTick:Math.round(contact-14+gauss()*ms/perTick)}
