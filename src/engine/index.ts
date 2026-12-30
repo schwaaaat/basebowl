@@ -693,6 +693,15 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         if(1-2*(x*x+z*z)<=.5) standing.delete(handle)
       }
     }
+    /** Whatever is still up is at rest and the ball has gone by. Giving up here can only miss a chance, never promise a bad one. */
+    const settled = (on:R.World,standing:Set<number>,thrown:R.RigidBody)=>{
+      const b = thrown.translation()
+      for(const handle of standing){
+        const pin = on.getRigidBody(handle), p = pin.translation(), v = pin.linvel(), w = pin.angvel()
+        if(v.x*v.x+v.z*v.z+w.x*w.x+w.z*w.z>.03 || Math.hypot(b.x-p.x,b.z-p.z)<1.2) return false
+      }
+      return true
+    }
     const waiting = new Set(up), copy = R.World.restoreSnapshot(world.takeSnapshot())
     for(let i=0;i<RELAY_DRAW;i++){copy.step();fell(copy,waiting)}
     const field = copy.takeSnapshot(), toppling = new Set(waiting)
@@ -706,7 +715,10 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         thrown.setEnabled(true)
         thrown.setAngvel(zero,true)
         thrown.setLinvel({x:Math.sin(angle)*RELAY_SPEED,y:0,z:Math.cos(angle)*RELAY_SPEED},true)
-        for(let i=0;i<latest && standing.size;i++){trial.step();fell(trial,standing)}
+        for(let i=0;i<latest && standing.size;i++){
+          trial.step();fell(trial,standing)
+          if(i>=36 && i%6===0 && settled(trial,standing,thrown)) break
+        }
         trial.free()
         return standing.size
       },

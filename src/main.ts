@@ -308,7 +308,7 @@ async function start(){
     const from=performance.now()
     do{
       const {value,done}=search!.lines.next()
-      if(done || from-search!.since>300){search!.scout.dispose();search=null;return}
+      if(done || from-search!.since>450){search!.scout.dispose();search=null;return}
       if(search!.scout.left(value)===0){
         search!.scout.dispose();search=null
         audio.fanfare?.('shift')
@@ -1770,6 +1770,8 @@ async function start(){
     const dt=Math.max(0,Math.min(.1,(now-previous)/1000))
     previous=now
     if(!away())throwCall.update(dt)
+    // The picture holds while a throw is found, so there is nothing to draw.
+    if(search && !away() && mode==='flight'){tryThrows();return requestAnimationFrame(render)}
     if(field.clientWidth!==lastW || field.clientHeight!==lastH){
       lastW=field.clientWidth;lastH=field.clientHeight;needsRedraw=true
     }
@@ -1804,8 +1806,7 @@ async function start(){
           windup=Math.min(1,windup+dt/windupTime())
           view.setDelivery(windup)
           view.update(sim.frame)
-        }else if(search)tryThrows()
-        else{
+        }else{
           remaining+=dt
           while(!sim.frame.play && !search){
             const t=sim.frame.tick
