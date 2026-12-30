@@ -879,7 +879,7 @@ async function start(){
     arcadeSeats.clear()
     arcadeLights.clear()
     relit=undefined;blackedOut=false
-    repaired(crew.inning(brokenLights))
+    repaired(crew.inning(outLights()))
     progress='continue';attemptPitch=0;reel=freshReel();diehardBonus=0
     inningFanKills=0;inningBestCombo=0;inningFanBonus=0;inningLightsBroken=0;inningPitchK=0;inningPitchOuts=0
     state=challenge?createChallengeInning(challenge):match?openHalf(match):fresh()
@@ -1055,7 +1055,8 @@ async function start(){
         state=fresh()
         if(duel)box=freshBox()
         board()
-      }else repaired(crew.pitch(brokenLights))
+      }
+      repaired(crew.pitch(outLights()))
       seed=rush?COURSE[rush.shots.length].seed:practice?drillSeed:challenge?challengeSeed(challenge,++attemptPitch):(replay||dailyMode)?seed+1:nextPitch()
       game.dataset.seed=String(seed)
       makeSim()

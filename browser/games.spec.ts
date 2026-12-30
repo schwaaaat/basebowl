@@ -255,36 +255,53 @@ test.describe('the end of an inning on the mound',()=>{
     })
 })
 
-test('broken floodlights come back on by themselves',async({page})=>{
-  await open(page,'?mode=bat',{'dbl.pitcherCap':'0'},.37)
-  const dark=async()=>{
+test.describe('floodlights',()=>{
+  const dark=async(page:Page)=>{
     await page.locator('#modes').click()
-    const shown=await page.locator('#clear-stands').isVisible() && /light/i.test((await page.locator('#clear-stands').textContent())!)
+    const fix=page.locator('#clear-stands'), shown=await fix.isVisible() && /light/i.test((await fix.textContent())!)
     await page.keyboard.press('Escape')
     return shown
   }
-  let broke=false
-  for(let n=0;n<45 && !broke;n++){
-    await hit(page,'HR')
-    await advance(page,6500)
-    broke=/lights out|blackout/i.test((await page.locator('#headline').textContent())!)
-  }
-  expect(broke).toBe(true)
-  expect(await dark()).toBe(true)
-  // Pitches watched go by are enough. Nobody has to open the menu.
-  let said=false
-  for(let n=0;n<26 && await dark();n++){
-    await advance(page,400)
-    await page.keyboard.press('Enter')
-    said||=/lights back on/i.test((await page.locator('#impact').textContent())??'')
-    await page.evaluate(()=>{
-      const el=document.querySelector<HTMLElement>('#game')!
-      for(let n=0;n<4000 && el.dataset.mode!=='result';n++)(window as unknown as Hand).framesBy(40)
-    })
-    await advance(page,6500)
-  }
-  expect(await dark()).toBe(false)
-  expect(said).toBe(true)
+  test.beforeEach(async({page})=>{
+    await open(page,'?mode=bat',{'dbl.pitcherCap':'0'},.37)
+    let broke=false
+    for(let n=0;n<45 && !broke;n++){
+      await hit(page,'HR')
+      await advance(page,6500)
+      broke=/lights out|blackout/i.test((await page.locator('#headline').textContent())!)
+    }
+    expect(broke).toBe(true)
+    expect(await dark(page)).toBe(true)
+  })
+  test('come back on by themselves, and the game says so',async({page})=>{
+    let said=false
+    for(let n=0;n<26 && await dark(page);n++){
+      await advance(page,400)
+      await page.keyboard.press('Enter')
+      said||=/lights back on/i.test((await page.locator('#impact').textContent())??'')
+      await page.evaluate(()=>{
+        const el=document.querySelector<HTMLElement>('#game')!
+        for(let n=0;n<4000 && el.dataset.mode!=='result';n++)(window as unknown as Hand).framesBy(40)
+      })
+      await advance(page,6500)
+    }
+    expect(await dark(page)).toBe(false)
+    expect(said).toBe(true)
+  })
+  test('in a park that was never dark, nothing comes back on',async({page})=>{
+    await page.locator('#modes').click()
+    await page.locator('[data-mode="rush"]').click()
+    expect(await dark(page)).toBe(false)
+    for(let n=0;n<7;n++){
+      await advance(page,400)
+      await page.keyboard.press('Enter')
+      expect(await page.locator('#impact').textContent()).not.toMatch(/back on/i)
+      await page.evaluate(()=>{
+        const el=document.querySelector<HTMLElement>('#game')!
+        for(let n=0;n<4000 && el.dataset.mode!=='result';n++)(window as unknown as Hand).framesBy(40)
+      })
+    }
+  })
 })
 
 test('the cap limits who you face, saves, and trims the opponent list',async({page})=>{
