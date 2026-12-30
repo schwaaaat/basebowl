@@ -298,7 +298,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
   function unlock() {
     if (!bus) {
       // No sound is no reason to stop the pitch.
-      if (!window.AudioContext) return
+      if (typeof AudioContext === 'undefined') return
       const ctx = new AudioContext()
       const master = ctx.createGain()
       const sfx = ctx.createGain()

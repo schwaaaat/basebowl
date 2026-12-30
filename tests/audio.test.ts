@@ -1290,3 +1290,17 @@ test('a real half inning stays unclipped and keeps the arrow cue over the crowd'
     await browser.close()
   }
 })
+
+test('a browser with no AudioContext stays silent and never throws', () => {
+  const scope = globalThis as {AudioContext?: unknown}, had = scope.AudioContext
+  delete scope.AudioContext
+  try {
+    const audio = createAudio()
+    audio.unlock()
+    audio.pause(true)
+    audio.fanfare('bang')
+    audio.mute(true)
+  } finally {
+    if (had) scope.AudioContext = had
+  }
+})
