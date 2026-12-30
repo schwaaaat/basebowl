@@ -1,0 +1,135 @@
+import {test as base,expect,type Page} from '@playwright/test'
+import {pathToFileURL} from 'node:url'
+
+// Full games, pitchers and the difficulty cap, on the real offline build with a hand-cranked clock.
+const file=pathToFileURL('dist/index.html').href
+const test=base.extend<{errors:string[]}>({
+  errors:[async({page},use)=>{
+    const errors:string[]=[]
+    page.on('pageerror',e=>errors.push(e.message))
+    page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
+    await use(errors)
+    expect(errors).toEqual([])
+  },{auto:true}]
+})
+test.describe.configure({mode:'parallel'})
+
+type Hand=Window&{framesBy:(ms:number)=>void}
+async function open(page:Page,query:string,stored:Record<string,string>={},random=.37){
+  await page.addInitScript(({stored,random})=>{
+    for(const [k,v] of Object.entries(stored))if(localStorage.getItem(k)===null)localStorage.setItem(k,v)
+    const get=HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext=function(this:HTMLCanvasElement,type:string,...args:unknown[]){
+      return type==='webgl2'?null:Reflect.apply(get,this,[type,...args])
+    } as typeof get
+    // A repeatable stand-in, so a failure can be replayed.
+    let s=Math.floor(random*1e9)
+    Math.random=()=>{s=Math.imul(s^s>>>15,0x2c1b3c6d)+0x9e3779b9|0;return (s>>>0)/2**32}
+    let now=0,callbacks:FrameRequestCallback[]=[]
+    performance.now=()=>now
+    window.requestAnimationFrame=cb=>callbacks.push(cb)
+    ;(window as unknown as Hand).framesBy=ms=>{
+      while(ms>0){
+        const step=Math.min(ms,80);ms-=step;now+=step
+        const pending=callbacks;callbacks=[]
+        for(const cb of pending)cb(now)
+      }
+    }
+  },{stored,random})
+  await page.goto(file+query)
+  await expect(page.locator('#swing')).toBeEnabled({timeout:15000})
+  await advance(page,32)
+}
+const advance=(page:Page,ms:number)=>page.evaluate(v=>(window as unknown as Hand).framesBy(v),ms)
+const game=(page:Page)=>page.locator('#game')
+/** Let one pitch run to its ruling without touching anything else. */
+async function onePitch(page:Page,key:'Space'|'Enter'){
+  await advance(page,400)
+  await page.keyboard.press(key)
+  await page.evaluate(()=>{
+    const el=document.querySelector<HTMLElement>('#game')!
+    for(let n=0;n<4000 && el.dataset.mode!=='result';n++)(window as unknown as Hand).framesBy(40)
+  })
+  await expect(game(page)).toHaveAttribute('data-mode','result')
+  // Homers keep paying while the ball bounces.
+  await advance(page,6500)
+}
+const button=(page:Page)=>page.locator('#pitch-btn span')
+
+test('a full game switches sides, keeps a line score and records the result',async({page})=>{
+  test.setTimeout(120000)
+  await open(page,'?mode=game',{'dbl.gameLength':'3','dbl.gameLevel':'2'})
+  await expect(game(page)).toHaveAttribute('data-role','game')
+  await expect(page.locator('#target')).toHaveText('▲ 1 of 3')
+  await expect(page.locator('.score span')).toHaveText('DBC')
+  const halves:string[]=[]
+  for(let half=0;half<16;half++){
+    halves.push((await page.locator('#target').textContent())!)
+    const top=halves.at(-1)!.startsWith('▲')
+    await expect(page.locator('#weights')).toBeVisible({visible:top})
+    for(let n=0;n<70 && !(await page.locator('.line').isVisible());n++)await onePitch(page,top?'Space':'Enter')
+    await expect(page.locator('.line')).toBeVisible()
+    const label=await button(page).textContent()
+    if(label==='New game')break
+    expect(label).toBe(top?'Batter up':'Take the field')
+    // The scoreboard and the line score must agree.
+    const sums=await page.locator('.line .sum').allTextContents()
+    expect(sums).toEqual([await page.locator('#best').textContent(),await page.locator('#runs').textContent()])
+    await page.keyboard.press('Enter')
+    await expect(game(page)).toHaveAttribute('data-mode','ready')
+  }
+  await expect(button(page)).toHaveText('New game')
+  expect(halves.slice(0,5)).toEqual(['▲ 1 of 3','▼ 1 of 3','▲ 2 of 3','▼ 2 of 3','▲ 3 of 3'])
+  await expect(page.locator('#headline')).toHaveText(/win|lose|walk-off|out of players/i)
+  const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('dbl.games')!))
+  expect(saved.wins+saved.losses).toBe(1)
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#target')).toHaveText('▲ 1 of 3')
+  await expect(page.locator('#runs')).toHaveText('0')
+})
+
+test('the cap limits who you face, saves, and trims the opponent list',async({page})=>{
+  await open(page,'?mode=bat')
+  await expect(page.locator('#scout b')).toContainText(/ · Amateur · Fastball/)
+  await page.locator('#modes').click()
+  await page.locator('#pitcher-cap').selectOption('0')
+  await page.locator('[data-mode="game"]').click()
+  await expect(page.locator('#game-level option')).toHaveText(['Rookie'])
+  await page.locator('#resume').click()
+  await advance(page,64)
+  await expect(page.locator('#scout b')).toContainText(/ · Rookie · Fastball$/)
+  expect(await page.evaluate(()=>localStorage.getItem('dbl.pitcherCap'))).toBe('0')
+  await page.locator('#modes').click()
+  await page.locator('#pitcher-cap').selectOption('3')
+  await page.locator('[data-mode="game"]').click()
+  await expect(page.locator('#game-level option')).toHaveCount(4)
+  await page.locator('#game-level').selectOption('3')
+  await page.locator('#game-length').selectOption('6')
+  await page.locator('#play-ball').click()
+  await expect(page.locator('#target')).toHaveText('▲ 1 of 6')
+})
+
+test('fixed puzzles still throw the house ball',async({page})=>{
+  for(const query of ['?seed=1002','?mode=rush','?mode=practice','?daily']){
+    await open(page,query)
+    await expect(page.locator('#scout b')).toContainText('lb')
+    await expect(page.locator('#grudge')).toBeHidden()
+  }
+})
+
+for(const size of [{width:1280,height:800},{width:390,height:844},{width:844,height:390}]){
+  test(`setup and line score fit at ${size.width}×${size.height}`,async({page})=>{
+    await page.setViewportSize(size)
+    await open(page,'?mode=game',{'dbl.gameLength':'9'})
+    for(let n=0;n<70 && !(await page.locator('.line').isVisible());n++)await onePitch(page,'Space')
+    for(const s of ['.line','#pitch-btn','#board'])await expect(page.locator(s)).toBeInViewport({ratio:.99})
+    const clip=await page.evaluate(()=>{
+      const t=document.querySelector('.line')!.getBoundingClientRect(),v=document.querySelector('#verdict')!.getBoundingClientRect()
+      return t.right>v.right+1||t.left<v.left-1
+    })
+    expect(clip).toBe(false)
+    await page.locator('#modes').click()
+    await page.locator('#play-ball').scrollIntoViewIfNeeded()
+    await expect(page.locator('#play-ball')).toBeInViewport({ratio:.99})
+  })
+}
