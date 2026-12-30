@@ -1,6 +1,6 @@
 import R from '@dimforge/rapier3d-compat'
 import { effectiveOffset } from '../laneTiming'
-import { arrowCrossing, plateFor, rollPitch } from './flight'
+import { arrowCrossing, pitchCut, plateFor, rackSlope, rollPitch } from './flight'
 import { stepBleacherPachinko, stepFlight, type PachinkoState } from '../bleachers'
 import {
   BALL_RADIUS as radius, BASES, center, CONTACT, deadBodyPose, FENCE, HZ, MOUND, PIN_HEIGHT, rack, STADIUM_LIGHTS,
@@ -155,10 +155,9 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
   // With 0.625 m combined radii, a 2 m glancing line can break either way.
   // Heat and lateral movement cost angle per tick of error. A barrel
   // exactly in the pocket cancels that movement, even against a slider.
-  const cut = frame.plan ? (1+frame.plan.level*.10) *
-    (1+.55*(frame.plan.speed*profile.speed-1)+.38*Math.abs(frame.plan.breakX)) : 0
+  const cut = frame.plan ? pitchCut(frame.plan,frame.plan.speed*profile.speed) : 0
   const aim = frame.plan ? (gap ? error*Math.PI/(4*SIDE)
-    : clamp(error*(lane===0?.0275:lane===1?.044:.064)*cut,-.32,.32))
+    : clamp(error*rackSlope[lane+1]*cut,-.32,.32))
     : gap ? (batAngle(CONTACT+offset)-lane*Math.PI/4)*(.55+.05*Math.abs(error))
     : edge ? Math.sign(error)*Math.atan2(2,distance(frame.ball,target)+.82)
     : error*(lane===0?.0045:offset>SIDE?.0035:.0065)
