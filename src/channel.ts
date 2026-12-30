@@ -11,7 +11,7 @@ import {jungle,renderJungle} from './jungle'
 import {plunder,renderPlunder} from './plunder'
 import {tabloid,renderTabloid} from './tabloid'
 import {premieres,renderPremiere} from './premieres'
-import {extraction,renderExtraction} from './extraction'
+import {extraction,renderExtraction,extractionSeconds} from './extraction'
 import {lateShow,renderLateShow} from './lateShow'
 import {newsreel,renderNewsreel} from './newsreel'
 import {nature,renderNature} from './nature'
@@ -42,7 +42,7 @@ const shows=[
 // Interleave the production units. Seeing the same ruling several times in a
 // row should still change the art direction and type of joke.
 export const episodes=pack("Director's Cut",premieres,renderPremiere,8000)
-episodes.push(...pack('Late Show',extraction,renderExtraction,12000))
+episodes.push(...pack('Late Show',extraction,renderExtraction,extractionSeconds*1000))
 episodes.push(...pack('Late Show',lateShow,renderLateShow,8000))
 episodes.push(...pack('Lost Tapes',newsreel,renderNewsreel,10000).map(ep=>
   ep.sound==='motorcade'?{...ep,duration:14000}:ep))

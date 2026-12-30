@@ -1,12 +1,13 @@
 // Original synthesized Channel 07 sound effects, shared by live and offline
 // playback. Each sound has a preparation, an impact and a title sting.
+import {speechStart,extractionTitle} from './extraction'
 import {newsreel} from './newsreel'
 import {nature} from './nature'
 import {strikeChorus} from './strikeChorus'
 export const effects=['automation','crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue',...newsreel.map(e=>e.sound),...nature.map(e=>e.sound)] as const
 export type Foley = typeof effects[number]
-let narration=''
-export function setNarration(data:string){narration=data}
+const narration:Partial<Record<Foley,string>>={}
+export function setNarration(kind:Foley,data:string){narration[kind]=data}
 
 export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,offset=0){
   const start=ctx.currentTime-offset
@@ -100,21 +101,23 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
     voice(sec,1.12,96,29,.61,'sine')
     for(let i=0;i<9;i++)knock(sec+.08+i*i*.019,130+71*Math.sin(i*21),.21-i*.012)
   }
+  const track=narration[kind]
+  if(track){
+    const cue=start+(kind==='chopper'?speechStart:0)
+    const bytes=Uint8Array.from(atob(track.slice(track.indexOf(',')+1)),ch=>ch.charCodeAt(0))
+    void ctx.decodeAudioData(bytes.buffer).then(buffer=>{
+      const now=ctx.currentTime
+      if(stopped||now>=cue+buffer.duration)return
+      const src=ctx.createBufferSource()
+      src.buffer=buffer
+      src.connect(out)
+      src.start(Math.max(now,cue),Math.max(0,now-cue))
+      nodes.push(src)
+    }).catch(()=>{/* Keep playing the animation if decoding fails. */})
+  }
   switch(kind){
     case 'migration':{
       title=12.12;off=14.65
-      if(narration){
-        const bytes=Uint8Array.from(atob(narration.slice(narration.indexOf(',')+1)),ch=>ch.charCodeAt(0))
-        void ctx.decodeAudioData(bytes.buffer).then(buffer=>{
-          const elapsed=ctx.currentTime-start
-          if(stopped||elapsed>=buffer.duration)return
-          const src=ctx.createBufferSource()
-          src.buffer=buffer
-          src.connect(out)
-          src.start(0,elapsed)
-          nodes.push(src)
-        }).catch(()=>{/* Subtitle track remains available without MP3 decoding. */})
-      }
       bed(.1,11.61,734,223,.09)
       for(let j=0;j<26;j++)voice(.1+j*.14,.11,166,53,.09,'triangle')
       bed(4.11,1.52,182,93,.165)
@@ -350,7 +353,7 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
       knock(5.43,143,.22);ring(5.73,1154,.12)
       break
     case 'chopper':{
-      title=9.73;off=10.99
+      title=extractionTitle;off=29.65
       function rotor(start:number,duration:number,level:number){
         bed(start,duration,142,325,level*.55)
         for(let i=0;i<duration*12;i++){

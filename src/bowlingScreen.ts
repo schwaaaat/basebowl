@@ -1,3 +1,4 @@
+import {extractionSeconds,extractionTitle} from './extraction'
 import { RAID_MS, renderRaid } from './raid'
 import { FLIGHT_MS, renderFlight } from './flight'
 import { EPISODE_MS, episodes, type Episode } from './channel'
@@ -2146,7 +2147,7 @@ export function renderBowlingFrame(
       ctx.restore()
       const feature=ep.duration>EPISODE_MS
       // The choir draws its own illuminated word in sync with the vowel.
-      const onset=ep.duration===12000 ? .809 : feature ? .755 : .63
+      const onset=ep.sound==='chopper' ? extractionTitle/extractionSeconds : feature ? .755 : .63
       const appear=ep.sound==='choir'?0:clamp((nt-onset)*ep.duration/300,0,1)
       if(appear>0){
         ctx.font='italic 900 64px Impact, "Arial Black", sans-serif'

@@ -50,7 +50,7 @@ export function lot(c:CanvasRenderingContext2D,t:number){
     label(s,0,1,size,dark,width-8)
     end()
   }
-  function face(x:number,y:number,state:string,light=false){
+  function face(x:number,y:number,state:string,light=false,speech=0){
     transform(x,y)
     const ink=light?white:dark
     for(const side of [-1,1]){
@@ -65,6 +65,14 @@ export function lot(c:CanvasRenderingContext2D,t:number){
       }
     }
     if(state==='shock')oval(0,14,5,6,dark,ink,1)
+    else if(speech>0){
+      transform(0,11)
+      c.scale(1,1+speech*1.8)
+      path('M-8 0 Q0 9 8 0Z','#441332',dark,1)
+      path('M-7 0 Q0 2.3 7 0Z',white)
+      if(speech>.35)oval(0,3,3,1,'#fa6854')
+      end()
+    }
     else if(state==='smug')path('M-8 11 Q0 20 8 11Z',white,dark,1.6)
     else line(-5,13,5,13,ink,1.8)
     end()
@@ -89,7 +97,7 @@ export function lot(c:CanvasRenderingContext2D,t:number){
     else if(hat==='bow')path('M-15 -65 L0 -59 L15 -65 V-49 L0 -56 L-15 -49Z',dark)
     end()
   }
-  function ball(x:number,y:number,r:number,a=0,shade=blue,state=''){
+  function ball(x:number,y:number,r:number,a=0,shade=blue,state='',speech=0){
     transform(x,y,r/36,a)
     oval(0,0,36,36,radial(-13,-19,57,'#edffff',shade,'#101638','#39253b'),dark,2.5)
     for(const d of [-1,1]){
@@ -99,7 +107,7 @@ export function lot(c:CanvasRenderingContext2D,t:number){
       for(let i=-3;i<=3;i++)line(22-i*i*.78,i*8-3,27-i*i*.78,i*8+1,'#ff6451',2)
       end()
     }
-    if(state)face(0,-5,state,true)
+    if(state)face(0,-5,state,true,speech)
     else for(const [u,v] of [[-9,-8],[9,-8],[0,10]])oval(u,v,6,7,dark,'#c8edfb',1)
     path('M-17 -21 Q-9 -28 0 -27',null,'#fff9',4)
     end()

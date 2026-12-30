@@ -3,8 +3,23 @@ import {lot, dark, white, gold, mint, red, sin, cos, sat, ease} from './backlot'
 // A cabinet game played absolutely straight until we pull back to the coin slot.
 export const extraction=[{title:'REGIME CHANGE',cue:'out',sound:'chopper'}] as const
 
+export const extractionSeconds=30, speechStart=10, extractionTitle=28.6
+// RMS of regime.mp3 at 24 fps, quantized to 0..15 for muted playback and seeking.
+const speechLevels=
+  '0dedccfeda2588611fdca33ccca337fa7fbadcde75fdda99500e702fb1ae989fc9727cff703dfeb108fee79f6afcb718'+
+  'eedc7983000000000000002fe14e9c6feca45dec200dc8619edbcefb1ea67ffa12dde86e8cfca61dffe7bdcccb531000'+
+  '0000000000000000008ca2efef9bdbab9124debbaca53100000689fb9bba5200000df9198d16fad63efb626fddfd8b86'+
+  'acedb00f5acccbe41bdb20000000000000004dfcb22dffc9efb79ed21ff625fffe6001deb5100000000000ffddfeacda'+
+  '9ec9fefc13f79f618fdcbb5aa2efebfdaa44dff9bedddd702751'
+function mouth(t:number){
+  const frame=(t-speechStart)*24
+  if(frame<0||frame>=speechLevels.length)return 0
+  const i=Math.floor(frame),f=frame-i
+  return (parseInt(speechLevels[i],16)*(1-f)+parseInt(speechLevels[i+1]??'0',16)*f)/15
+}
+
 export function renderExtraction(c:CanvasRenderingContext2D,_index:number,n:number){
-  const t=n*12
+  const t=n*extractionSeconds
   const {transform,end,box,path,oval,line,radial,vertical,label,mono,ball,pin,hazard}=lot(c,n)
   const at=(s:number,d:number)=>ease((t-s)/d)
   const night='#070e1e', steel='#475b63',lime='#cdff52'
@@ -208,6 +223,9 @@ export function renderExtraction(c:CanvasRenderingContext2D,_index:number,n:numb
   }else{
     box(0,0,360,270,vertical(0,270,'#491656','#140b35',night))
     for(let i=0;i<14;i++)line(i*31,0,i*31-41,270,'#801352',3)
+    const close=at(9.95,1.65)-at(26.95,1.55)
+    transform(277-75*close,106+20*close,1+.75*close)
+    c.translate(-277,-106)
     box(20,9,209,248,night)
     box(26,14,197,235,'#ed164d')
     box(33,42,183,132,vertical(42,174,'#102448','#0c797a'))
@@ -222,13 +240,18 @@ export function renderExtraction(c:CanvasRenderingContext2D,_index:number,n:numb
     box(43,183,146,41,night)
     label('INSERT  25¢',116,201,18,lime,126,mono)
     const bounce=sin(Math.PI*at(9.51,.4))
-    ball(277,106-9*bounce,58,0,'#ff8414','smug')
+    const open=mouth(t)
+    transform(277,106-9*bounce+close*(1.5*sin(t*4)+2*open),1,close*(.055*sin(t*2.2)+.04*open))
+    c.translate(-277,-106)
+    ball(277,106,58,0,'#ff8414','smug',open)
     path('M217 98 C216 14 331 14 337 98',null,night,10)
     for(const x of [221,332])oval(x,99,11,23,'#294d70',night,3)
+    end()
     line(236,143,206,166,night,9)
     line(205,175,201,133,steel,9)
     oval(201,129,12,12,red,night,2)
     oval(208,144,14,12,white,night,3)
-    if(t>=9.58)label('+1',275,33,28,lime,58,mono,night)
+    if(t>=9.58&&t<10.4)label('+1',275,33,28,lime,58,mono,night)
+    end()
   }
 }
