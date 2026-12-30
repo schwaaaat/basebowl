@@ -60,7 +60,7 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
     knock(sec,117,.74)
     voice(sec,.84,1700,76,.86)
     voice(sec,.81,92,42,.5,'sine')
-    for(let i=0;i<8;i++)knock(sec+.033+i*i*.01,390+sin(i*17)*164,.21/(1+i*.21))
+    for(let i=0;i<8;i++)knock(sec+.033+i*i*.01,390+Math.sin(i*17)*164,.21/(1+i*.21))
   }
   function crowd(sec:number){
     for(let j=0;j<3;j++)voice(sec,.99,520+271*j,371+157*j,.24,'noise',.32)
