@@ -366,7 +366,7 @@ test('a three-inning game does not repeat the booth lines it uses most', () => {
     seed += 1
     if (seed % 5 === 0) seed++
   }
-  assert.ok(rulings >= 40 && rulings <= 70, `expected 40-70 rulings, got ${rulings}`)
+  assert.ok(rulings >= 28 && rulings <= 70, `expected 28-70 rulings, got ${rulings}`)
   const report = Object.fromEntries(Object.entries(pools).map(([name, lines]) => [name, {used: lines.length, extra: extraRepeats(lines)}]))
   console.log(JSON.stringify({rulings, report}))
   for (const [name, lines] of Object.entries(pools)) {

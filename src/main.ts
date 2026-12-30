@@ -693,7 +693,7 @@ async function start(){
     const lesson=plan&&!pitching&&(input.releaseTick!==null||play.result==='death')&&plannedCall({offset:swingOffset(),power:input.power,result:play.result,popup:sim.frame.popup})||tel.primary
     const diveTag=sim.frame.dive?(sim.frame.dive.quality==='early'?'Early dive':play.result==='safe'?'Clutch dive':'Dive'):''
     const chaosTag=fielderKnocked?'Fielder KO':corpseHitBase?'Corpse bounce':''
-    const cleanTip=play.result==='homer' && sim.frame.cleanExit?'Clean exit · Snipe floodlights (+3) or dial 78–92% for Bleacher Pachinko':''
+    const cleanTip=play.result==='homer' && sim.frame.cleanExit?plan?'Clean exit · Lock 91–93% to hit the seats':'Clean exit · Snipe floodlights (+3) or dial 78–92% for Bleacher Pachinko':''
     $('#coaching').textContent=[cleanTip||lesson,f.dashTick&&'Sprint',diveTag,chaosTag].filter(Boolean).join(' · ')
     if(challenge && progress!=='continue'){
       $('#headline').textContent=progress==='won'?'Challenge complete!':'Try again'
