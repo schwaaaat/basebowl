@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import type {Frame, GameEvent, Level, PitchPlan, Stuff} from '../src/contracts'
 import {createAudio} from '../src/audio'
 import {createSimulation, initEngine, weightForSeed} from '../src/engine'
+import {releaseTickFor} from '../src/laneTiming'
 import {decide} from '../src/defense'
 import {apply, fresh, resolve} from '../src/rules'
 import {armFor, callPitch} from '../src/bullpen'
@@ -652,6 +653,62 @@ test('solid, glancing and popped-up bats stay distinct on real contact frames', 
   } finally {
     mock.disposeTimers()
   }
+})
+
+test('a clipped corner drive carries no contact grade the bat can read', () => {
+  const plan = planFor('fastball', 2)
+  const probe = createSimulation(2001, decisions, {weight: 12, plan})
+  const contactTick = probe.frame.contactTick ?? 180
+  const arrow = probe.frame.arrowTick ?? 0
+  const plate = probe.frame.plate
+  probe.dispose()
+  assert.ok(plate?.pockets, 'planned frames carry pocket widths')
+
+  function swingAt(releaseTick: number, power: number) {
+    const input = {seed: 2001, weight: 12 as const, plan, holdTick: 0, releaseTick, powerTick: arrow, power}
+    const sim = createSimulation(2001, decisions, input)
+    try {
+      let frameNow = sim.frame
+      let contactEvent: GameEvent | undefined
+      let pins = 0
+      let steps = 0
+      while (!frameNow.play && steps < 2400) {
+        frameNow = sim.step(input)
+        steps++
+        for (const e of frameNow.events) {
+          if (e.kind === 'contact') contactEvent = e
+          if (e.kind === 'pin') pins++
+        }
+      }
+      assert.ok(frameNow.play, 'clip probe never finished')
+      return {frame: frameNow, contactEvent, pins}
+    } finally {
+      sim.dispose()
+    }
+  }
+
+  const center = releaseTickFor(contactTick, 18, plate)
+  const solid = swingAt(center, 1)
+  const clip = swingAt(center - 2, 1)
+  assert.ok(solid.contactEvent, 'solid center never made contact')
+  assert.ok(clip.contactEvent, 'corner clip never made contact')
+  assert.equal(solid.pins, 10, `solid center pins ${solid.pins}`)
+  assert.ok(clip.pins >= 1 && clip.pins <= 3, `corner clip pins ${clip.pins}`)
+  assert.equal(!!clip.frame.popup, false)
+  const clipKeys = Object.keys(clip.contactEvent!).sort()
+  assert.deepEqual(clipKeys, ['kind', 'power', 'quality', 'tick', 'weight'])
+  assert.equal('grade' in clip.contactEvent!, false)
+  assert.equal('glance' in clip.contactEvent!, false)
+  assert.equal('popup' in clip.contactEvent!, false)
+  assert.equal('u' in clip.contactEvent!, false)
+  const solidQ = solid.contactEvent!.quality ?? 0
+  const clipQ = clip.contactEvent!.quality ?? 0
+  assert.ok(clipQ >= 0.45, `clip quality ${clipQ} is still above the old glance cut`)
+  assert.ok(Math.abs(solidQ - clipQ) < 0.2, `solid ${solidQ} and clip ${clipQ} are too close for quality alone`)
+  console.log(JSON.stringify({
+    solid: {quality: solidQ, pins: solid.pins, power: solid.contactEvent!.power},
+    clip: {quality: clipQ, pins: clip.pins, power: clip.contactEvent!.power, keys: clipKeys},
+  }))
 })
 
 test('setStakes eases tension into heartbeat and feet', () => {
