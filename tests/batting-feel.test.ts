@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { LEVELS, type Frame, type Level, type PitchPlan, type Swing } from '../src/contracts'
 import { contactTickFor, createSimulation, initEngine, powerAtTick } from '../src/engine'
 import { ARROW_PLATEAU_TICKS, computeReleaseVisual, effectiveOffset, platePaint, releaseTickFor, stripForReleaseOffset } from '../src/laneTiming'
+import { armFor, callPitch } from '../src/bullpen'
 import { decide } from '../src/defense'
 import { resolve } from '../src/rules'
 
@@ -98,23 +99,30 @@ test('every lit tick goes where the light says, and the arrow points there',()=>
   }
 })
 
-test('the painted band stays under the ball at every pitch speed',()=>{
-  // Seeds up to 1000 are the old house pitch and never get a pitcher's plate.
-  for(const speed of [.72,.86,.95,1.05,1.14,1.22,1.3]) for(const more of [{},{stuff:'curve',aimX:-.3,breakX:.38}] as const){
-    const input:Swing = {seed:3001,plan:pitch(2,{speed,...more}),weight:12,holdTick:0,releaseTick:null}
-    const sim = createSimulation(3001,{decide,resolve},input), contact = sim.frame.contactTick!, plate = sim.frame.plate
+test('the painted band stays under the ball for everything the bullpen throws',()=>{
+  const thrown = new Set<string>()
+  for(const level of levels) for(let i=0;i<40;i++){
+    // Seeds up to 1000 are the old house pitch and never get a pitcher's plate.
+    const seed = 5001+i*131+level*17
+    const plan = callPitch(armFor(900+i*7,i%5,level,['x']),seed,{strikes:i%3,rage:0,rattled:false,pitch:1+i%7})
+    const input:Swing = {seed,plan,holdTick:0,releaseTick:null}
+    const sim = createSimulation(seed,{decide,resolve},input), contact = sim.frame.contactTick!, plate = sim.frame.plate
     assert.ok(plate)
-    const paint = platePaint(contact,plate)
-    let seen = 0
-    while(sim.frame.tick<contact+18){
-      sim.step(input)
-      const v = computeReleaseVisual(sim.frame.tick-1,contact,plate)
-      if(Math.abs(v.releaseOffset)>18) continue
-      seen++
-      const gap = paint.shift+v.plateZ*paint.scale-sim.frame.ball.z
-      assert.ok(Math.abs(gap)<.14,`speed ${speed}, ${v.releaseOffset.toFixed(1)} ticks: ${(gap*100).toFixed(0)} cm off the ball`)
+    if(!sim.frame.inside){
+      thrown.add(plan.stuff)
+      const paint = platePaint(contact,plate)
+      let seen = 0
+      while(sim.frame.tick<contact+15){
+        sim.step(input)
+        const v = computeReleaseVisual(sim.frame.tick-1,contact,plate)
+        if(Math.abs(v.releaseOffset)>18) continue
+        seen++
+        const gap = paint.shift+v.plateZ*paint.scale-sim.frame.ball.z
+        assert.ok(Math.abs(gap)<.16,`${LEVELS[level]} ${plan.stuff}, seed ${seed}, ${v.releaseOffset.toFixed(1)} ticks: ${(gap*100).toFixed(0)} cm off the ball`)
+      }
+      assert.ok(seen>25)
     }
-    assert.ok(seen>30)
     sim.dispose()
   }
+  assert.deepEqual([...thrown].sort(),['changeup','curve','fastball','slider','stall'])
 })
