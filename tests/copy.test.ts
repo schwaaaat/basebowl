@@ -3,21 +3,36 @@ import assert from 'node:assert/strict'
 import type {BallWeight, PitchZone, Play, Result, Shift} from '../src/contracts'
 import {
   battingCall,
+  beanCall,
   closeFinishCall,
   diveCall,
+  dodgeCall,
   dragCall,
+  extraInnings,
+  gameOver,
   highlightCall,
   inningSummary,
   obituary,
   pachinkoCall,
+  PITCHER_NAMES,
+  pitchCall,
+  pitcherAngry,
+  pitcherDownCall,
+  pitcherIntro,
+  pitcherObituary,
+  pitchingChange,
   pitchModeCall,
   pitchZoneCall,
+  popupCall,
   ruling,
   shiftCall,
+  sideChange,
   splitCall,
   streakCall,
+  walkoffCall,
   weightCall,
 } from '../src/copy'
+import type {Level, Stuff} from '../src/contracts'
 
 const RESULTS: Result[] = ['whiff', 'taken', 'foul', 'miss', 'death', 'homer', 'clear', 'safe', 'out']
 const WEIGHTS: BallWeight[] = [8, 12, 16]
@@ -141,4 +156,123 @@ test('close finishes print a two-decimal margin and keep the ruling', () => {
   assert.match(closeFinishCall(false, 0.07, 1), /0\.07/)
   assert.match(closeFinishCall(true, 0.07, 1), /safe/i)
   assert.match(closeFinishCall(false, 0.07, 1), /out/i)
+})
+
+const STUFFS: Stuff[] = ['fastball', 'changeup', 'curve', 'slider', 'stall']
+const LEVELS: Level[] = [0, 1, 2, 3, 4]
+
+function sentenceCount(line: string) {
+  return line.replace(/\b[A-Z]\. /g, 'X ').split(/(?<=[.!?])\s+/).filter(Boolean).length
+}
+
+function poolVariety(lines: string[], min: number, label: string) {
+  assert.ok(variety(lines) >= min, `${label} variety ${variety(lines)} < ${min}`)
+  for (let i = 0; i < lines.length - 1; i++) {
+    assert.notEqual(lines[i], lines[i + 1], `${label} repeated on consecutive seeds`)
+  }
+}
+
+test('sprint copy stays one phone-width sentence and seeded', () => {
+  for (let seed = 0; seed < 16; seed++) {
+    for (const stuff of STUFFS) {
+      for (const level of LEVELS) {
+        const line = pitchCall(stuff, level, seed)
+        checkLine(line, `pitchCall ${stuff} ${level}`)
+        assert.equal(sentenceCount(line), 1, line)
+        assert.equal(line, pitchCall(stuff, level, seed))
+        assert.match(line, new RegExp(stuff, 'i'))
+      }
+    }
+    for (const name of PITCHER_NAMES) {
+      for (const level of LEVELS) {
+        const intro = pitcherIntro(name, 37, level, seed)
+        checkLine(intro, `intro ${name}`)
+        assert.equal(sentenceCount(intro), 1, intro)
+        assert.match(intro, new RegExp(name.replace('.', '\\.')))
+      }
+      const angry = pitcherAngry(name, 4, 3, seed)
+      checkLine(angry, `angry ${name}`)
+      assert.equal(sentenceCount(angry), 1, angry)
+      assert.match(angry, /homer|home run|deep|yard|noticed|watching|temper|displeased|marked|book/i)
+      for (const fatal of [true, false]) {
+        const down = pitcherDownCall(name, fatal, seed)
+        checkLine(down, `down ${name} ${fatal}`)
+        assert.equal(sentenceCount(down), 1, down)
+        assert.match(down, new RegExp(name.replace('.', '\\.')))
+        const change = pitchingChange(name, 'M. Ullman', fatal, seed)
+        checkLine(change, `change ${name} ${fatal}`)
+        assert.equal(sentenceCount(change), 1, change)
+      }
+      const obit = pitcherObituary(name, 21, 88, seed)
+      checkLine(obit, `pitcher obit ${name}`)
+      assert.equal(sentenceCount(obit), 1, obit)
+    }
+    checkLine(beanCall(4, seed), 'bean')
+    checkLine(dodgeCall(true, seed), 'brave dodge')
+    checkLine(dodgeCall(false, seed), 'early dodge')
+    checkLine(popupCall(seed), 'popup')
+    checkLine(sideChange('top', 3, 2, 1, seed), 'side top')
+    checkLine(sideChange('bottom', 11, 4, 4, seed), 'side bottom')
+    checkLine(walkoffCall(2, seed), 'walkoff')
+    checkLine(extraInnings(10, seed), 'extras')
+    checkLine(gameOver(true, 6, 5, 2, seed), 'won')
+    checkLine(gameOver(false, 2, 7, 3, seed), 'lost')
+    for (const line of [
+      beanCall(4, seed), dodgeCall(true, seed), dodgeCall(false, seed), popupCall(seed),
+      sideChange('top', 3, 2, 1, seed), walkoffCall(2, seed), extraInnings(10, seed),
+      gameOver(true, 6, 5, 2, seed), gameOver(false, 2, 7, 3, seed),
+    ]) assert.equal(sentenceCount(line), 1, line)
+  }
+})
+
+test('sprint copy pools keep variety and never repeat the previous seed', () => {
+  const seeds = Array.from({length: 24}, (_, i) => i)
+  poolVariety(seeds.map(seed => pitchCall('slider', 3, seed)), 8, 'pitchCall')
+  poolVariety(seeds.map(seed => pitcherIntro('R. Dunleavy', 18, 2, seed)), 12, 'pitcherIntro')
+  poolVariety(seeds.map(seed => pitcherAngry('T. Pell', 7, 4, seed)), 12, 'pitcherAngry')
+  poolVariety(seeds.map(seed => beanCall(9, seed)), 8, 'beanCall')
+  poolVariety(seeds.map(seed => dodgeCall(true, seed)), 12, 'dodge brave')
+  poolVariety(seeds.map(seed => dodgeCall(false, seed)), 12, 'dodge early')
+  poolVariety(seeds.map(seed => popupCall(seed)), 8, 'popup')
+  poolVariety(seeds.map(seed => pitcherDownCall('J. Harrow', true, seed)), 12, 'down fatal')
+  poolVariety(seeds.map(seed => pitcherDownCall('J. Harrow', false, seed)), 12, 'down hurt')
+  poolVariety(seeds.map(seed => pitcherObituary('J. Harrow', 44, 120, seed)), 12, 'pitcher obit')
+  poolVariety(seeds.map(seed => pitchingChange('J. Harrow', 'C. Voss', true, seed)), 12, 'change fatal')
+  poolVariety(seeds.map(seed => pitchingChange('J. Harrow', 'C. Voss', false, seed)), 12, 'change')
+  poolVariety(seeds.map(seed => sideChange('bottom', 8, 3, 5, seed)), 12, 'sideChange')
+  poolVariety(seeds.map(seed => walkoffCall(1, seed)), 8, 'walkoff')
+  poolVariety(seeds.map(seed => extraInnings(12, seed)), 8, 'extras')
+  poolVariety(seeds.map(seed => gameOver(true, 5, 4, 1, seed)), 12, 'game won')
+  poolVariety(seeds.map(seed => gameOver(false, 1, 6, 4, seed)), 12, 'game lost')
+})
+
+test('pitcher names are forty original alley surnames', () => {
+  assert.equal(PITCHER_NAMES.length, 40)
+  assert.equal(new Set(PITCHER_NAMES).size, 40)
+  for (const name of PITCHER_NAMES) {
+    assert.match(name, /^[A-Z]\. [A-Z][a-z]+$/)
+    checkLine(`${name} takes the rubber.`, name)
+  }
+  const banned = /ruth|aaron|mays|mantle|ryan|koufax|gibson|bonds|jeter|trout|ohtani| judge/i
+  assert.equal(PITCHER_NAMES.some(name => banned.test(name)), false)
+})
+
+test('new calls keep the facts the booth is reading', () => {
+  assert.match(pitchCall('changeup', 4, 0), /changeup/i)
+  assert.match(pitchCall('stall', 0, 1), /stall/i)
+  assert.match(pitcherIntro('B. Rennick', 7, 1, 2), /B\. Rennick/)
+  assert.match(pitcherIntro('B. Rennick', 7, 1, 2), /07|7/)
+  assert.match(pitcherAngry('C. Lapp', 12, 5, 3), /12/)
+  assert.match(beanCall(8, 1), /08|8/)
+  assert.notEqual(dodgeCall(true, 0), dodgeCall(false, 0))
+  assert.match(popupCall(2), /pop|sky|high|rack|out/i)
+  assert.match(pitcherDownCall('A. Lentz', true, 0), /deceased|death|fatal|cap/i)
+  assert.notEqual(pitcherDownCall('A. Lentz', true, 0), pitcherDownCall('A. Lentz', false, 0))
+  assert.match(pitcherObituary('A. Lentz', 19, 64, 1), /64/)
+  assert.match(sideChange('top', 2, 1, 0, 0), /top|2nd/i)
+  assert.match(sideChange('bottom', 2, 1, 0, 0), /bottom/i)
+  assert.match(walkoffCall(3, 0), /3|three/i)
+  assert.match(extraInnings(10, 0), /10th|extra/i)
+  assert.match(gameOver(true, 4, 3, 2, 0), /won|win|victory/i)
+  assert.match(gameOver(false, 4, 3, 2, 0), /lost|loss|defeat/i)
 })
