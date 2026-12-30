@@ -148,7 +148,7 @@ test.describe('bowling waits at the lane between plays',()=>{
     await advance(page,1500)
   }
   test.beforeEach(async({page})=>{
-    await open(page,'?mode=game',{'dbl.gameLength':'3','dbl.gameLevel':'1'})
+    await open(page,'?mode=game',{'dbl.gameLength':'3','dbl.gameLevel':'1'},.37)
     await expect(page.locator('#swing span')).toHaveText('Bowl')
     await page.keyboard.press('Space')
     await ruling(page)
@@ -191,6 +191,18 @@ test.describe('bowling waits at the lane between plays',()=>{
       await expect.poll(()=>overlap(page,'#verdict','#weights'),{message:width+'x'+height}).toBe(false)
     }
   })
+  test('tapping through a replay lines up the next pitch',async({page})=>{
+    // A pitch nobody hit has no replay, so take the second one if need be.
+    if(!await page.locator('#replay').isVisible()){
+      await onePitch(page,'Space')
+    }
+    await page.locator('#replay').click()
+    await mode(page,'pitch')
+    await advance(page,300)
+    await page.mouse.click(640,300)
+    await mode(page,'ready')
+    await expect(page.locator('#verdict')).toBeHidden()
+  })
   test('one swipe can still line up and throw',async({page})=>{
     await page.mouse.move(640,420)
     await page.mouse.down()
@@ -199,14 +211,44 @@ test.describe('bowling waits at the lane between plays',()=>{
     await mode(page,'ready')
     await page.mouse.up()
     await ruling(page)
-    // Leaving a replay lines up too.
-    if(await page.locator('#replay').isVisible()){
-      await page.locator('#replay').click()
-      await mode(page,'pitch')
-      await page.mouse.click(640,300)
-      await mode(page,'ready')
-    }
   })
+})
+
+test.describe('the end of an inning on the mound',()=>{
+  const bowlOut=async(page:Page)=>{for(let n=0;n<70 && !(await page.locator('#swing span').textContent()==='New inning' || await page.locator('.line').isVisible());n++)await onePitch(page,'Space')}
+  test('a stray touch does not wipe the summary in Pitch',async({page})=>{
+    await open(page,'?mode=pitch')
+    await bowlOut(page)
+    const summary=page.locator('#box')
+    await expect(summary).toBeVisible()
+    const kept=await summary.textContent()
+    await page.locator('#headline').click()
+    await page.mouse.click(640,300)
+    await advance(page,500)
+    await expect(game(page)).toHaveAttribute('data-mode','result')
+    await expect(summary).toBeVisible()
+    expect(await summary.textContent()).toBe(kept)
+    // Only the button moves on, and it starts clean.
+    await page.locator('#swing').click()
+    await expect(game(page)).toHaveAttribute('data-mode','ready')
+    await expect(page.locator('#runs')).toHaveText('0')
+  })
+  for(const [how,skip] of [['a tap',(p:Page)=>p.mouse.click(640,300)],['Enter',(p:Page)=>p.keyboard.press('Enter')],['Space',(p:Page)=>p.keyboard.press('Space')]] as const)
+    test('skipping the last replay with '+how+' brings the line score back',async({page})=>{
+      await open(page,'?mode=game',{'dbl.gameLength':'3','dbl.gameLevel':'1'},.37)
+      await bowlOut(page)
+      const line=page.locator('.line'), kept=await line.textContent()
+      await expect(page.locator('#replay')).toBeVisible()
+      await page.locator('#replay').click()
+      await expect(game(page)).toHaveAttribute('data-mode','pitch')
+      await advance(page,300)
+      await skip(page)
+      await expect(game(page)).toHaveAttribute('data-mode','result')
+      await expect(line).toBeVisible()
+      expect(await line.textContent()).toBe(kept)
+      await expect(button(page)).toHaveText('Batter up')
+      await expect(page.locator('#replay')).toBeVisible()
+    })
 })
 
 test('the cap limits who you face, saves, and trims the opponent list',async({page})=>{

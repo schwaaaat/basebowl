@@ -549,6 +549,16 @@ async function start(){
     view.setBrokenLights(outLights())
     showPitcher()
   }
+  /** Leave a replay for the ruling it came from, with its card as it was. */
+  function endReplay(){
+    leaveReplay()
+    contactTick=0
+    change('result')
+    telemetryEl.textContent=lastTelemetry
+    renderBox()
+    replayBtn.hidden=!lastReplayable
+    syncJumbotron(lastBoardTitle||undefined,lastBoardDetail||undefined)
+  }
   /** Fold runs into the game. True when that ends the game or the half. */
   function scoreGame(hits=0){
     if(!match || match.over)return false
@@ -1045,9 +1055,8 @@ async function start(){
   function setUp(){
     if(!pitching || away())return false
     if(replaying){
-      leaveReplay()
-      contactTick=0
-      change('result')
+      endReplay()
+      if(state.over)return false
     }else if(mode!=='result' || rest<.24)return false
     if(match && state.over)return false
     dismissClip()
@@ -1060,14 +1069,12 @@ async function start(){
     syncJumbotron()
     return true
   }
-  function begin(deliverOnly=false,bowl?:PitchDelivery){
+  function begin(deliverOnly=false,bowl?:PitchDelivery):boolean{
     if(away())return false
     dismissClip()
     if(replaying){
-      leaveReplay()
-      contactTick=0
-      change('result')
-      return begin(deliverOnly,bowl)
+      endReplay()
+      return !state.over && begin(deliverOnly,bowl)
     }
     if(pitching && !bowl)return false
     if(mode==='flight')return !pitching && dive()
@@ -1248,11 +1255,12 @@ async function start(){
     if(match && state.over && !replaying)return
     if(pitching){
       if(replaying){setUp();return}
-      // From a ruling, any touch goes back to the lane first. A swipe can carry straight on from there.
-      const settled=mode!=='result'
-      if(!settled && !setUp())return
-      if(el.closest('#swing')){if(settled)bowl(delivery);return}
-      if(!canBowl() || el.closest('#panel'))return
+      const button=el.closest('#swing'), lined=mode==='ready'
+      // Reading the card moves nothing, and only the button leaves the end of an inning.
+      if(!button && (el.closest('#panel') || !lined && state.over))return
+      // From any other ruling a touch goes back to the lane first. A swipe can carry straight on from there.
+      if(!lined && !setUp())return
+      if(button){if(lined)bowl(delivery);return}
       swipe=[]
       sample(e)
       pointer=e.pointerId
@@ -1329,13 +1337,7 @@ async function start(){
     prevent()
     if(pointer!==null)return
     if(replaying){
-      leaveReplay()
-      contactTick=0
-      change('result')
-      telemetryEl.textContent=lastTelemetry
-      renderBox()
-      replayBtn.hidden=!lastReplayable
-      syncJumbotron(lastBoardTitle||undefined,lastBoardDetail||undefined)
+      endReplay()
       return
     }
     if(pitching){if(mode==='result')setUp();else bowl(delivery);return}
