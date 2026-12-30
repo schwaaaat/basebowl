@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { FENCE, STADIUM_LIGHTS } from '../src/contracts'
+import {shaftMaterial} from '../src/shade/air'
 import { BLEACHER_TIERS } from '../src/bleachers'
 import type { ArtRegistry, ParkTextures } from './textures'
 
@@ -294,10 +295,13 @@ export function buildNightStadiumExtras(
   scene.add(halos)
 
   // Volumetric hazy floodlight rays sweeping softly down into the ballpark night air
-  const shaftGeo = createVolumetricShaftGeometry(reg, low)
-  const shafts = new T.InstancedMesh(
+  const shaftGeo = low ? createVolumetricShaftGeometry(reg, true)
+    : reg.geo(new T.CylinderGeometry(3,12,1,18,1,false))
+  const haze=low?undefined:reg.mat(shaftMaterial())
+  const still=typeof matchMedia!=='undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  const shafts = new T.InstancedMesh<T.BufferGeometry,T.Material>(
     shaftGeo,
-    reg.mat(
+    haze??reg.mat(
       new T.MeshBasicMaterial({
         vertexColors: true,
         transparent: true,
@@ -315,6 +319,8 @@ export function buildNightStadiumExtras(
     shaftBaseMats.push(dummy.matrix.clone())
   }
   shafts.instanceMatrix.needsUpdate = true
+  // The full cone is oriented in the vertex shader.
+  shafts.frustumCulled=low
   shafts.renderOrder = 2
   scene.add(shafts)
 
@@ -342,7 +348,7 @@ export function buildNightStadiumExtras(
       const u = age / 0.16
       const grow = 1.55 + Math.sin(u * Math.PI) * 1.15
       banks.setColorAt(i, tmpCol.setHex(0xe8fbff))
-      shafts.setMatrixAt(i, shaftBaseMats[i])
+      shafts.setMatrixAt(i, hiddenMat)
       for (let l = 0; l < layersPerTower; l++) {
         const idx = i * layersPerTower + l
         scaleTmp.makeScale(grow, grow, 1)
@@ -354,7 +360,7 @@ export function buildNightStadiumExtras(
       // Violent electrical stutter-flicker as bulbs pop and transformers die
       const sputter = Math.sin(age * 74 + i * 2.1) * Math.sin(age * 31 + i) > 0.28
       banks.setColorAt(i, tmpCol.setHex(sputter ? 0x9ceeff : 0x161b22))
-      shafts.setMatrixAt(i, sputter ? shaftBaseMats[i] : hiddenMat)
+      shafts.setMatrixAt(i, hiddenMat)
       for (let l = 0; l < layersPerTower; l++) {
         const idx = i * layersPerTower + l
         if (sputter && l === 0) {
@@ -410,6 +416,7 @@ export function buildNightStadiumExtras(
 
   const updateLights = (dt: number) => {
     rigClock += dt
+    if(haze && !still)haze.uniforms.time.value=rigClock
     let dirty = false
     for (let i = 0; i < towerSpecs.length; i++) {
       if (!broken[i]) continue

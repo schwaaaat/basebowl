@@ -1,7 +1,10 @@
 import * as T from 'three'
 import {maplePass} from './maple'
+import {liveResin} from './shade/resin'
+import {broadcast} from './shade/broadcast'
+import {nightSky} from './shade/air'
 import {strike, closeRace} from './impact'
-import { center,CONTACT,type Base,type BoardState,type Frame,type Inning,type Park,type PitchPreview } from './contracts'
+import { center,CONTACT,type BallWeight,type Base,type BoardState,type Frame,type Inning,type Park,type PitchPreview } from './contracts'
 import { sampleLaneCurve } from './swipe'
 import { createPark } from './park'
 import { followPlay, overhead } from './overhead'
@@ -16,11 +19,19 @@ export function createView(host:HTMLElement){
   renderer.shadowMap.enabled=!low
   renderer.shadowMap.type=T.PCFShadowMap
   const park:Park=createPark(low)
-  const maple=low?undefined:maplePass(renderer,park.scene)
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
+  const resin=low?undefined:liveResin(park.scene,reduced)
+  let previewWeight:BallWeight|undefined,boardWeight:BallWeight=12
+  const grade=low?undefined:broadcast(renderer,park.scene,reduced)
+  const maple=resin && maplePass(renderer,park.scene,resin.banks,grade?.sweep)
+  const sky=resin && nightSky(park.scene,resin.volume)
+  let seconds=0
   window.addEventListener('pagehide',e=>{
     if(e.persisted)return
     window.removeEventListener('resize',resize)
     maple?.dispose()
+    resin?.dispose()
+    grade?.dispose()
     park.dispose()
     renderer.dispose()
   })
@@ -46,7 +57,6 @@ export function createView(host:HTMLElement){
   const follow=followPlay()
   let lastTick=-1,aftermath=0,fovKick=0,push=0,framing=0
   let lane:Base=2,loft=false
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   const offset=new T.Vector3()
   let force=0, direction=0, reviewAngle=false, jolt=0, sprintFov=0
   const recoil=new T.Vector3()
@@ -56,6 +66,7 @@ export function createView(host:HTMLElement){
       park.setPlayMode?.(mode)
     },
     setPitchPreview(preview:PitchPreview|null){
+      previewWeight=preview?.weight
       previewing=!!preview
       park.setPitchPreview?.(preview)
       guide?.preview(preview)
@@ -64,16 +75,19 @@ export function createView(host:HTMLElement){
       park.setDeadFans?.(seats)
     },
     setBrokenLights(lights:ReadonlySet<number>){
+      resin?.lights(lights)
       park.setBrokenLights?.(lights)
     },
     setInning(inning:Inning){
       park.setInning?.(inning)
     },
     setBoard(board:BoardState){
+      boardWeight=board.weight??12
       park.setBoard?.(board)
     },
     update(f:Frame){
       follow.update(f)
+      grade?.update(f)
       if(f.tick===0){force=0;jolt=0;sprintFov=0;lastTick=-1;aftermath=fovKick=push=0;loft=false}
       const contact=f.events.find(e=>e.kind==='contact')
       if(contact){
@@ -248,11 +262,15 @@ export function createView(host:HTMLElement){
         camera.updateProjectionMatrix()
       }
       lastTick=f.tick
-      if(dt>.032 && dt<.25)slow++;else slow=Math.max(0,slow-1)
-      if(slow>22 && scale>.71){scale=Math.max(.7,scale*.78);resize();slow=0}
+      if(dt>.021 && dt<.1)slow+=2
+      else slow=Math.max(0,slow-1)
+      if(slow>24 && scale>.71){scale=Math.max(.7,scale*.82);resize();slow=0}
       if(f.play)park.aftermath(f,aftermath+=dt)
+      resin?.draw(f,previewWeight??f.weight??boardWeight)
+      sky?.draw(reduced?0:seconds+=dt)
       maple?.draw(f,camera)
-      renderer.render(park.scene,camera)
+      if(grade)grade.draw(camera,dt)
+      else renderer.render(park.scene,camera)
     }
   }
 }
