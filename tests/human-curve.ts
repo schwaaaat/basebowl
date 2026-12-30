@@ -8,17 +8,14 @@ import { fileURLToPath } from 'node:url'
 import { arrowTickFor, createSimulation, dashWindow, DIVE_MAX, initEngine, powerAtTick } from '../src/engine'
 import { chooseShift, decide } from '../src/defense'
 import { apply, fresh, freshBox, recordPlay, resolve } from '../src/rules'
-import { PITCH_RATE, type Level, type PitchPlan, type Shift, type Stuff, type Swing } from '../src/contracts'
+import { PITCH_RATE, type Level, type Shift, type Stuff, type Swing } from '../src/contracts'
+import { armFor, callPitch, noGrudge, rageAt, relief, remember } from '../src/bullpen'
 
 const OFFSET:Record<string,number> = {'3B':-18,HR:-9,'2B':0,HRlate:9,'1B':18}
 const ALL = ['3B','HR','2B','1B','mix','away']
 const CAP = 30
 const [list='all', count='16', tier='house', repertoire=''] = process.argv.slice(2)
 const policies = list==='all' ? ALL : list.split(',')
-const STUFF:Record<Stuff,{speed:number,breakX:number}> = {
-  fastball:{speed:1.1,breakX:0},changeup:{speed:.86,breakX:.06},curve:{speed:.92,breakX:.42},slider:{speed:1.04,breakX:.28},stall:{speed:.96,breakX:0},
-}
-const KINDS:Stuff[][] = [['fastball'],['fastball','changeup'],['fastball','changeup','curve'],['fastball','changeup','curve','slider'],['fastball','changeup','curve','slider','stall']]
 
 if(policies.length>1){
   const queue = [...policies], rows:string[] = []
@@ -36,27 +33,29 @@ if(policies.length>1){
   await initEngine()
   const policy = policies[0], innings = Number(count)
   const level = tier==='house' ? undefined : Number(tier) as Level
-  const kinds = repertoire ? repertoire.split(',') as Stuff[] : KINDS[level??0]
   const perTick = 1000/(120*(level===undefined ? .46 : PITCH_RATE[level]))
   for(const ms of [15,30,50]){
     let s = 7
     const random = ()=>{s=(s+0x6d2b79f5)|0;let t=Math.imul(s^s>>>15,1|s);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/2**32}
     const gauss = ()=>Math.sqrt(-2*Math.log(1-random()))*Math.cos(2*Math.PI*random())
     let runs = 0, bonus = 0, pitches = 0, swings = 0, full = 0, endless = 0, deaths = 0
+    let batted = 0, hits = 0, fatal = 0
     const tally:Record<string,number> = {}
     for(let g=0; g<innings; g++){
       let state = fresh(), box = freshBox(), shift:Shift = 'center', n = 0
+      let index = 0, pitch = 0, rattled = false, grudge = noGrudge()
+      const nextArm = ()=>{
+        const arm = armFor(2001+g*997,index++,level??0,['House'])
+        if(repertoire) arm.repertoire = repertoire.split(',') as Stuff[]
+        return arm
+      }
+      let arm = nextArm()
       const seats = new Set<number>(), lights = new Set<number>()
       while(!state.over && n<CAP){
         const seed = 2001+g*997+n*13
-        let plan:PitchPlan|undefined
-        if(level!==undefined){
-          const stuff = kinds[Math.floor(random()*kinds.length)], {speed,breakX} = STUFF[stuff]
-          const side = random()<.5 ? -1 : 1, inside = random()<.1+.02*level
-          const arrive = inside ? -.61 : (random()-.5)*.6
-          const bend = breakX*side*(.7+.1*level)
-          plan = {stuff,level,speed:speed*(.94+.04*level),aimX:arrive-bend,breakX:bend}
-        }
+        const plan = level===undefined ? undefined : callPitch(arm,seed,{
+          strikes:state.strikes,rage:rageAt(arm,grudge,state.batter),rattled,pitch,
+        })
         n++; pitches++
         const base = {shift,...(plan && {plan})}
         const sim = createSimulation(seed,{decide,resolve},base)
@@ -84,7 +83,17 @@ if(policies.length>1){
           f = sim.step(input)
         }
         const before = state, play = f.play!
+        if(!['whiff','taken','death'].includes(play.result)) batted++
+        if(f.pitcherDown){ hits++; if(f.pitcherDown.fatal) fatal++ }
         state = apply(state,play)
+        if(plan){
+          grudge = remember(grudge,before.batter,{homer:play.result==='homer',runs:state.runs-before.runs,
+            killed:play.result==='death',dodgedBean:!!plan.bean && !!play.dodged})
+          const swap = relief(arm,grudge,!!f.pitcherDown?.fatal)
+          if(swap){ arm = nextArm(); grudge = noGrudge() }
+          rattled = !!play.dodged && !swap
+          pitch = state.batter===before.batter && (state.strikes || play.dodged) ? pitch+1 : 0
+        }
         box = recordPlay(box,before,play,state,{bailed:!!input.bailTick,dived:!!f.dive,diveSaved:false})
         let extra = 0
         if(play.result==='homer') for(let i=0;i<600;i++) for(const e of sim.coast!().events){
@@ -102,6 +111,6 @@ if(policies.length>1){
       if(!state.over) endless++
     }
     const share = Object.keys(tally).sort((a,b)=>tally[b]-tally[a]).map(k=>k+' '+Math.round(100*tally[k]/pitches)+'%').join(' ')
-    console.log(`${policy.padEnd(6)} ${ms}ms  runs/inning ${(runs/innings).toFixed(1).padStart(4)} (bonus ${(bonus/innings).toFixed(1)})  pitches ${(pitches/innings).toFixed(1).padStart(4)}  endless ${endless}/${innings}  full power ${Math.round(100*full/Math.max(1,swings))}%  deaths ${deaths}  | ${share}`)
+    console.log(`${policy.padEnd(6)} ${ms}ms  runs/inning ${(runs/innings).toFixed(1).padStart(4)} (bonus ${(bonus/innings).toFixed(1)})  pitches ${(pitches/innings).toFixed(1).padStart(4)}  endless ${endless}/${innings}  full power ${Math.round(100*full/Math.max(1,swings))}%  deaths ${deaths}  pitcher ${hits}/${batted} fatal ${fatal}  totals ${runs} runs ${pitches} pitches ${full}/${swings} locks  | ${share}`)
   }
 }

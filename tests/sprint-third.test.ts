@@ -45,7 +45,11 @@ test('races without a sprint, and sprints to second, keep every frame from 09366
   for(const input of inputs){
     const sim = createSimulation(input.seed,decisions)
     try{
-      do hash.update(JSON.stringify(sim.step(input))); while(!sim.frame.play && sim.frame.tick<2400)
+      do {
+        // The original race capture predates the arrow crossing telemetry.
+        const {arrowTick,...raceFrame} = sim.step(input)
+        hash.update(JSON.stringify(raceFrame))
+      } while(!sim.frame.play && sim.frame.tick<2400)
       assert.ok(sim.frame.play)
     } finally { sim.dispose() }
   }

@@ -1,11 +1,11 @@
 import R from '@dimforge/rapier3d-compat'
 import { effectiveOffset } from '../laneTiming'
-import { arrowCrossing, rollPitch } from './flight'
+import { arrowCrossing, plateFor, rollPitch } from './flight'
 import { stepBleacherPachinko, stepFlight, type PachinkoState } from '../bleachers'
 import {
-  BALL_RADIUS as radius, BASES, center, CONTACT, deadBodyPose, FENCE, HZ, PIN_HEIGHT, rack, STADIUM_LIGHTS,
+  BALL_RADIUS as radius, BASES, center, CONTACT, deadBodyPose, FENCE, HZ, MOUND, PIN_HEIGHT, rack, STADIUM_LIGHTS,
   type Base, type Decisions, type Frame, type GameEvent, type Level, type Pin, type Play,
-  type BallWeight, type PitchZone, type Shift, type Simulation, type Swing, type Throw, type Vec,
+  type BallWeight, type PitchPlan, type PitchZone, type Shift, type Simulation, type Swing, type Throw, type Vec,
 } from '../contracts'
 
 let ready: Promise<void> | undefined
@@ -26,7 +26,7 @@ export function arrowTickFor(contactTick = CONTACT){
 export function powerAtTick(tick:number,contactTick = CONTACT,arrowTick = arrowTickFor(contactTick),level?:Level){
   const delta = Math.abs(tick-arrowTick)
   if(level!=null){
-    const width = 6-level
+    const width = [3.5,2.6,1.9,1.55,1.25][level]
     return Math.max(.25,1-.06*(delta/width)**2)
   }
   const late = Math.max(0,delta-ARROW_PLATEAU)
@@ -45,10 +45,13 @@ export function weightForSeed(seed:number,override?:BallWeight):BallWeight{
   return ([8,12,16] as const)[((mixed ^ (mixed>>>16))>>>0)%3]
 }
 /** When a weight's ordinary pitch reaches the plate: 168, 180 or 194. */
-export function contactTickFor(weight:BallWeight = 12){
-  return Math.round(CONTACT/weights[weight].speed)
+export function contactTickFor(weight:BallWeight = 12,pace=1){
+  return Math.round(CONTACT/(weights[weight].speed*pace))
 }
+export const plateForWeight = (plan:PitchPlan,weight:BallWeight)=>plateFor(plan,plan.speed*weights[weight].speed)
 export const SIDE = 18
+/** Inclusive ticks remaining before arrival. */
+export const dodgeWindow = (bean=false)=>bean ? {from:18,to:11} : {from:22,to:8}
 export const DIVE_MIN = 6
 export const DIVE_MAX = 54
 export const DIVE_GAIN = 20
@@ -132,17 +135,31 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
                     playerPitch:boolean, legacyLock:boolean, hook?:Swing['hook']){
   const lane = Math.round(offset/SIDE)
   const error = offset-lane*SIDE
-  // One tick beyond a rack band, the bat can still clip the outside row.
-  // Keep the old flight for showcase locks and the AI facing a player pitch.
-  const edge = batting && (frame.plan ? Math.abs(error)>BAND && Math.abs(error)<8 : Math.abs(error)===BAND+1)
-  const gap = Math.abs(error)>BAND && !edge
+  // House pitches have a one-tick glancing edge. Planned offsets can
+  // be fractional, so use the same inclusive diamond as the visual.
+  const diamondError = Math.abs(Math.abs(offset)-9)
+  const diamond = diamondError<=1
+  const edge = batting && (frame.plan ? Math.abs(error)>BAND && !diamond : Math.abs(error)===BAND+1)
+  const gap = frame.plan ? diamond : Math.abs(error)>BAND && !edge
   const weight = frame.weight??12, profile = weights[weight], power = frame.lean
   const target = center((2-lane) as Base)
+  if(frame.plan && power>=.94 && diamondError>1 && diamondError<=3.5){
+    frame.popup = true
+    // Clip the underside. Drag drops the fly in the gap, short of all three racks.
+    const yaw = Math.sign(offset)*(.45-variation*.13)
+    return {x:9*Math.sin(yaw),y:12.4+variation*4.5,z:-9*Math.cos(yaw)}
+  }
   // Second is 24 m away and the others 17, so its aim is held tighter.
   // Later than first starts behind the plate, close to the foul line, so it gets less rope.
   // The outside pins are 1.41 m off center at the back of the rack.
   // With 0.625 m combined radii, a 2 m glancing line can break either way.
-  const aim = gap ? (batAngle(CONTACT+offset)-lane*Math.PI/4)*(.55+.05*Math.abs(error))
+  // Heat and lateral movement cost angle per tick of error. A barrel
+  // exactly in the pocket cancels that movement, even against a slider.
+  const cut = frame.plan ? (1+frame.plan.level*.10) *
+    (1+.55*(frame.plan.speed*profile.speed-1)+.38*Math.abs(frame.plan.breakX)) : 0
+  const aim = frame.plan ? (gap ? error*Math.PI/(4*SIDE)
+    : clamp(error*(lane===0?.0275:lane===1?.044:.064)*cut,-.32,.32))
+    : gap ? (batAngle(CONTACT+offset)-lane*Math.PI/4)*(.55+.05*Math.abs(error))
     : edge ? Math.sign(error)*Math.atan2(2,distance(frame.ball,target)+.82)
     : error*(lane===0?.0045:offset>SIDE?.0035:.0065)
   // A loaded swing through the barrel adds up to 2.4 m/s and holds the
@@ -151,10 +168,9 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
   const scatter = variation*(gap?.037:.016+.015*Math.sqrt(1-power)-(lane===0?.005*square:0))
   const angle = Math.atan2(target.x-frame.ball.x,frame.ball.z-target.z)+aim+scatter+(frame.spin??0)*.018
   const carry = carryZone==='outside' && lane===1 ? 1.05 : carryZone==='middle' && lane===0 ? 1.03 : 1
-  const diamond = Math.abs(Math.abs(offset)-9)<=1
-  const threshold = playerPitch || legacyLock ? flight[weight].oldHomer : flight[weight].homer
+  const threshold = frame.plan ? .91 : playerPitch || legacyLock ? flight[weight].oldHomer : flight[weight].homer
   const homer = diamond && power>=threshold
-  if(homer && !playerPitch){
+  if(homer && (!playerPitch || frame.plan)){
     frame.cleanExit = power>=.94
     // Optional wrist roll steers a clean-exit moonshot toward the outer floodlight towers.
     const launchAngle = angle + (frame.cleanExit && hook ? hook*.095 : 0)
@@ -164,7 +180,10 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
     return {x:Math.sin(launchAngle)*speed,y,z:-Math.cos(launchAngle)*speed}
   }
   const drive = 12+(1-.35*(1-power))*(18+(gap||lane?0:12*Math.max(0,1-Math.abs(offset)/14)))
-  const transfer = frame.plan ? .35+.65*power : 1
+  // Beyond the barrel the ball rolls off the end of the bat. Losing
+  // carry also changes the angle and speed of a one-pin deflection.
+  const glancing = clamp((Math.abs(error)-.5)/4,0,1)
+  const transfer = frame.plan ? (gap?.82:1-.53*glancing)*(.35+.65*power) : 1
   const speed = homer ? 30*profile.exit
     : (drive+2.4*square)*(1-.025*Math.abs(error))*carry*flight[weight].drive*transfer
   const lift = edge ? 0 : Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*power*profile.loft*19
@@ -190,7 +209,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
   function configure({shift,pitchZone:override,weight,pitch,plan}:Options){
     if(seed<=1000) plan = undefined
     playerPitch = !!pitch
-    batting = seed>1000 && !pitch
+    batting = seed>1000 && (!pitch || !!plan)
     if(shift){
       frame.shift = shift
       frame.fielder = {...SHIFT_POS[shift]}
@@ -205,10 +224,11 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     aimX = 0
     frame.spin = 0
     if(plan){
+      if(plan.bean && plan.aimX+plan.breakX>-.61) plan = {...plan,breakX:-.61-plan.aimX}
       const end = plan.aimX+plan.breakX
       zone = plan.bean || end<-.45 ? 'inside' : end>.18 ? 'outside' : 'middle'
       frame.plan = plan
-      frame.plate = {shift:clamp(end*16,-7,7),scale:clamp(1-.8*(speed-1),.75,1.2)}
+      frame.plate = plateForWeight(plan,frame.weight)
       frame.spin = plan.breakX/profile.hook
     } else if(pitch){
       aimX = pitch.aimX
@@ -302,7 +322,18 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       if(bases?.length) addCorpses(bases)
       emit('pitch',{weight:frame.weight})
     }
-    if(input.bailTick!=null && input.bailTick<=t) bailed = true
+    if(!bailed && input.bailTick!=null && input.bailTick<=t){
+      bailed = true
+      if(frame.plan && frame.inside && !swung){
+        const lead = contactTick-t
+        const window = dodgeWindow(frame.plan.bean)
+        if(lead>=window.to){
+          const brave = lead<=window.from
+          frame.dodge = {tick:t,quality:brave?'brave':'early'}
+          emit('dodge',{quality:brave?1:0})
+        }
+      }
+    }
     if(frame.powerLocked==null && (input.power!=null || input.powerTick!=null) && t>=(input.powerTick??1)){
       frame.powerLocked = clamp(input.power??powerAtTick(input.powerTick!,contactTick,frame.arrowTick,frame.plan?.level),.25,1)
       // Historical balance replays override a perfect arrow tick with a weaker
@@ -349,11 +380,17 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         const timing = batting && diamondError<=1 ? diamondError : Math.abs(error)
         emit('contact',{power:frame.lean,weight:frame.weight,quality:Math.max(0,1-timing/(SIDE/2)),
           ...(frame.cleanExit!=null && {cleanExit:frame.cleanExit})})
+        if(frame.popup) emit('popup',{weight:frame.weight})
         return frame
       }
     }
-    if(frame.inside && !swung && t>=contactTick+12 && frame.lean>.72) return result('death')
-    if(offset>WINDOW) return result(swung?'whiff':'taken')
+    if(frame.plan && frame.inside && !swung){
+      if(t>=contactTick && !frame.dodge) return result('death')
+    } else if(frame.inside && !swung && t>=contactTick+12 && frame.lean>.72) return result('death')
+    if(offset>WINDOW){
+      if(frame.dodge?.quality==='brave') return finish({result:'taken',tick:t,down,dodged:true})
+      return result(swung?'whiff':'taken')
+    }
     return frame
   }
 
@@ -404,6 +441,23 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         emit('pin',{base:pin.base,id:pin.id})
       }
     })
+  }
+
+  function checkPitcher(){
+    const {ball:p,ballVel:v,tick} = frame
+    // Intersect the last step with the pitcher's plane. Slower balls
+    // give him four tenths of a second to get off the rubber.
+    if(!v || v.z>=0 || p.z>MOUND.z || p.z-v.z/HZ<=MOUND.z || tick-hit>48 || p.y>1.9) return
+    const dx = p.x+(MOUND.z-p.z)*v.x/v.z-MOUND.x
+    const speed = Math.hypot(v.x,v.z)
+    if(Math.abs(dx)>radius+.30 || speed<33) return
+    const dir = {x:v.x/speed,y:0,z:v.z/speed}
+    const fatal = speed>=35.5 && Math.abs(dx)<.15
+    frame.pitcherDown = {tick,pos:{...MOUND},dir,fatal}
+    emit('pitcherHit',{pos:{...MOUND},power:clamp(speed/38,0,1),weight:frame.weight})
+    const kick = dx*.48
+    ball.setLinvel({x:.56*v.x-kick*v.z,y:2.5,z:.56*v.z+kick*v.x},true)
+    frame.ballVel = {...ball.linvel()}
   }
 
   function checkFielder(){
@@ -486,7 +540,8 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     if(!hit) return pitch(input)
     integrate()
     const {tick,base,ball:p} = frame
-    if(live() && !legacyLock && !frame.fielderDown && !returned && tick>hit+4) checkFielder()
+    if(frame.plan && !base && !frame.pitcherDown) checkPitcher()
+    if(!frame.popup && live() && !legacyLock && !frame.fielderDown && !returned && tick>hit+4) checkFielder()
     const elapsed=(tick-hit)/HZ,top=sprintSpeed(base)
     if(base && base>1 && frame.rackTick && !frame.dashTick && !frame.dive && input.dashTick===tick){
       const sinceRack=tick-frame.rackTick
@@ -511,6 +566,15 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         if(live() && !legacyLock && frame.shift==='center' && Math.abs(dx)>.45 && Math.abs(p.x)<3 && p.z>frame.fielder.z-1){
           frame.fielder = advance(frame.fielder,{...p,x:p.x-Math.sign(dx)},10/HZ)
         } else frame.fielder = advance(frame.fielder,p,10/HZ)
+      }
+      if(frame.popup && frame.ballVel!.y<0){
+        if(p.y<=2 && distance(frame.fielder,p)<=.72){
+          ball.setEnabled(false)
+          frame.ballVel = {...zero}
+          emit('catch',{pos:{...p}})
+          return finish({result:'miss',tick,down,caught:true})
+        }
+        if(p.y<=radius+.02) return result('miss')
       }
       if(Math.abs(p.x)>-p.z*1.24 && range>11){
         emit('bounds')

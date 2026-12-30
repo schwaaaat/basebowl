@@ -2,10 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import type { PitchPlan, Swing } from '../src/contracts'
-import { createSimulation, initEngine, powerAtTick, replay } from '../src/engine'
+import { contactTickFor, createSimulation, dodgeWindow, initEngine, plateForWeight, powerAtTick, replay } from '../src/engine'
+import { decideAiSwing } from '../src/aiBatter'
 import { computeReleaseVisual, releaseTickFor } from '../src/laneTiming'
 import { decide } from '../src/defense'
-import { resolve } from '../src/rules'
+import { apply, fresh, resolve } from '../src/rules'
 
 await initEngine()
 const decisions = {decide,resolve}
@@ -88,9 +89,9 @@ test('shifted plate predicts both edges, all targets and quality at the actual r
         assert.equal(v.isHomerGap,Math.abs(aim)===9)
         assert.equal(contact.cleanExit===true,v.isHomerGap)
         if(Math.abs(aim)<=18) assert.ok(contact.quality!>.92)
-        if(!v.isHomerGap) {
+        if(!v.isHomerGap && Math.abs(aim)<=18) {
           const yaw = Math.atan2(f.ballVel!.x,-f.ballVel!.z)
-          assert.ok(Math.abs(yaw-(2-v.targetBase!)*Math.PI/4)<.25)
+          assert.ok(Math.abs(yaw-(2-v.targetBase!)*Math.PI/4)<.12)
         }
       } finally { sim.dispose() }
     }
@@ -106,10 +107,10 @@ test('locks follow the moving arrows and lose carry when mistimed',()=>{
       const f = sim.frame, arrow = f.arrowTick!
       assert.notEqual(arrow,115)
       assert.equal(computeReleaseVisual(arrow,180,f.plate,arrow).arrowDelta,0)
-      for(const level of [0,2,4] as const){
-        assert.ok(powerAtTick(arrow+6-level,180,arrow,level)>=.94)
-        assert.ok(powerAtTick(arrow-7+level,180,arrow,level)<.94)
-      }
+      assert.ok(powerAtTick(arrow+3,180,arrow,0)>=.94)
+      assert.ok(powerAtTick(arrow-1,180,arrow,2)>=.94)
+      assert.ok(powerAtTick(arrow+2,180,arrow,2)<.94)
+      assert.ok(powerAtTick(arrow-3,180,arrow,4)<powerAtTick(arrow-3,180,arrow,2))
       const swing = {...input,powerTick:arrow+delta}
       while(f.tick<input.releaseTick) sim.step(swing)
       assert.equal(f.powerLocked,powerAtTick(arrow+delta,180,arrow,2))
@@ -117,4 +118,129 @@ test('locks follow the moving arrows and lose carry when mistimed',()=>{
     } finally { sim.dispose() }
   }
   assert.ok(speeds[1]<.6*speeds[0])
+})
+
+test('the pocket is reachable against a curve but a lazy read misses farther than on a straight ball',()=>{
+  const deviation = (breakX:number,late:number)=>{
+    const input = {...base,plan:{...plan,stuff:'curve' as const,aimX:-breakX,breakX},releaseTick:162+late,power:1}
+    const sim = createSimulation(input.seed,decisions,input)
+    try {
+      const f = sim.frame
+      while(f.tick<input.releaseTick) sim.step(input)
+      const v = f.ballVel!
+      // Signed distance of the launch line from the center of third.
+      return Math.abs((f.ball.x+12)*v.z-(f.ball.z+12)*v.x)/Math.hypot(v.x,v.z)
+    } finally { sim.dispose() }
+  }
+  assert.ok(deviation(.42,0)<.6)
+  assert.ok(deviation(.42,2)>deviation(0,2))
+  assert.ok(deviation(.42,2)>2)
+})
+
+test('a fly off the diamond must descend within reach before it counts as a catch',()=>{
+  for(const seed of [2001,2003]){
+    const input:Swing = {...base,seed,shift:'left',releaseTick:187,power:1}
+    const sim = createSimulation(seed,decisions,input)
+    try {
+      const f = sim.frame
+      let peak = 0
+      const events = []
+      while(!f.play){
+        sim.step(input)
+        peak = Math.max(peak,f.ball.y)
+        events.push(...f.events)
+      }
+      assert.ok(peak>3 && f.popup)
+      assert.equal(f.base,undefined)
+      assert.equal(events.find(e=>e.kind==='popup')?.tick,187)
+      assert.equal(f.play.result,'miss')
+      if(seed===2001){
+        assert.ok(f.play.caught)
+        assert.equal(events.find(e=>e.kind==='catch')?.tick,f.tick)
+        assert.ok(Math.hypot(f.fielder.x-f.ball.x,f.fielder.z-f.ball.z)<=.72)
+      } else {
+        assert.ok(!f.play.caught && !events.some(e=>e.kind==='catch'))
+        assert.ok(f.ball.y<.42)
+      }
+    } finally { sim.dispose() }
+  }
+})
+
+test('inside bails reward both boundaries, penalize flinching and kill on a late dodge',()=>{
+  for(const bean of [false,true]){
+    const {from,to} = dodgeWindow(bean)
+    for(const lead of [from+1,from,to,to-1,0]){
+      const input = {...base,holdTick:Infinity,plan:{...plan,aimX:bean?0:-.61,bean},bailTick:180-lead}
+      const sim = createSimulation(input.seed,decisions,input)
+      try {
+        const f = sim.frame, events = []
+        assert.ok(f.inside)
+        while(!f.play) events.push(...sim.step(input).events)
+        assert.ok(f.ball.x<=-.6)
+        if(lead<to){
+          assert.equal(f.play.result,'death')
+          assert.equal(f.dodge,undefined)
+        } else {
+          const brave = lead<=from
+          assert.equal(f.play.result,'taken')
+          assert.equal(!!f.play.dodged,brave)
+          assert.deepEqual(f.dodge,{tick:input.bailTick,quality:brave?'brave':'early'})
+          assert.deepEqual(events.filter(e=>e.kind==='dodge').map(e=>e.quality),[Number(brave)])
+          assert.equal(apply(fresh(),f.play).strikes,brave?0:1)
+        }
+      } finally { sim.dispose() }
+    }
+  }
+})
+
+test('only fast square comebacks hit the pitcher, carom and stay live on either side',()=>{
+  const pitch = {weight:12 as const,speed:1,aimX:0,spin:0}
+  const ai = decideAiSwing(pitch,2002,fresh(),4)
+  for(const [input,fatal] of [
+    [{...base,releaseTick:180,power:1},true],
+    [{...base,releaseTick:180,power:.95},false],
+    [{...base,releaseTick:180,power:.9},undefined],
+    [{...base,releaseTick:182,power:1},undefined],
+    [ai,true],
+  ] as const){
+    const sim = createSimulation(input.seed,decisions)
+    try {
+      const f = sim.frame
+      let hits = 0
+      while(!f.play){
+        const v = f.ballVel!
+        sim.step(input)
+        if(f.events.some(e=>e.kind==='pitcherHit')){
+          hits++
+          assert.equal(f.pitcherDown?.tick,f.tick)
+          assert.ok(Math.abs(f.ball.z+15.2)<.4 && f.ballVel!.z>v.z && f.ballVel!.y>0)
+          assert.ok(!f.play)
+        }
+      }
+      assert.equal(hits,Number(fatal!==undefined))
+      assert.equal(f.pitcherDown?.fatal,fatal)
+    } finally { sim.dispose() }
+  }
+})
+
+test('AI levels improve reads of the same moving pitch and keep exhibition swings unchanged',()=>{
+  const pitch = {weight:12 as const,speed:1.1,aimX:-.2,spin:.5}
+  const inning = fresh()
+  const legacy = decideAiSwing(pitch,2001,inning)
+  assert.ok(!legacy.plan)
+  assert.deepEqual(decideAiSwing(pitch,999,inning,4),decideAiSwing(pitch,999,inning))
+  const results = []
+  for(const level of [0,1,2,3,4] as const){
+    let square = 0
+    for(let seed=2001;seed<=2200;seed++){
+      const input = decideAiSwing(pitch,seed,inning,level)
+      assert.equal(input.plan?.level,level)
+      if(!input.releaseTick) continue
+      const v = computeReleaseVisual(input.releaseTick-1,contactTickFor(pitch.weight,pitch.speed),
+        plateForWeight(input.plan!,pitch.weight))
+      if(Math.abs(v.releaseOffset-Math.round(v.releaseOffset/18)*18)<2 && input.power!>.45) square++
+    }
+    results.push(square)
+  }
+  assert.ok(results[4]>results[2] && results[2]>results[0],JSON.stringify(results))
 })

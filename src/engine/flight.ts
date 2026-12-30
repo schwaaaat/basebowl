@@ -1,6 +1,13 @@
 import { ARROW_BASE_TICK } from '../laneTiming'
 import { BALL_RADIUS, CONTACT, HZ, type Frame, type PitchPlan } from '../contracts'
 
+export function plateFor(plan:PitchPlan,speed:number){
+  return {
+    shift:Math.max(-7,Math.min(7,(plan.aimX+plan.breakX)*16)),
+    scale:Math.max(.75,Math.min(1.2,1-.8*(speed-1))),
+  }
+}
+
 // Both time warps vanish with zero slope before the plate. The change
 // starts 32% faster, the stall retains at least 6% of its rolling speed.
 function progress(plan:PitchPlan,t:number,ct:number) {
