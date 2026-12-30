@@ -36,6 +36,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
   let paused = false
   let silenced = false
   let voices = 0
+  const voiceEnds: number[] = []
   let lastPinTick = -1
   let pinSlot = 0
   let fallen = 0
@@ -400,11 +401,20 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     return bus
   }
 
+  function reapVoices() {
+    const now = bus?.ctx.currentTime ?? 0
+    let kept = 0
+    for (const end of voiceEnds) {
+      if (end > now) voiceEnds[kept++] = end
+    }
+    voiceEnds.length = kept
+    voices = kept
+  }
+
   function hold(seconds: number) {
+    reapVoices()
     voices++
-    later(() => {
-      voices = Math.max(0, voices - 1)
-    }, Math.ceil(seconds * 1000) + 40)
+    voiceEnds.push((bus?.ctx.currentTime ?? 0) + seconds + 0.04)
   }
 
   function env(gain: GainNode, t: number, peak: number, attack: number, decay: number) {
@@ -424,6 +434,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     decay: number,
     dest: AudioNode = next.sfx,
   ) {
+    reapVoices()
     if (voices >= MAX_VOICES) return
     hold(attack + decay)
     const osc = next.ctx.createOscillator()
@@ -451,6 +462,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     attack: number,
     decay: number,
   ) {
+    reapVoices()
     if (voices >= MAX_VOICES) return
     hold(attack + decay)
     const osc = next.ctx.createOscillator()
@@ -480,6 +492,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     sweepTo?: number,
     attack = 0.004,
   ) {
+    reapVoices()
     if (voices >= MAX_VOICES) return
     hold(decay)
     const src = next.ctx.createBufferSource()
@@ -505,6 +518,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
 
   function bellPartial(next: Bus, t: number, freq: number, peak: number, decay: number) {
     for (const detune of [-6, 6]) {
+      reapVoices()
       if (voices >= MAX_VOICES) return
       hold(0.002 + decay)
       const osc = next.ctx.createOscillator()
@@ -573,24 +587,25 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
   ) {
     const heavy = weight === 16
     const light = weight === 8
+    const trim = 0.8
     if (glance) {
-      tone(next, t, heavy ? 118 : light ? 196 : 154, 'triangle', 0.045 + 0.02 * p, 0.003, 0.05)
-      burst(next, t, 0.035 + 0.02 * p, 0.028, 980, 0.7, 'lowpass')
-      burst(next, t, 0.04, 0.04, 420, 0.55, 'lowpass')
+      tone(next, t, heavy ? 118 : light ? 196 : 154, 'triangle', (0.045 + 0.02 * p) * trim, 0.003, 0.05)
+      burst(next, t, (0.035 + 0.02 * p) * trim, 0.028, 980, 0.7, 'lowpass')
+      burst(next, t, 0.04 * trim, 0.04, 420, 0.55, 'lowpass')
       return
     }
-    const ash = 0.07 + 0.09 * q * p
+    const ash = (0.07 + 0.09 * q * p) * trim
     burst(next, t, ash, light ? 0.01 : 0.014, light ? 2680 : heavy ? 1780 : 2260, 3.4, 'bandpass', undefined, 0.0016)
-    tone(next, t, light ? 2280 : heavy ? 1620 : 1980, 'triangle', 0.04 + 0.045 * q, 0.001, 0.014)
-    tone(next, t, heavy ? 78 : light ? 126 : 98, 'sine', (heavy ? 0.16 : 0.11) * p, 0.0016, heavy ? 0.08 : 0.055)
-    burst(next, t, (heavy ? 0.1 : 0.07) * p, heavy ? 0.03 : 0.022, heavy ? 92 : 138, 0.9, 'lowpass', undefined, 0.0018)
-    tone(next, t + 0.003, heavy ? 164 : 208, 'triangle', 0.03 + 0.032 * q, 0.0011, 0.024)
+    tone(next, t, light ? 2280 : heavy ? 1620 : 1980, 'triangle', (0.04 + 0.045 * q) * trim, 0.001, 0.014)
+    tone(next, t, heavy ? 78 : light ? 126 : 98, 'sine', (heavy ? 0.16 : 0.11) * p * trim, 0.0016, heavy ? 0.08 : 0.055)
+    burst(next, t, (heavy ? 0.1 : 0.07) * p * trim, heavy ? 0.03 : 0.022, heavy ? 92 : 138, 0.9, 'lowpass', undefined, 0.0018)
+    tone(next, t + 0.003, heavy ? 164 : 208, 'triangle', (0.03 + 0.032 * q) * trim, 0.0011, 0.024)
     if (!splinter) return
-    burst(next, t + 0.004, 0.068, 0.008, 3480, 4.2, 'bandpass', undefined, 0.0012)
-    burst(next, t + 0.011, 0.054, 0.009, 2920, 3.8, 'bandpass', undefined, 0.0012)
-    burst(next, t + 0.018, 0.04, 0.01, 4120, 3.5, 'bandpass', undefined, 0.0012)
-    tone(next, t + 0.007, 2480, 'triangle', 0.03, 0.001, 0.009)
-    tone(next, t + 0.015, 3280, 'sine', 0.02, 0.001, 0.008)
+    burst(next, t + 0.004, 0.068 * trim, 0.008, 3480, 4.2, 'bandpass', undefined, 0.0012)
+    burst(next, t + 0.011, 0.054 * trim, 0.009, 2920, 3.8, 'bandpass', undefined, 0.0012)
+    burst(next, t + 0.018, 0.04 * trim, 0.01, 4120, 3.5, 'bandpass', undefined, 0.0012)
+    tone(next, t + 0.007, 2480, 'triangle', 0.03 * trim, 0.001, 0.009)
+    tone(next, t + 0.015, 3280, 'sine', 0.02 * trim, 0.001, 0.008)
   }
 
   function contact(next: Bus, t: number, power = 0.7, quality = 0.78, weight: BallWeight = ballWeight) {
@@ -604,14 +619,15 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     const drive = q >= 0.72 && p >= 0.75
     const vacuum = q >= 0.85 && p >= 0.9
     const splinter = (q >= 0.85 && p >= 0.92) || (weight === 16 && q >= 0.78 && p >= 0.88)
+    const trim = 0.8
     if (cannon) {
-      tone(next, t, heavy ? 52 : light ? 66 : 58, 'sine', heavy ? 0.68 : light ? 0.5 : 0.6, 0.002, heavy ? 0.18 : light ? 0.1 : 0.14)
-      tone(next, t, heavy ? 78 : light ? 112 : 92, 'sine', heavy ? 0.38 : light ? 0.26 : 0.32, 0.002, 0.11)
-      tone(next, t, light ? 2360 : heavy ? 1680 : 2080, 'triangle', light ? 0.28 : 0.24, 0.001, light ? 0.02 : 0.028)
-      tone(next, t, light ? 3580 : heavy ? 2580 : 3080, 'sine', light ? 0.14 : 0.11, 0.001, 0.014)
-      burst(next, t, light ? 0.32 : 0.28, light ? 0.012 : 0.016, light ? 3600 : heavy ? 2360 : 3040, light ? 3.1 : 2.7, 'bandpass', undefined, 0.0015)
-      burst(next, t, heavy ? 0.18 : 0.12, heavy ? 0.036 : 0.026, heavy ? 64 : 120, 0.78, 'lowpass', undefined, 0.0018)
-      weightTimbre(next, t, weight, 1)
+      tone(next, t, heavy ? 52 : light ? 66 : 58, 'sine', (heavy ? 0.68 : light ? 0.5 : 0.6) * trim, 0.002, heavy ? 0.18 : light ? 0.1 : 0.14)
+      tone(next, t, heavy ? 78 : light ? 112 : 92, 'sine', (heavy ? 0.38 : light ? 0.26 : 0.32) * trim, 0.002, 0.11)
+      tone(next, t, light ? 2360 : heavy ? 1680 : 2080, 'triangle', (light ? 0.28 : 0.24) * trim, 0.001, light ? 0.02 : 0.028)
+      tone(next, t, light ? 3580 : heavy ? 2580 : 3080, 'sine', (light ? 0.14 : 0.11) * trim, 0.001, 0.014)
+      burst(next, t, (light ? 0.32 : 0.28) * trim, light ? 0.012 : 0.016, light ? 3600 : heavy ? 2360 : 3040, light ? 3.1 : 2.7, 'bandpass', undefined, 0.0015)
+      burst(next, t, (heavy ? 0.18 : 0.12) * trim, heavy ? 0.036 : 0.026, heavy ? 64 : 120, 0.78, 'lowpass', undefined, 0.0018)
+      weightTimbre(next, t, weight, trim)
       materialContact(next, t, p, q, weight, false, splinter)
       next.slapWet.gain.setTargetAtTime(0.32, t, 0.008)
       later(() => {
@@ -619,27 +635,27 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
         bus.slapWet.gain.setTargetAtTime(0.07, bus.ctx.currentTime, 0.08)
       }, 240)
       if (vacuum) vacuumPocket(next)
-      burst(next, t + 0.02, 0.06, 0.12, 640, 0.45)
+      burst(next, t + 0.02, 0.06 * trim, 0.12, 640, 0.45)
       return
     }
     if (glance) {
-      tone(next, t, heavy ? 92 : light ? 168 : 124, 'triangle', 0.16 + 0.08 * p, 0.004, 0.09)
-      tone(next, t, heavy ? 148 : 210, 'sine', 0.07, 0.005, 0.07)
-      burst(next, t, 0.12 + 0.06 * p, 0.07, 260, 0.55, 'lowpass')
-      burst(next, t, 0.07, 0.05, 480, 0.5, 'lowpass')
-      burst(next, t, 0.03, 0.03, 720, 0.7, 'lowpass')
-      weightTimbre(next, t, weight, 0.28)
+      tone(next, t, heavy ? 92 : light ? 168 : 124, 'triangle', (0.16 + 0.08 * p) * trim, 0.004, 0.09)
+      tone(next, t, heavy ? 148 : 210, 'sine', 0.07 * trim, 0.005, 0.07)
+      burst(next, t, (0.12 + 0.06 * p) * trim, 0.07, 260, 0.55, 'lowpass')
+      burst(next, t, 0.07 * trim, 0.05, 480, 0.5, 'lowpass')
+      burst(next, t, 0.03 * trim, 0.03, 720, 0.7, 'lowpass')
+      weightTimbre(next, t, weight, 0.28 * trim)
       materialContact(next, t, p, q, weight, true, false)
       return
     }
     if (drive) {
-      tone(next, t, heavy ? 62 : light ? 96 : 74, 'sine', (heavy ? 0.5 : 0.4) * punch, 0.002, 0.11)
-      tone(next, t, light ? 188 : 154, 'triangle', 0.16, 0.002, 0.08)
-      tone(next, t, light ? 2260 : heavy ? 1560 : 1880, 'triangle', 0.14 + 0.1 * punch, 0.0011, 0.028)
-      tone(next, t, light ? 3020 : 2620, 'sine', 0.05 + 0.05 * q, 0.001, 0.018)
-      burst(next, t, 0.16 + 0.1 * punch, 0.016, light ? 2680 : 2140, 2.4, 'bandpass', undefined, 0.0016)
-      burst(next, t, 0.1 * p, 0.032, heavy ? 100 : 150, 0.78, 'lowpass', undefined, 0.0018)
-      weightTimbre(next, t, weight, punch)
+      tone(next, t, heavy ? 62 : light ? 96 : 74, 'sine', (heavy ? 0.5 : 0.4) * punch * trim, 0.002, 0.11)
+      tone(next, t, light ? 188 : 154, 'triangle', 0.16 * trim, 0.002, 0.08)
+      tone(next, t, light ? 2260 : heavy ? 1560 : 1880, 'triangle', (0.14 + 0.1 * punch) * trim, 0.0011, 0.028)
+      tone(next, t, light ? 3020 : 2620, 'sine', (0.05 + 0.05 * q) * trim, 0.001, 0.018)
+      burst(next, t, (0.16 + 0.1 * punch) * trim, 0.016, light ? 2680 : 2140, 2.4, 'bandpass', undefined, 0.0016)
+      burst(next, t, 0.1 * p * trim, 0.032, heavy ? 100 : 150, 0.78, 'lowpass', undefined, 0.0018)
+      weightTimbre(next, t, weight, punch * trim)
       materialContact(next, t, p, q, weight, false, splinter)
       next.slapWet.gain.setTargetAtTime(0.16, t, 0.01)
       later(() => {
@@ -649,12 +665,12 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
       if (vacuum) vacuumPocket(next)
       return
     }
-    tone(next, t, (heavy ? 56 : light ? 88 : 70) + punch * 18, 'sine', (heavy ? 0.42 : 0.34) * punch, 0.002, 0.1)
-    tone(next, t, light ? 176 : 142, 'triangle', 0.12 * p, 0.003, 0.08)
-    tone(next, t, light ? 1780 : heavy ? 1260 : 1520, 'triangle', 0.06 + 0.08 * punch, 0.0014, 0.032)
-    burst(next, t, 0.1 + 0.08 * punch, 0.018, light ? 2040 : 1620, 2.1, 'bandpass', undefined, 0.0018)
-    burst(next, t, 0.08 * p, 0.034, heavy ? 108 : 150, 0.72, 'lowpass', undefined, 0.002)
-    weightTimbre(next, t, weight, punch)
+    tone(next, t, (heavy ? 56 : light ? 88 : 70) + punch * 18, 'sine', (heavy ? 0.42 : 0.34) * punch * trim, 0.002, 0.1)
+    tone(next, t, light ? 176 : 142, 'triangle', 0.12 * p * trim, 0.003, 0.08)
+    tone(next, t, light ? 1780 : heavy ? 1260 : 1520, 'triangle', (0.06 + 0.08 * punch) * trim, 0.0014, 0.032)
+    burst(next, t, (0.1 + 0.08 * punch) * trim, 0.018, light ? 2040 : 1620, 2.1, 'bandpass', undefined, 0.0018)
+    burst(next, t, 0.08 * p * trim, 0.034, heavy ? 108 : 150, 0.72, 'lowpass', undefined, 0.002)
+    weightTimbre(next, t, weight, punch * trim)
     materialContact(next, t, p, q, weight, false, splinter)
     if (vacuum) vacuumPocket(next)
   }
@@ -1179,7 +1195,9 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
         break
       case 'rack':
         for (let i = 0; i < 4; i++) pinHit(next, t + i * PIN_GAP, i + 3)
-        burst(next, t, 0.2, 0.12, 500, 0.8)
+        burst(next, t, 0.26, 0.14, 420, 0.75, 'lowpass')
+        tone(next, t, 72, 'sine', 0.22, 0.003, 0.12)
+        burst(next, t + 0.02, 0.14, 0.1, 1600, 1.05)
         break
       case 'pickup':
         returning = false
@@ -1720,6 +1738,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     }
     bus = null
     voices = 0
+    voiceEnds.length = 0
     silenced = false
     paused = false
     lastPinTick = -1

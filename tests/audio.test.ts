@@ -2,9 +2,11 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type {Frame, GameEvent, Level, PitchPlan, Stuff} from '../src/contracts'
 import {createAudio} from '../src/audio'
-import {createSimulation, initEngine} from '../src/engine'
+import {createSimulation, initEngine, weightForSeed} from '../src/engine'
 import {decide} from '../src/defense'
-import {resolve} from '../src/rules'
+import {apply, fresh, resolve} from '../src/rules'
+import {armFor, callPitch} from '../src/bullpen'
+import {PITCHER_NAMES} from '../src/copy'
 import {chromium} from '@playwright/test'
 import * as esbuild from 'esbuild'
 
@@ -39,6 +41,11 @@ function param(value = 0): Param {
 }
 
 function installAudioMock(store: Record<string, string> = {}) {
+  const previous = {
+    AudioContext: Object.getOwnPropertyDescriptor(globalThis, 'AudioContext'),
+    window: Object.getOwnPropertyDescriptor(globalThis, 'window'),
+    localStorage: Object.getOwnPropertyDescriptor(globalThis, 'localStorage'),
+  }
   const rec: Rec = {oscillators: [], bursts: [], master: null, crowd: null, roll: null}
   let gains = 0
   const node = () => ({
@@ -147,6 +154,11 @@ function installAudioMock(store: Record<string, string> = {}) {
     disposeTimers() {
       for (const handle of timers.values()) clearTimeout(handle)
       timers.clear()
+      for (const key of ['AudioContext', 'window', 'localStorage'] as const) {
+        const descriptor = previous[key]
+        if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+        else delete (globalThis as Record<string, unknown>)[key]
+      }
     },
   }
 }
@@ -963,6 +975,258 @@ test('chrome offline renders keep peaks under .8 and tells match the flight', {t
     assert.ok(measured.stallDip < 0.92, `stall should drop mid-lane, got ${measured.stallDip}`)
     assert.ok(Math.abs(measured.curvePan) > 0.0004, `curve should sweep stereo, got ${measured.curvePan}`)
     assert.ok(measured.liveAfterLongGame < 24, `voices leaked: ${measured.liveAfterLongGame}`)
+  } finally {
+    await browser.close()
+  }
+})
+
+function packFrame(frame: Frame) {
+  return {
+    tick: frame.tick,
+    ball: frame.ball,
+    ballVel: frame.ballVel,
+    pins: frame.pins.map(pin => ({base: pin.base, id: pin.id, down: pin.down, pos: pin.pos, rot: pin.rot})),
+    fielder: frame.fielder,
+    runner: frame.runner,
+    lean: frame.lean,
+    inside: frame.inside,
+    weight: frame.weight,
+    contactTick: frame.contactTick,
+    powerLocked: frame.powerLocked,
+    plan: frame.plan,
+    arrowTick: frame.arrowTick,
+    popup: frame.popup,
+    base: frame.base,
+    arrivalTick: frame.arrivalTick,
+    play: frame.play,
+    events: frame.events,
+    pitcherDown: frame.pitcherDown,
+    windup: frame.windup,
+  }
+}
+
+function playHalfInning() {
+  const arm = armFor(2001, 0, 2, PITCHER_NAMES)
+  let state = fresh()
+  let seed = 2001
+  const pitches: {frames: ReturnType<typeof packFrame>[], arrowTick: number, contactTick: number, result?: string}[] = []
+  const kinds = new Set<string>()
+  while (!state.over && pitches.length < 24) {
+    const plan = callPitch(arm, seed, {strikes: state.strikes, rage: 0, rattled: false, pitch: pitches.length})
+    const weight = weightForSeed(seed)
+    const probe = createSimulation(seed, decisions, {plan, weight})
+    const contactTick = probe.frame.contactTick ?? 180
+    const arrowTick = probe.frame.arrowTick ?? 0
+    probe.dispose()
+    const miss = state.outs < 3 && pitches.length % 3 === 2
+    const input = {
+      seed, weight, plan, holdTick: 0,
+      releaseTick: miss ? contactTick + 22 : contactTick,
+      powerTick: arrowTick,
+      power: 0.9,
+    }
+    const sim = createSimulation(seed, decisions, {plan, weight})
+    const frames: ReturnType<typeof packFrame>[] = []
+    try {
+      let frameNow = sim.frame
+      let steps = 0
+      while (!frameNow.play && steps < 1400) {
+        frameNow = sim.step(input)
+        steps++
+        for (const e of frameNow.events) kinds.add(e.kind)
+        frames.push(packFrame(frameNow))
+      }
+      assert.ok(frameNow.play, `half-inning pitch ${seed} never finished`)
+      state = apply(state, frameNow.play)
+      pitches.push({frames, arrowTick, contactTick, result: frameNow.play.result})
+    } finally {
+      sim.dispose()
+    }
+    seed += 1
+  }
+  assert.equal(state.over, true)
+  assert.ok(kinds.has('pitch') && kinds.has('contact') && kinds.has('rack'), `half inning missing mix events: ${[...kinds].join(',')}`)
+  return {pitches, kinds: [...kinds], outs: state.outs, runs: state.runs}
+}
+
+test('a real half inning stays unclipped and keeps the arrow cue over the crowd', {timeout: 180000}, async () => {
+  const half = playHalfInning()
+  const built = await esbuild.build({
+    entryPoints: ['src/audio.ts'],
+    bundle: true,
+    format: 'iife',
+    globalName: 'BasebowlAudio',
+    write: false,
+    platform: 'browser',
+  })
+  const bundle = built.outputFiles[0]!.text
+  const browser = await chromium.launch({channel: 'chrome', headless: true})
+  try {
+    const page = await browser.newPage()
+    await page.setContent('<!doctype html><html><body></body></html>')
+    await page.evaluate('window.__name = (fn) => fn')
+    await page.addScriptTag({content: bundle})
+    const measured = await page.evaluate(async halfInning => {
+      const api = (window as unknown as {BasebowlAudio: {createAudio: () => {
+        unlock: () => void
+        event: (e: Record<string, unknown>) => void
+        sync: (f: Record<string, unknown>) => void
+        setStakes: (s: {tension: number, rage: number}) => void
+        fanfare: (k: string) => void
+        dispose: () => void
+      }}}).BasebowlAudio
+
+      function peakOf(buf: AudioBuffer, from = 0, to = buf.duration) {
+        const a = Math.max(0, Math.floor(from * buf.sampleRate))
+        const b = Math.min(buf.length, Math.floor(to * buf.sampleRate))
+        let peak = 0
+        for (let c = 0; c < buf.numberOfChannels; c++) {
+          const data = buf.getChannelData(c)
+          for (let i = a; i < b; i++) peak = Math.max(peak, Math.abs(data[i]!))
+        }
+        return peak
+      }
+      function magAt(buf: AudioBuffer, from: number, to: number, freq: number) {
+        const a = Math.max(0, Math.floor(from * buf.sampleRate))
+        const b = Math.min(buf.length, Math.floor(to * buf.sampleRate))
+        const data = buf.getChannelData(0)
+        let re = 0
+        let im = 0
+        const n = Math.max(1, b - a)
+        for (let i = 0; i < n; i++) {
+          const s = data[a + i] ?? 0
+          const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n)
+          const ang = 2 * Math.PI * freq * i / buf.sampleRate
+          re += s * w * Math.cos(ang)
+          im += s * w * Math.sin(ang)
+        }
+        return Math.hypot(re, im) / n
+      }
+
+      async function renderHalf(stakes: number) {
+        const marks: {arrow: number[], rack: number[], contact: number[], fanfare: number} = {arrow: [], rack: [], contact: [], fanfare: 0}
+        let seconds = 0.4
+        for (const pitch of halfInning.pitches) {
+          const last = pitch.frames[pitch.frames.length - 1]?.tick ?? 1
+          seconds += last / 120 + 0.28
+        }
+        seconds += 1.4
+        const sr = 48000
+        const offline = new OfflineAudioContext(2, Math.ceil(sr * seconds), sr)
+        const clock = {now: 0, state: 'running' as AudioContextState}
+        const wrap = new Proxy(offline, {
+          get(target, prop) {
+            if (prop === 'currentTime') return clock.now
+            if (prop === 'state') return clock.state
+            if (prop === 'resume') return async () => { clock.state = 'running' }
+            if (prop === 'suspend') return async () => { clock.state = 'suspended' }
+            if (prop === 'close') return async () => { clock.state = 'closed' }
+            const value = Reflect.get(target, prop, target)
+            return typeof value === 'function' ? (value as Function).bind(target) : value
+          },
+        })
+        const Orig = window.AudioContext
+        window.AudioContext = function AudioContext() { return wrap } as unknown as typeof AudioContext
+        const audio = api.createAudio()
+        try {
+          audio.unlock()
+          audio.setStakes({tension: stakes, rage: stakes > 0 ? 0.45 : 0})
+          let t = 0.05
+          for (const pitch of halfInning.pitches) {
+            for (const frame of pitch.frames) {
+              clock.now = t + frame.tick / 120
+              for (const e of frame.events) {
+                audio.event(e)
+                if (e.kind === 'rack') marks.rack.push(clock.now)
+                if (e.kind === 'contact') marks.contact.push(clock.now)
+              }
+              audio.sync(frame)
+              if (frame.tick === pitch.arrowTick) marks.arrow.push(clock.now)
+            }
+            t = clock.now + 0.28
+          }
+          clock.now = t
+          marks.fanfare = t
+          audio.fanfare('sidechange')
+          const buf = await offline.startRendering()
+          const peak = peakOf(buf)
+          const rackPeak = Math.max(0, ...marks.rack.map(at => peakOf(buf, at, at + 0.28)))
+          const contactPeak = Math.max(0, ...marks.contact.map(at => peakOf(buf, at, at + 0.18)))
+          const fanfarePeak = peakOf(buf, marks.fanfare, marks.fanfare + 1.1)
+          const arrowRise = marks.arrow.map(at => magAt(buf, at, at + 0.045, 640) / Math.max(1e-9, magAt(buf, at - 0.07, at - 0.015, 640)))
+          const gapAt = Math.max(0.08, (marks.arrow[0] ?? 1) - 0.4)
+          const crowd640 = magAt(buf, gapAt, gapAt + 0.08, 640)
+          const arrowOverCrowd = marks.arrow.map(at => magAt(buf, at, at + 0.045, 640) / Math.max(1e-9, crowd640))
+          return {
+            peak,
+            rackPeak,
+            contactPeak,
+            fanfarePeak,
+            dbOverRack: 20 * Math.log10(Math.max(peak, 1e-9) / Math.max(rackPeak, 1e-9)),
+            arrowRise,
+            arrowOverCrowd,
+            crowd640,
+            rackMarks: marks.rack,
+            rackWindows: marks.rack.map(at => peakOf(buf, at, at + 0.28)),
+            seconds: buf.duration,
+            arrows: marks.arrow.length,
+            racks: marks.rack.length,
+          }
+        } finally {
+          audio.dispose()
+          window.AudioContext = Orig
+        }
+      }
+
+      const rackOnly = await (async () => {
+        const sr = 48000
+        const offline = new OfflineAudioContext(2, Math.ceil(sr * 0.6), sr)
+        const clock = {now: 0.02, state: 'running' as AudioContextState}
+        const wrap = new Proxy(offline, {
+          get(target, prop) {
+            if (prop === 'currentTime') return clock.now
+            if (prop === 'state') return clock.state
+            if (prop === 'resume') return async () => { clock.state = 'running' }
+            if (prop === 'suspend') return async () => { clock.state = 'suspended' }
+            if (prop === 'close') return async () => { clock.state = 'closed' }
+            const value = Reflect.get(target, prop, target)
+            return typeof value === 'function' ? (value as Function).bind(target) : value
+          },
+        })
+        const Orig = window.AudioContext
+        window.AudioContext = function AudioContext() { return wrap } as unknown as typeof AudioContext
+        const audio = api.createAudio()
+        try {
+          audio.unlock()
+          audio.event({kind: 'rack', tick: 40, id: 3, base: 2})
+          const buf = await offline.startRendering()
+          return peakOf(buf)
+        } finally {
+          audio.dispose()
+          window.AudioContext = Orig
+        }
+      })()
+
+      return {
+        rackOnly,
+        stakes0: await renderHalf(0),
+        stakes1: await renderHalf(1),
+        pitches: halfInning.pitches.length,
+        results: halfInning.pitches.map(p => p.result),
+      }
+    }, half)
+
+    console.log(JSON.stringify(measured))
+    for (const [label, row] of [['stakes0', measured.stakes0], ['stakes1', measured.stakes1]] as const) {
+      assert.ok(row.peak < 1, `${label} clipped at ${row.peak}`)
+      assert.ok(row.peak < 0.8, `${label} peak ${row.peak} exceeds .8`)
+      assert.ok(row.racks > 0, `${label} never struck a rack`)
+      assert.ok(row.arrows > 0, `${label} never marked an arrow`)
+      assert.ok(row.rackPeak > 0.18, `${label} rack strike went missing at ${row.rackPeak}`)
+      assert.ok(row.dbOverRack <= 6.5, `${label} is ${row.dbOverRack.toFixed(2)} dB over the rack strike`)
+    }
+    const rises = measured.stakes1.arrowOverCrowd
+    assert.ok(rises.every(rise => rise > 1.4), `arrow cue lost over the crowd at stakes 1: ${rises.map(n => n.toFixed(2)).join(',')}`)
   } finally {
     await browser.close()
   }
