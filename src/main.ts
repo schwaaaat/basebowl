@@ -9,12 +9,12 @@ import { armFor,callPitch,clampLevel,lookOf,mph,noGrudge,rageAt,relief,remember,
 import { afterPitch,batting,fielding,finishGame,lineScore,newMatch,nextHalf,openHalf,playerBats,readRecord,record as recordHalf,settle,tension,total,type Change,type Length,type Match } from './match'
 import { controller,feedbackMotor } from './pad'
 import { strike,closeRace,finishCamera } from './impact'
-import { ARROW_PLATEAU_TICKS, computeReleaseVisual } from './laneTiming'
+import { ARROW_PLATEAU_TICKS, computeReleaseVisual, effectiveOffset } from './laneTiming'
 import { dashWindow } from './engine'
 import { decodeSwipe,type SwipeSample } from './swipe'
 import { formatReelSummary,freshReel,recordHighlight } from './highlights'
 import { CHALLENGES,challengeSeed,checkChallenge,createChallengeInning,loadCompletedChallenges,markChallengeComplete,type Challenge,type ChallengeProgress } from './challenges'
-import { arrowTickFor,createSimulation,DIVE_MAX,DIVE_MIN,SIDE,WINDOW,initEngine,powerAtTick,weightForSeed } from './engine'
+import { arrowTickFor,createSimulation,dodgeWindow,DIVE_MAX,DIVE_MIN,SIDE,WINDOW,initEngine,powerAtTick,weightForSeed } from './engine'
 import { chooseShift,decide } from './defense'
 import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
@@ -26,7 +26,7 @@ import { schedule, type Cue } from './channel'
 import { BUILD_VERSION } from './version'
 import { battingCall,beanCall,dodgeCall,extraInnings,gameOver,pitcherAngry,pitcherDownCall,pitchCall,pitcherIntro,pitcherObituary,pitchingChange,PITCHER_NAMES,popupCall,sideChange,walkoffCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,lightShatterCall,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
 import { dailySeed,loadCareer,recordInning,saveCareer } from './stats'
-import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,plainRead,formatWeightBadge } from './hud'
+import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,plainRead,plannedCall,formatWeightBadge } from './hud'
 
 const $ = <T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!
 const game=$('#game'), dialog=$<HTMLDialogElement>('dialog'), swing=$<HTMLButtonElement>('#swing')
@@ -48,8 +48,6 @@ const evenTick=(f:Frame,tick:number)=>{
   const ct=f.contactTick??CONTACT,{shift,scale}=f.plate??{shift:0,scale:1}
   return Math.round(ct+(tick-ct-shift)/scale)
 }
-/** Ticks before the plate when a bail counts as nerve. The engine decides; this only times the prompt. */
-const BRAVE={from:22,to:8}
 const isSplit=(up:Pin[])=>up.length===2 && Math.hypot(up[0].pos.x-up[1].pos.x,up[0].pos.z-up[1].pos.z)>1.5
 
 // Sits beside the far end of the lane, so the next instruction is already in view.
@@ -246,6 +244,11 @@ async function start(){
   }
   let pointer:number|null=null,origin=0,originX=0
   /** The release on the 12 lb clock the coaching is written for. Other weights cross the plate sooner or later. */
+  /** Where the swing met this pitch in effective ticks, unrounded: 0 is dead on second. */
+  const swingOffset=()=>effectiveOffset((input.releaseTick??CONTACT)-(sim.frame.contactTick??CONTACT),sim.frame.plate)
+  /** The card's small print. Real pitchers get words, the house ball keeps its numbers. */
+  const smallPrint=(detail:string)=>!plan||pitching?detail:input.releaseTick===null?''
+    :[plainRead(swingOffset(),input.power),...detail.split(' · ').filter(part=>/bonus|bonked|destroyed/.test(part))].join(' · ')
   const releaseRead=()=>input.releaseTick===null?null:evenTick(sim.frame,input.releaseTick)+CONTACT-(sim.frame.contactTick??CONTACT)
   const shift=()=>challenge?challenge.shift:replay||dailyMode||arcade()?undefined:nextShift
   function makeSim(){
@@ -445,13 +448,16 @@ async function start(){
   document.querySelectorAll<HTMLElement>('.lift').forEach((el,i)=>{
     el.style.left=needleX(CONTACT-1+(i?lift:-lift))+'%'
   })
-  function markRelease(tick:number|null){
+  function markRelease(tick:number|null,pockets?:readonly number[]){
     const trace=$('#trace')
+    trace.toggleAttribute('data-pockets',!!pockets)
+    // Each painted band is 13 ticks wide. The bright part is what reaches the rack.
+    trace.querySelectorAll<HTMLElement>('span').forEach((band,i)=>band.style.setProperty('--pocket',Math.min(100,(pockets?.[i]??6.5)*200/13)+'%'))
     trace.hidden=tick===null || state.over
     if(tick!==null){
       const delta=tick-CONTACT
       trace.style.setProperty('--release',Math.min(99,Math.max(1,50+delta*100/64))+'%')
-      trace.setAttribute('aria-label','Release '+Math.abs(delta)+' ticks '+(delta<0?'before':'after')+' center')
+      trace.setAttribute('aria-label','Release '+Math.round(Math.abs(delta))+' ticks '+(delta<0?'before':'after')+' center')
     }
     lastMark.hidden=tick===null
     const label=$('#previous')
@@ -460,8 +466,8 @@ async function start(){
     const offset=tick-CONTACT
     const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE)))
     const zone=Math.abs(offset)>WINDOW?(offset<0?'Early':'Late')
-      :Math.abs(offset)===lift?'HR gap':['3rd','2nd','1st'][lane+1]
-    label.textContent='Last '+tick+' · '+zone
+      :Math.abs(Math.abs(offset)-lift)<=(pockets?1:0)?'HR gap':['3rd','2nd','1st'][lane+1]
+    label.textContent='Last '+Math.round(tick)+' · '+zone
   }
   function shouldCoastReplay(f:Frame){
     if(!f.play || !sim.coast)return false
@@ -621,7 +627,7 @@ async function start(){
     const prevShift=nextShift
     nextShift=chooseShift(box.history,state)
     if(!pitching && !challenge && !arcade() && !replay && !dailyMode && nextShift!==prevShift)audio.fanfare?.('shift')
-    if(!pitching)markRelease(releaseRead())
+    if(!pitching)markRelease(input.releaseTick===null?null:CONTACT+swingOffset(),sim.frame.plate?.pockets)
     clipAge=0
     const leave=sim.frame.pins.filter(p=>p.base===sim.frame.base && !p.down).map(p=>p.id)
     pendingClip=play.result==='homer' && sim.frame.cleanExit?'cleanExit'
@@ -679,10 +685,11 @@ async function start(){
       powerLocked:input.powerTick!==undefined?input.power:undefined,
       weight:currentWeight(),
     })
+    const lesson=plan&&!pitching&&input.releaseTick!==null&&plannedCall({offset:swingOffset(),power:input.power,result:play.result,popup:sim.frame.popup})||tel.primary
     const diveTag=sim.frame.dive?(sim.frame.dive.quality==='early'?'Early dive':play.result==='safe'?'Clutch dive':'Dive'):''
     const chaosTag=fielderKnocked?'Fielder KO':corpseHitBase?'Corpse bounce':''
     const cleanTip=play.result==='homer' && sim.frame.cleanExit?'Clean exit · Snipe floodlights (+3) or dial 78–92% for Bleacher Pachinko':''
-    $('#coaching').textContent=[cleanTip||tel.primary,f.dashTick&&'Sprint',diveTag,chaosTag].filter(Boolean).join(' · ')
+    $('#coaching').textContent=[cleanTip||lesson,f.dashTick&&'Sprint',diveTag,chaosTag].filter(Boolean).join(' · ')
     if(challenge && progress!=='continue'){
       $('#headline').textContent=progress==='won'?'Challenge complete!':'Try again'
       const next=nextChallenge(challenge.id,completed)
@@ -707,13 +714,13 @@ async function start(){
     }
     lastTelemetry=input.pitch?deliveryRead(input.pitch)+' · '+formatWeightBadge(input.pitch.weight):tel.detail
     if(input.hook && contactTick && play.result!=='homer')lastTelemetry+=(input.hook<0?' · Hook left':' · Hook right')
-    if(plan)lastTelemetry=input.releaseTick===null?'':plainRead((releaseRead()??CONTACT)-CONTACT,input.power)
+    lastTelemetry=smallPrint(lastTelemetry)
     telemetryEl.textContent=lastTelemetry
     renderBox()
     lastReplayable=contactTick>0 || play.result==='death'
     replayBtn.hidden=!lastReplayable
     lastBoardTitle=(shot?shot.label+' +'+shot.points:box.turkeys>prevTurkeys?'TURKEY!':title).toUpperCase()
-    lastBoardDetail=tel.primary
+    lastBoardDetail=lesson
     syncJumbotron(lastBoardTitle,lastBoardDetail)
     coastRemaining=0
   }
@@ -1269,8 +1276,8 @@ async function start(){
     const left=(f.contactTick??CONTACT)-f.tick
     if(plan && f.inside && left<=62){
       // Good pitchers do not come with subtitles.
-      const brave=left<=BRAVE.from && left>=BRAVE.to
-      setCue('danger',plan.level>=3?'':brave?'Dodge now!':left>BRAVE.from?'Wait for it…':'')
+      const nerve=dodgeWindow(plan.bean), brave=left<=nerve.from && left>=nerve.to
+      setCue('danger',plan.level>=3?'':brave?'Dodge now!':left>nerve.from?'Wait for it…':'')
     }
     else if(!plan && f.inside && f.tick>=44){
       if(challenge?.id==='team-player')setCue('danger','Hold on!')
@@ -1502,7 +1509,7 @@ async function start(){
             exitSpeed,play:f.play,powerLocked:input.powerTick!==undefined?input.power:undefined,
             weight:currentWeight(),lightHitName:towerName,
           })
-          lastTelemetry=tel.detail
+          lastTelemetry=smallPrint(tel.detail)
           telemetryEl.textContent=lastTelemetry
         }
         lastBoardTitle=blackout?'BLACKOUT! +8':'LIGHTS OUT! +3'
@@ -1536,7 +1543,7 @@ async function start(){
           exitSpeed,play:f.play,powerLocked:input.powerTick!==undefined?input.power:undefined,
           weight:currentWeight(),fanHits:combo,
         })
-        lastTelemetry=input.pitch?deliveryRead(input.pitch)+' · '+formatWeightBadge(input.pitch.weight)+' · +'+combo+' bonus':tel.detail
+        lastTelemetry=input.pitch?deliveryRead(input.pitch)+' · '+formatWeightBadge(input.pitch.weight)+' · +'+combo+' bonus':smallPrint(tel.detail)
         telemetryEl.textContent=lastTelemetry
       }
       lastBoardTitle=call.toUpperCase()

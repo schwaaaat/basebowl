@@ -126,3 +126,44 @@ test('the swing read is plain words and matches the band it was nearest',async()
   assert.equal(plainRead(13),'Bit early for 1B')
   assert.equal(plainRead(26),'Way behind it')
 })
+
+test('a full power swing near a diamond is read against the diamond, and only a real hit is dead center',async()=>{
+  const {plainRead,plannedCall}=await import('../src/hud')
+  assert.equal(plainRead(-7.6,1),'A hair late for ◆ HR · Full power')
+  assert.equal(plainRead(-9.9,1),'Dead center on ◆ HR · Full power')
+  assert.equal(plainRead(1.1,1),'A hair late for 2B · Full power')
+  assert.equal(plannedCall({offset:-7.6,power:1,result:'miss',popup:true}),'Popped up · Release a touch sooner for ◆ HR')
+  assert.equal(plannedCall({offset:9,power:.8,result:'miss'}),'Fly ball short · ◆ needs 91% power')
+  assert.equal(plannedCall({offset:-4.3,power:.8,result:'miss'}),'Wide of 2B · Hold a touch longer')
+  assert.equal(plannedCall({offset:21,power:1,result:'foul'}),'Foul · Behind 1B · Release sooner')
+  for(const result of ['safe','out','homer','whiff','death','taken','clear'] as const)assert.equal(plannedCall({offset:0,result}),undefined)
+})
+
+test('the card never blames power at full power or calls a rackless swing dead center on a homer',async()=>{
+  const {createSimulation,initEngine}=await import('../src/engine')
+  const {effectiveOffset}=await import('../src/laneTiming')
+  const {plainRead,plannedCall,HOMER_POWER}=await import('../src/hud')
+  const {decide}=await import('../src/defense')
+  const {resolve}=await import('../src/rules')
+  await initEngine()
+  const plan={level:2 as const,stuff:'fastball' as const,aimX:0,breakX:0,speed:1.1}
+  const play=(offset:number,power:number)=>{
+    const swing={seed:2003,weight:12 as const,plan,holdTick:0,releaseTick:null as number|null,powerTick:0,power}
+    const sim=createSimulation(swing.seed,{decide,resolve},swing)
+    swing.releaseTick=sim.frame.contactTick!+offset;swing.powerTick=sim.frame.arrowTick!
+    while(!sim.frame.play)sim.step(swing)
+    const f=sim.frame,effective=effectiveOffset(offset,f.plate),{result}=f.play!
+    sim.dispose()
+    return {result,read:plainRead(effective,power),call:plannedCall({offset:effective,power,result,popup:f.popup})}
+  }
+  let homers=0
+  for(let offset=-12;offset<=12;offset++){
+    const {result,read,call}=play(offset,1)
+    if(result==='homer')homers++
+    assert.equal(read.startsWith('Dead center on ◆ HR'),result==='homer',`${offset}: ${result} read "${read}"`)
+    assert.ok(!call?.includes('power'),`${offset}: "${call}"`)
+  }
+  assert.ok(homers>=2)
+  assert.equal(play(-9,HOMER_POWER).result,'homer')
+  assert.equal(play(-9,HOMER_POWER-.01).call,'Fly ball short · ◆ needs 91% power')
+})
