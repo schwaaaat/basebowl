@@ -142,7 +142,7 @@ export function overhead(canvas:HTMLCanvasElement){
     const travel=!preview && f.tick>follow.contactTick
     const box=travel && f.base?follow.race(f,0):null
     const portrait=w<h,behind=pitching && !travel
-    const air=preview?0:Math.min(1,f.ball.y/10)
+    const air=preview?0:Math.max(0,Math.min(1,f.ball.y/10))
     const laneScale=Math.min(w*.098,h*(portrait?.034:.038))
     let size=laneScale,x=portrait?.36:0,z=-(portrait?.212:.19)*h/size
     if(box){

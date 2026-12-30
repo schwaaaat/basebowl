@@ -675,14 +675,14 @@ async function start(){
       else if(play.result==='out' && outMargin<=.15)line=closeFinishCall(false,outMargin,seed)
     }
     const beaned=!pitching && play.result==='death' && plan?.bean
-    if(beaned)line=beanKill(arm().name,beforeState.batter,seed)
+    if(beaned)line=beanKill(swap?.out.name??arm().name,beforeState.batter,seed)
     if(play.dodged)line=dodgeCall(true,seed)
     if(play.caught)line=popupCall(seed)
     const hurt=sim.frame.pitcherDown
     if(hurt && !hurt.fatal)line=pitcherDownCall(swap?.out.name??arm().name,false,seed)
     if(plan && !play.dodged && (play.result==='whiff'||play.result==='taken'&&!input.bailTick))line=pitchCall(plan.stuff,plan.level,seed)
     if(swap?.kind==='killed')line=pitcherObituary(swap.out.name,swap.out.number,1+Math.floor(swap.out.number/3),seed)
-    else if(swap)line=pitchingChange(swap.out.name,swap.in.name,false,seed)
+    else if(swap && !beaned)line=pitchingChange(swap.out.name,swap.in.name,false,seed)
     else if(!pitching && play.result==='homer' && rage()>=.3)line=pitcherAngry(arm().name,beforeState.batter,(match?fielding(match).grudge:pen.grudge).homers[beforeState.batter]??1,seed)
     $('#ruling').textContent=match?.over?gameRuling(match):match&&spared(match,state)?mercyCall(state.runs,seed):match&&state.over?sideChange(nextHalf(match).half,nextHalf(match).inning,total(match.away),total(match.home),seed):state.over?title+' — '+inningSummary(state.runs,state.outs,state.deaths.length,seed):line
     const tel=formatSwingTelemetry({
@@ -1488,6 +1488,13 @@ async function start(){
     $('#ruling').textContent=match.over?gameRuling(match):mercyCall(state.runs,seed)
     change('result');renderBox()
   }
+  /** Runs that land while the ball is still bouncing, sometimes after the half is already over. */
+  function scoreBonus(){
+    if(scoreGame())return announceEnd()
+    if(!match || match.over || !state.over)return
+    renderBox()
+    if(spared(match,state))$('#ruling').textContent=mercyCall(state.runs,seed)
+  }
   function coast(f:Frame){
     for(const e of f.events){
       if(e.kind==='lightHit' && e.light!==undefined){
@@ -1509,7 +1516,7 @@ async function start(){
         inningFanBonus+=award
         inningLightsBroken++
         state={...state,runs:state.runs+award}
-        if(scoreGame())announceEnd()
+        scoreBonus()
         board()
         const call=blackout?'TOTAL BLACKOUT! +8!':'LIGHTS OUT! +3!'
         punch(call)
@@ -1549,7 +1556,7 @@ async function start(){
       combo++
       inningBestCombo=Math.max(inningBestCombo,combo)
       state={...state,runs:state.runs+1}
-      if(scoreGame())announceEnd()
+      scoreBonus()
       board()
       const call=combo===1?'Diehard bonk +1!':'Pachinko ×'+combo+'!'
       const section=e.section===undefined?'':' Section '+e.section+'!'

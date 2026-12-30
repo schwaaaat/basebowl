@@ -93,6 +93,43 @@ test('a full game switches sides, keeps a line score and records the result',asy
   await expect(page.locator('#runs')).toHaveText('0')
 })
 
+test('a homer can bring on the mercy rule, and runs that land afterwards reach the line score',async({page})=>{
+  await open(page,'?mode=game',{'dbl.gameLength':'3','dbl.gameLevel':'0','dbl.pitcherCap':'0'},.37)
+  for(let n=0;n<70 && !(await page.locator('.line').isVisible());n++)await onePitch(page,'Space')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#target')).toHaveText('▼ 1 of 3')
+  const sums=()=>page.locator('.line .sum').allTextContents()
+  const board=async()=>[await page.locator('#best').textContent(),await page.locator('#runs').textContent()]
+  let ruled=0
+  for(let n=0;n<40 && !(await page.locator('.line').isVisible());n++){
+    // Doubles first, so the homer that ends it still has floodlights to break. Reads the same prompts a player does.
+    const goal=Number(await page.locator('#runs').textContent())>=8?'HR':'2B'
+    await page.evaluate(goal=>{
+      const q=(s:string)=>document.querySelector<HTMLElement>(s)!,by=(window as unknown as Hand).framesBy
+      const key=(type:string,code:string)=>document.body.dispatchEvent(new KeyboardEvent(type,{code,key:code==='Space'?' ':code,bubbles:true}))
+      by(400);key('keydown','Enter');key('keyup','Enter')
+      let held=false,done=false
+      for(let i=0;i<900 && q('#game').dataset.mode!=='result';i++){
+        by(16)
+        const cue=q('#cue').textContent??'',tone=q('#cue').dataset.tone
+        if(!done && tone==='danger' && /now/i.test(cue)){key('keydown','ArrowUp');key('keyup','ArrowUp');done=true}
+        if(!held && !done && tone==='now'){key('keydown','Space');held=true}
+        if(held && !done && cue.includes(goal+' · Release')){key('keyup','Space');done=true}
+      }
+      if(held && !done)key('keyup','Space')
+    },goal)
+    ruled=Number(await page.locator('#runs').textContent())
+    await advance(page,6500)
+  }
+  await expect(page.locator('#headline')).toHaveText('Mercy rule')
+  // The ball is still bouncing through the seats when the league steps in.
+  expect(Number(await page.locator('#runs').textContent())).toBeGreaterThan(ruled)
+  expect(await sums()).toEqual(await board())
+  await expect(page.locator('#ruling')).toContainText(String(await page.locator('#runs').textContent()))
+  await page.keyboard.press('Enter')
+  await expect(page.locator('#target')).toHaveText('▲ 2 of 3')
+})
+
 test('the cap limits who you face, saves, and trims the opponent list',async({page})=>{
   await open(page,'?mode=bat')
   await expect(page.locator('#scout b')).toContainText(/ · Amateur · Fastball/)
