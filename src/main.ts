@@ -1,7 +1,7 @@
 import {groundsCrew} from './crew'
 import css from './style.css?inline'
 document.head.appendChild(document.createElement('style')).textContent=css
-import { CONTACT,HZ,LEVELS,PITCH_RATE,hittable,pitchRate,STADIUM_LIGHTS,type Level,type PitchPlan,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
+import { CONTACT,HZ,LEVELS,PITCH_RATE,RELAY_DRAW,hittable,pitchRate,type Decisions,type Pickup,type Scout,STADIUM_LIGHTS,type Level,type PitchPlan,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
 import { decideAiSwing,familiarity } from './aiBatter'
 import { COURSE, freshDuel, freshRush, multiplier, rounds, scoreShot, scoreTurn, targetName, winner } from './rush'
 import { CAMPAIGN } from './campaign'
@@ -17,6 +17,7 @@ import { formatReelSummary,freshReel,recordHighlight } from './highlights'
 import { CHALLENGES,challengeSeed,checkChallenge,createChallengeInning,loadCompletedChallenges,markChallengeComplete,type Challenge,type ChallengeProgress } from './challenges'
 import { arrowTickFor,createSimulation,dodgeWindow,DIVE_MAX,DIVE_MIN,SIDE,WINDOW,initEngine,powerAtTick,weightForSeed } from './engine'
 import { chooseShift,decide } from './defense'
+import { createThrowCall,leaveView,linesToTry,secondsToThrow } from './throwCall'
 import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
 import { createAudio } from './audio'
@@ -95,7 +96,9 @@ function light(direction:number){
   flash.style.setProperty('--edge-x',direction<0?'0%':direction>0?'100%':'50%')
   flash.animate([{opacity:1},{opacity:0}],{duration:290,easing:'ease-out'})
 }
-const decisions={decide,resolve}
+/** The last ball a fielder picked up, kept so the player can be offered the throw. */
+let picked:Pickup|undefined
+const decisions:Decisions={decide:p=>{picked=p;return decide(p)},resolve}
 const names=['Home','First','Second','Third']
 const headlines:Record<Result,string>={
   whiff:'Swing & miss',taken:'Called strike',foul:'Foul ball',miss:'Fair ball • Out',
@@ -286,6 +289,34 @@ async function start(){
   let smoothFlightRate=1
   /** How far the pitcher is through his windup. The ball is live once this reaches 1. */
   let windup=1
+  /** Looking for a throw that works while the ball sits in the glove. */
+  let search:{scout:Scout,lines:Iterator<number>,since:number}|null=null
+  const throwCall=createThrowCall($('#throw'),({angle,locked})=>{
+    if(mode!=='flight' || !sim.frame.windup)return
+    input.relay={tick:sim.frame.tick+1,angle}
+    smoothFlightRate=1.1
+    audio.fanfare?.('swipe')
+    if(!reduced.matches)motor.pulse(locked?.7:.3,.3,70,true)
+  })
+  const fieldLevel=():Level=>match?.level??1
+  /** Only a play that is really on is worth stopping for. Anything else the fielder handles himself. */
+  function lookForThrow(){
+    const scout=pitching && !replaying && seed>1000 && picked && sim.scout?.()
+    if(scout)search={scout,lines:linesToTry(picked!),since:performance.now()}
+  }
+  function tryThrows(){
+    const from=performance.now()
+    do{
+      const {value,done}=search!.lines.next()
+      if(done || from-search!.since>300){search!.scout.dispose();search=null;return}
+      if(search!.scout.left(value)===0){
+        search!.scout.dispose();search=null
+        audio.fanfare?.('shift')
+        throwCall.open(leaveView(picked!),value,fieldLevel())
+        return
+      }
+    }while(performance.now()-from<9)
+  }
   const deadBases=():Base[]=>([1,2,3] as Base[]).filter(b=>{const id=state.bases[b-1];return id!==null && state.deaths.includes(id)})
   const buildMeta=document.querySelector<HTMLElement>('#build-meta')
   if(buildMeta)buildMeta.textContent=BUILD_VERSION
@@ -446,6 +477,8 @@ async function start(){
   }
   function change(next:typeof mode,label='',hint=''){
     mode=next
+    search=null
+    if(next!=='result')throwCall.close()
     if(next==='ready'){windup=1;view.setDelivery(null)}
     if(next==='ready'||next==='pitch')cancelEffects()
     const idle=next==='ready'||next==='result'
@@ -1324,6 +1357,7 @@ async function start(){
   }
   function keyAction(code:string,prevent=()=>{}){
     if(away())return
+    if(throwCall.isOpen && (code==='Space'||code==='Enter')){prevent();throwCall.press();return}
     if(review.active && (code==='Space'||code==='Escape')){prevent();endReview();return}
     if(!pitching && mode==='pitch' && (code==='ArrowLeft'||code==='ArrowRight'||code==='ArrowDown')){
       prevent()
@@ -1522,6 +1556,7 @@ async function start(){
         if(!replaying && !reduced.matches)motor.pulse(.44,.32,70)
         punch('Corpse ricochet!')
       }
+      if(e.kind==='pickup')lookForThrow()
       if(e.kind==='return'){
         returnTick=e.tick
         leaveAtThrow=f.pins.filter(p=>p.base===f.base && !p.down).map(p=>p.id)
@@ -1616,6 +1651,7 @@ async function start(){
       return t<130?1.45:.42
     }
     if(t-contactTick<13)return replaying?.45:.7
+    if(throwCall.isOpen)return RELAY_DRAW/(HZ*secondsToThrow(fieldLevel()))
     if(returnTick && !reduced.matches && closeRace(sim.frame)){
       const left=sim.frame.arrivalTick!-t
       return left<19?.43:.69
@@ -1733,6 +1769,7 @@ async function start(){
     if(!document.hidden)playPad()
     const dt=Math.max(0,Math.min(.1,(now-previous)/1000))
     previous=now
+    if(!away())throwCall.update(dt)
     if(field.clientWidth!==lastW || field.clientHeight!==lastH){
       lastW=field.clientWidth;lastH=field.clientHeight;needsRedraw=true
     }
@@ -1767,13 +1804,14 @@ async function start(){
           windup=Math.min(1,windup+dt/windupTime())
           view.setDelivery(windup)
           view.update(sim.frame)
-        }else{
+        }else if(search)tryThrows()
+        else{
           remaining+=dt
-          while(!sim.frame.play){
+          while(!sim.frame.play && !search){
             const t=sim.frame.tick
             const targetRate=playbackRate(t)
             // Keep pitch timing tick-exact; glide flight playback-rate transitions smoothly.
-            const speed=mode==='flight'?(smoothFlightRate+=(targetRate-smoothFlightRate)*Math.min(1,.18),smoothFlightRate):targetRate
+            const speed=mode==='flight'&&!throwCall.isOpen?(smoothFlightRate+=(targetRate-smoothFlightRate)*Math.min(1,.18),smoothFlightRate):targetRate
             const cost=1/(HZ*speed)+freeze
             if(remaining<cost)break
             remaining-=cost

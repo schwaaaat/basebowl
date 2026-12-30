@@ -172,9 +172,9 @@ export function bridges(ball:Flat,pins:Pin[]):number[]{
 }
 
 /** Pick a line from where the ball really is. `expected` is the fielder's opinion, for logs only. */
-export function plan(p:Pickup):Plan{
+export function plan(p:Pickup,called?:{speed:number,windup:number}):Plan{
   const ball=p.ball, start=Math.ceil(p.tick)
-  const live=p.seed>1000, throwSpeed=live?LIVE_THROW_SPEED:THROW_SPEED, windups=live?LIVE_WINDUPS:WINDUPS
+  const live=p.seed>1000, throwSpeed=called?.speed??(live?LIVE_THROW_SPEED:THROW_SPEED), windups=called?[called.windup]:live?LIVE_WINDUPS:WINDUPS
   // Upright pins from other racks stay in the estimate as obstacles but earn nothing.
   const up=p.standing.filter(pin=>!pin.down).slice(0,30), fallen=p.fallen??[], total=up.filter(pin=>pin.base===p.base).length
   const finish=(angle:number,windup:number,expected:number,ticks:number):Plan=>({

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { arrowTickFor, createSimulation, dashWindow, DIVE_MAX, initEngine, powerAtTick } from '../src/engine'
 import { chooseShift, decide } from '../src/defense'
 import { apply, fresh, freshBox, recordPlay, resolve } from '../src/rules'
-import { PITCH_RATE, type Level, type Shift, type Stuff, type Swing } from '../src/contracts'
+import { pitchRate, type Level, type Shift, type Stuff, type Swing } from '../src/contracts'
 import { armFor, callPitch, noGrudge, rageAt, relief, remember } from '../src/bullpen'
 
 const OFFSET:Record<string,number> = {'3B':-18,HR:-9,'2B':0,HRlate:9,'1B':18}
@@ -33,7 +33,6 @@ if(policies.length>1){
   await initEngine()
   const policy = policies[0], innings = Number(count)
   const level = tier==='house' ? undefined : Number(tier) as Level
-  const perTick = 1000/(120*(PITCH_RATE))
   for(const ms of timing ? [Number(timing)] : [15,30,50]){
     let s = 7
     const random = ()=>{s=(s+0x6d2b79f5)|0;let t=Math.imul(s^s>>>15,1|s);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/2**32}
@@ -60,6 +59,8 @@ if(policies.length>1){
         const plan = level===undefined ? undefined : callPitch(arm,seed,{
           strikes:state.strikes,rage:rageAt(arm,grudge,state.batter),rattled,pitch,
         })
+        // Heat from the best arms runs on a quicker clock, so the same nerves cost more ticks.
+        const perTick = 1000/(120*pitchRate(plan))
         n++; pitches++
         const base = {shift,...(plan && {plan})}
         const sim = createSimulation(seed,{decide,resolve},base)

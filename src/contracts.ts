@@ -108,6 +108,8 @@ export type Swing = {
   shift?:Shift,pitchZone?:PitchZone,power?:number,powerTick?:number,
   weight?:BallWeight,pitch?:PitchDelivery,deadFans?:readonly number[],deadBases?:readonly Base[],
   brokenLights?:readonly number[],hook?:-1|1,
+  /** The player in the field picks the throw: when, and along which line. `angle` runs from +z towards +x. Ignored once the ball has gone. */
+  relay?:{tick:number,angle:number},
   /** Ticks between the picture a player acted on and the swing reaching the engine. It is judged on the picture. */
   lag?:number,
   /** Absent keeps the house ball. Everything that changes a pitch lives here, so replays stay exact. */
@@ -125,6 +127,13 @@ export type GameEvent = {
 }
 export type Pickup = {tick:number,ball:Vec,standing:Pin[],fallen?:Pin[],arrivalTick:number,base:Base,seed:number}
 export type Throw = {releaseTick:number,velocity:Vec}
+/**
+ * A throw the player calls always leaves this many ticks after the pickup, so a line can be tried before it is thrown.
+ * It is a good deal harder than the one a fielder settles for. Ticks, then m/s.
+ */
+export const RELAY_DRAW = 24, RELAY_SPEED = 40
+/** Throws tried on a copy of the field. `left` is how many pins would still stand when the runner is in. */
+export type Scout = {left:(angle:number)=>number,dispose:()=>void}
 export type Decide = (state:Pickup)=>Throw
 export type Race = {base:Base,down:number,tick:number,arrivalTick:number,clearTick?:number}
 export type Decisions = {decide:Decide,resolve:(race:Race)=>Play}
@@ -140,7 +149,7 @@ export type Frame = {
   cleanExit?:boolean,fielderDown?:FielderDown,lightHit?:LightHit,
   play?:Play,events:GameEvent[]
 }
-export type Simulation = {frame:Frame,step:(input:Swing)=>Frame,coast?:()=>Frame,dispose:()=>void}
+export type Simulation = {frame:Frame,step:(input:Swing)=>Frame,coast?:()=>Frame,/** Only while a fielder has the ball. */scout?:()=>Scout|null,dispose:()=>void}
 export type Inning = {runs:number,outs:number,strikes:number,deaths:number[],batter:number,bases:(number|null)[],over:boolean}
 export type Park = {
   scene:import('three').Scene

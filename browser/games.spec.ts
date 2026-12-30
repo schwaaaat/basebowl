@@ -355,3 +355,63 @@ for(const size of [{width:1280,height:800},{width:390,height:844},{width:844,hei
     await expect(page.locator('#play-ball')).toBeInViewport({ratio:.99})
   })
 }
+
+/** Bowl until a fielder comes up with a play. */
+async function offered(page:Page){
+  for(let n=0;n<40;n++){
+    const open=await page.evaluate(()=>{
+      const g=document.querySelector<HTMLElement>('#game')!,panel=document.querySelector<HTMLElement>('#throw')!,hand=window as unknown as Hand
+      const key=(code:string)=>window.dispatchEvent(new KeyboardEvent('keydown',{code,cancelable:true}))
+      if(g.dataset.mode==='result'){hand.framesBy(700);key('Enter');hand.framesBy(60)}
+      if(g.dataset.mode==='ready')key('Space')
+      for(let i=0;i<900 && g.dataset.mode!=='result';i++){hand.framesBy(16);if(!panel.hidden)return true}
+      return false
+    })
+    if(open)return
+  }
+  throw new Error('no play in forty pitches')
+}
+/** Where the gold line is, as a share of the picture. */
+const goldLine=(page:Page)=>page.evaluate(()=>{
+  const c=document.querySelector<HTMLCanvasElement>('#throw canvas')!,d=c.getContext('2d')!.getImageData(0,Math.floor(c.height*.2),c.width,1).data
+  let from=-1,to=-1
+  for(let i=0;i<c.width;i++)if(d[i*4]!>140 && d[i*4+2]!<110){if(from<0)from=i;to=i}
+  return (from+to)/2/c.width
+})
+test('a tap on the gold line throws the runner out, and a late one touches nothing',async({page})=>{
+  await open(page,'?mode=pitch')
+  await offered(page)
+  const box=(await page.locator('#throw canvas').boundingBox())!,x=box.x+box.width*await goldLine(page),y=box.y+box.height/2
+  await page.mouse.click(x,y)
+  await expect(page.locator('#throw strong')).toHaveText('Locked on!')
+  // An excited second tap in the same place.
+  await advance(page,200)
+  await page.mouse.click(x,y)
+  await page.evaluate(()=>{for(let i=0;i<900 && document.querySelector<HTMLElement>('#game')!.dataset.mode!=='result';i++)(window as unknown as Hand).framesBy(16)})
+  await expect(page.locator('#headline')).toHaveText(/out/i)
+  await expect(page.locator('#throw')).toBeHidden()
+  await expect(game(page)).toHaveAttribute('data-mode','result')
+})
+test('left alone the fielder throws for himself, and one key can call it',async({page})=>{
+  await open(page,'?mode=pitch',{},.52)
+  await offered(page)
+  await advance(page,1200)
+  await expect(page.locator('#throw strong')).toHaveText('Too slow!')
+  await advance(page,700)
+  await expect(page.locator('#throw')).toBeHidden()
+  await offered(page)
+  await page.keyboard.press('Space')
+  await expect(page.locator('#throw strong')).toHaveText(/Locked on!|Off the line!/)
+  await expect(game(page)).toHaveAttribute('data-mode','flight')
+})
+test('nothing can be spent while the pitcher still has the ball',async({page})=>{
+  await open(page,'?mode=bat')
+  await page.keyboard.press('Enter')
+  await advance(page,400)
+  await expect(page.locator('#cue')).toBeHidden()
+  await page.keyboard.down('Space');await page.keyboard.up('Space')
+  await expect(page.locator('#swing')).toContainText('Step 1')
+  await advance(page,900)
+  await expect(page.locator('#cue')).toContainText('Hold at arrows')
+  await expect(page.locator('#swing')).toContainText('Step 1')
+})

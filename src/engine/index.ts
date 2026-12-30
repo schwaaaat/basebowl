@@ -3,8 +3,8 @@ import { effectiveOffset, releaseTickFor } from '../laneTiming'
 import { arrowCrossing, plateFor, rollPitch } from './flight'
 import { stepBleacherPachinko, stepFlight, type PachinkoState } from '../bleachers'
 import {
-  BALL_RADIUS as radius, BASES, center, CONTACT, deadBodyPose, FENCE, HZ, MOUND, PIN_HEIGHT, rack, STADIUM_LIGHTS,
-  type Base, type Decisions, type Frame, type GameEvent, type Level, type Pin, type Play,
+  BALL_RADIUS as radius, BASES, center, CONTACT, deadBodyPose, FENCE, HZ, MOUND, PIN_HEIGHT, rack, RELAY_DRAW, RELAY_SPEED, STADIUM_LIGHTS,
+  type Base, type Decisions, type Frame, type GameEvent, type Level, type Pin, type Play, type Scout,
   type BallWeight, type PitchPlan, type PitchZone, type Shift, type Simulation, type Swing, type Throw, type Vec,
 } from '../contracts'
 
@@ -335,7 +335,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     }
   }
   let hit = 0, down = 0
-  let swung = false, bailed = false, returned = false, returnContact = false
+  let swung = false, bailed = false, returned = false, returnContact = false, relayed = false
   let command:Throw|undefined
   let coastTicks = 0
   let diveOrigin:Vec|undefined
@@ -551,13 +551,18 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       group.push({...pin,pos:{...pin.pos},rot:{...pin.rot},vel:{...bodies[i].linvel()}})
     })
     command = decisions.decide({base,arrivalTick,seed,tick:frame.tick,ball:{...p},standing,fallen})
-    const {velocity:v,releaseTick} = command
+    telegraph(base)
+    emit('pickup',{base,releaseTick:command.releaseTick,target:{...frame.windup!.target}})
+  }
+
+  /** Show where the throw is going before it goes. */
+  function telegraph(base:Base){
+    const p = frame.ball, {velocity:v,releaseTick} = command!, startTick = frame.windup?.startTick??frame.tick
     const rackCenter = center(base)
     const speed = Math.hypot(v.x,v.z)
     const scale = speed ? distance(p,rackCenter)/speed : 0
     const target = speed ? {x:p.x+scale*v.x,y:0,z:p.z+scale*v.z} : rackCenter
-    frame.windup = {startTick:frame.tick,releaseTick,target}
-    emit('pickup',{base,releaseTick,target:{...target}})
+    frame.windup = {startTick,releaseTick,target}
   }
 
   function reflect(base:Base,nx:number,nz:number){
@@ -657,6 +662,13 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       if(p.z>2.5) reflect(base,0,1)
       if(!frame.fielderDown) chase(base,arrivalTick)
     }
+    // The player's own throw replaces the fielder's while he still has the ball. Physics decides what it knocks down.
+    if(command && !returned && !relayed && input.relay && input.relay.tick<=tick && tick<=frame.windup!.startTick+RELAY_DRAW){
+      relayed = true
+      const {angle} = input.relay
+      command = {releaseTick:frame.windup!.startTick+RELAY_DRAW,velocity:{x:Math.sin(angle)*RELAY_SPEED,y:0,z:Math.cos(angle)*RELAY_SPEED}}
+      telegraph(base)
+    }
     if(command && !returned && tick>=command.releaseTick){
       returned = true
       ball.setEnabled(true)
@@ -667,6 +679,39 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       emit('return',{base})
     }
     return frame
+  }
+  /** Copy the field as it will be when the throw leaves, then roll one line at a time through it. Same bodies, same steps, same answer. */
+  function scout():Scout|null{
+    const {base,windup,arrivalTick} = frame
+    if(!base || !windup || !arrivalTick || returned || frame.tick!==windup.startTick) return null
+    const up = frame.pins.flatMap((pin,i)=>pin.base===base && !pin.down ? [bodies[i].handle] : [])
+    const release = windup.startTick+RELAY_DRAW, latest = Math.min(arrivalTick-release,120)
+    /** Take out of `standing` whatever has just gone past the angle that counts as down. */
+    const fell = (on:R.World,standing:Set<number>)=>{
+      for(const handle of standing){
+        const {x,z} = on.getRigidBody(handle).rotation()
+        if(1-2*(x*x+z*z)<=.5) standing.delete(handle)
+      }
+    }
+    const waiting = new Set(up), copy = R.World.restoreSnapshot(world.takeSnapshot())
+    for(let i=0;i<RELAY_DRAW;i++){copy.step();fell(copy,waiting)}
+    const field = copy.takeSnapshot(), toppling = new Set(waiting)
+    // If the rack is going to finish itself off there is no play to make.
+    for(let i=0;i<latest && toppling.size;i++){copy.step();fell(copy,toppling)}
+    copy.free()
+    if(!toppling.size) return null
+    return {
+      left(angle){
+        const trial = R.World.restoreSnapshot(field), standing = new Set(waiting), thrown = trial.getRigidBody(ball.handle)
+        thrown.setEnabled(true)
+        thrown.setAngvel(zero,true)
+        thrown.setLinvel({x:Math.sin(angle)*RELAY_SPEED,y:0,z:Math.cos(angle)*RELAY_SPEED},true)
+        for(let i=0;i<latest && standing.size;i++){trial.step();fell(trial,standing)}
+        trial.free()
+        return standing.size
+      },
+      dispose(){},
+    }
   }
   function coast(){
     if(!frame.play) return frame
@@ -731,7 +776,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     }
     return frame
   }
-  return {frame,step,coast,dispose(){queue.free();world.free()}}
+  return {frame,step,coast,scout,dispose(){queue.free();world.free()}}
 }
 
 // After await initEngine(), replay({seed:1,holdTick:0,releaseTick:180}, decisions).

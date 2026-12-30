@@ -80,7 +80,9 @@ export function callPitch(arm:Arm,seed:number,count:{strikes:number,rage:number,
   }
   // Two strikes brings out whatever he does best. Otherwise work the whole list.
   const list=arm.repertoire
-  const stuff=count.strikes===2 && list.length>1 && roll(1)<.6 ? list[1] : list[Math.floor(roll(2)*list.length)]
+  const stuff=count.strikes===2 && list.length>1 && roll(1)<.6 ? list[1]
+    // The best arms lean on the heat. It is what makes the slow stuff work.
+    : level>=3 && roll(41)<.2 ? 'fastball' : list[Math.floor(roll(2)*list.length)]
   const inside=roll(3)<arm.wild
   // Good arms live on the corners. Rookies aim for the middle and mostly find it.
   const corner=.12+.05*level

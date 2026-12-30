@@ -17,13 +17,13 @@ Inside pitch? Release early or bail with Escape or a swipe up. A hit batter gets
 Use the mode button at the top right in the park. Switching modes starts a new game.
 
 - **Full Game** is three, six or nine innings against a rival club. Pitch the top, bat the bottom. Ten runs with the lead ends a half under the mercy rule, a side that is behind may keep batting, and ties go to extra innings. Lose all nine players and you forfeit. Visitors learn, so do not throw the same pitch twice.
-- **Bat** is a single inning against the bullpen. Pitchers run from Rookie to Legend, with their own speeds and up to five pitches. The colored bands move with the speed of each pitch, and the ball goes where the lit band says. Better arms throw harder and bend it more, but the target never shrinks. Settings → Toughest pitcher sets the cap.
+- **Bat** is a single inning against the bullpen. Pitchers run from Rookie to Legend, with their own speeds and up to five pitches out of seven, each with its own windup. From All-Star up only a mistake can be hit out, and it carries a gold diamond. The colored bands move with the speed of each pitch, and the ball goes where the lit band says. Better arms throw harder and bend it more, but the target never shrinks. Settings → Toughest pitcher sets the cap.
 - Homer off the same pitcher twice and it becomes personal. A pitch thrown at you comes with a warning. Wait for the prompt, then dodge late: early is still a strike. A line drive up the middle can flatten the pitcher or end the career, and somebody new comes in.
 - **Practice** repeats the delivery at slow or live speed. Change pitch cycles through three weights and an inside pitch.
 - **Rack Rush** gives you ten balls. Safe scores 10, clearing the rack scores 20 and a homer scores 15. Reaching the called base adds 10 before multiplying the shot by up to three for consecutive calls. An off-target result breaks the chain.
 - **2P Duel** alternates players on one device. Both face the same five deliveries with separate Rack Rush scores and streaks.
 - **Challenges** has eight drills and seven situations in The Long Ninth. A win offers the next unfinished goal.
-- **Pitch** puts you on the mound against an AI batter. Swipe to bowl or use left and right to aim, Q and E for spin, 1–3 for weight and Space to deliver. After each play the first tap or press goes back to the lane, so every pitch can be aimed.
+- **Pitch** puts you on the mound against an AI batter. Swipe to bowl or use left and right to aim, Q and E for spin, 1–3 for weight and Space to deliver. After each play the first tap or press goes back to the lane, so every pitch can be aimed. When a fielder has a real play the clock slows and you call the throw: tap the gold line and the runner is out.
 
 On a standard controller use X to pitch, A to swing, sprint, dive or bowl, B to bail, Y to replay, and Start for modes. In Pitch, use the directional pad for aim and weight and the bumpers for spin.
 
