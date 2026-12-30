@@ -1,6 +1,6 @@
 import R from '@dimforge/rapier3d-compat'
-import { effectiveOffset } from '../laneTiming'
-import { arrowCrossing, pitchCut, plateFor, rackSlope, rollPitch } from './flight'
+import { effectiveOffset, releaseTickFor } from '../laneTiming'
+import { arrowCrossing, plateFor, rollPitch } from './flight'
 import { stepBleacherPachinko, stepFlight, type PachinkoState } from '../bleachers'
 import {
   BALL_RADIUS as radius, BASES, center, CONTACT, deadBodyPose, FENCE, HZ, MOUND, PIN_HEIGHT, rack, STADIUM_LIGHTS,
@@ -26,7 +26,7 @@ export function arrowTickFor(contactTick = CONTACT){
 export function powerAtTick(tick:number,contactTick = CONTACT,arrowTick = arrowTickFor(contactTick),level?:Level){
   const delta = Math.abs(tick-arrowTick)
   if(level!=null){
-    const width = [3.5,2.6,1.9,1.55,1.25][level]
+    const width = [2.05,2,1.9,1.65,1.4][level]
     return Math.max(.25,1-.06*(delta/width)**2)
   }
   const late = Math.max(0,delta-ARROW_PLATEAU)
@@ -131,10 +131,39 @@ const flight = {
   12:{homer:.76,oldHomer:.88,rise:1,drive:1},
   16:{homer:.78,oldHomer:.9,rise:.985,drive:1},
 }
+
+const pinRadius = .235
+// Aim through the back row in rack-local metres. The width ends where
+// the ball just brushes the outside pin (1.41 m plus the two radii).
+function pocketAngle(frame:Frame,target:Vec,u:number,variation:number){
+  const d = Math.min(1,Math.abs(u))
+  // A hot ball has fewer playable ticks. Spend more of the outer band
+  // crossing the last pin so one late tick can still graze it.
+  const bend = .54+clamp((frame.plan!.speed-1.05)*2.4,0,.4)
+  const path = Math.abs(u)<=1 ? u*(1+bend*(1-d)) : Math.sign(u)*(1+.54*Math.min(1,Math.abs(u)-1))
+  const length = Math.hypot(target.x,target.z)
+  // A side drive starts about a metre off the rack axis. Cancel its
+  // sideways drift through the front rows, fading out at the corners.
+  const cross = (frame.ball.z*target.x-frame.ball.x*target.z)/length
+  const bias = target.x===0 ? 0 : cross*1.64/length*4*d*(1-d)
+  const lateral = path*(1.41+radius+pinRadius) + variation*(.08+.18*d)-bias
+  const x = target.x+(1.64*target.x-lateral*target.z)/length
+  const z = target.z+(1.64*target.z+lateral*target.x)/length
+  return Math.atan2(x-frame.ball.x,frame.ball.z-z)
+}
+
 function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:PitchZone|undefined, batting:boolean,
                     playerPitch:boolean, legacyLock:boolean, hook?:Swing['hook']){
   const lane = Math.round(offset/SIDE)
-  const error = offset-lane*SIDE
+  const plate = frame.plate
+  const rawError = offset-lane*SIDE
+  // Center the best playable tick. Fade the rounding adjustment at the
+  // outer row so the visible fractional edge stays in the same place.
+  const width = plate?.pockets?.[lane+1]
+  const delta = plate ? (frame.tick-releaseTickFor(frame.contactTick!,lane*SIDE,plate))/plate.scale : rawError
+  const error = width ? delta+(rawError-delta)*Math.min(.4,.5*(delta/width)**2) : rawError
+  const reach = 2.5*Math.max(0,.94-frame.lean)
+  const u = width ? error/width*(1+reach) : 0
   // House pitches have a one-tick glancing edge. Planned offsets can
   // be fractional, so use the same inclusive diamond as the visual.
   const diamondError = Math.abs(Math.abs(offset)-9)
@@ -153,11 +182,7 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
   // Later than first starts behind the plate, close to the foul line, so it gets less rope.
   // The outside pins are 1.41 m off center at the back of the rack.
   // With 0.625 m combined radii, a 2 m glancing line can break either way.
-  // Heat and lateral movement cost angle per tick of error. A barrel
-  // exactly in the pocket cancels that movement, even against a slider.
-  const cut = frame.plan ? pitchCut(frame.plan,frame.plan.speed*profile.speed) : 0
-  const aim = frame.plan ? (gap ? error*Math.PI/(4*SIDE)
-    : clamp(error*rackSlope[lane+1]*cut,-.32,.32))
+  const aim = frame.plan ? rawError*Math.PI/(4*SIDE)
     : gap ? (batAngle(CONTACT+offset)-lane*Math.PI/4)*(.55+.05*Math.abs(error))
     : edge ? Math.sign(error)*Math.atan2(2,distance(frame.ball,target)+.82)
     : error*(lane===0?.0045:offset>SIDE?.0035:.0065)
@@ -165,7 +190,8 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
   // same lateral spread at the distant rack. Quick swings keep their drive.
   const square = batting ? Math.max(0,1-Math.abs(error)/4)*Math.max(0,(power-.65)/.35) : 0
   const scatter = variation*(gap?.037:.016+.015*Math.sqrt(1-power)-(lane===0?.005*square:0))
-  const angle = Math.atan2(target.x-frame.ball.x,frame.ball.z-target.z)+aim+scatter+(frame.spin??0)*.018
+  const angle = plate?.pockets && !gap ? pocketAngle(frame,target,u,variation)
+    : Math.atan2(target.x-frame.ball.x,frame.ball.z-target.z)+aim+scatter+(frame.spin??0)*.018
   const carry = carryZone==='outside' && lane===1 ? 1.05 : carryZone==='middle' && lane===0 ? 1.03 : 1
   const threshold = frame.plan ? .91 : playerPitch || legacyLock ? flight[weight].oldHomer : flight[weight].homer
   const homer = diamond && power>=threshold
@@ -181,8 +207,12 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
   const drive = 12+(1-.35*(1-power))*(18+(gap||lane?0:12*Math.max(0,1-Math.abs(offset)/14)))
   // Beyond the barrel the ball rolls off the end of the bat. Losing
   // carry also changes the angle and speed of a one-pin deflection.
-  const glancing = clamp((Math.abs(error)-.5)/4,0,1)
-  const transfer = frame.plan ? (gap?.82:1-.53*glancing)*(.35+.65*power) : 1
+  const glancing = clamp((Math.abs(u)-.12)/.88,0,1)
+  const tip = clamp((Math.abs(u)-1.08)/.24,0,1)
+  const barrel = .35+.65*power
+  // A pull finds the end of the bat before the swing is fully loaded.
+  const rim = lane<0 ? .15+.85*power**3 : .25+.75*power**2
+  const transfer = frame.plan ? (gap?.82*barrel:(1-.20*glancing-.54*tip)*(rim+(barrel-rim)*square)) : 1
   const speed = homer ? 30*profile.exit
     : (drive+2.4*square)*(1-.025*Math.abs(error))*carry*flight[weight].drive*transfer
   const lift = edge ? 0 : Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*power*profile.loft*19
@@ -261,7 +291,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     const {x,y,z} = pin.pos
     const body = world.createRigidBody(R.RigidBodyDesc.dynamic().setTranslation(x,y,z)
       .setSleeping(true).setCcdEnabled(true).setAngularDamping(.65).setLinearDamping(.55))
-    const collider = world.createCollider(R.ColliderDesc.cylinder(PIN_HEIGHT/2,.235)
+    const collider = world.createCollider(R.ColliderDesc.cylinder(PIN_HEIGHT/2,pinRadius)
       .setMass(1.5).setFriction(.58).setRestitution(.24),body)
     pins.set(collider.handle,pin)
     return body
@@ -451,11 +481,13 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     const speed = Math.hypot(v.x,v.z)
     if(Math.abs(dx)>radius+.30 || speed<33) return
     const dir = {x:v.x/speed,y:0,z:v.z/speed}
-    const fatal = speed>=35.5 && Math.abs(dx)<.15
+    const fatal = speed>=35.5 && Math.abs(dx)<.045
     frame.pitcherDown = {tick,pos:{...MOUND},dir,fatal}
     emit('pitcherHit',{pos:{...MOUND},power:clamp(speed/38,0,1),weight:frame.weight})
-    const kick = dx*.48
-    ball.setLinvel({x:.56*v.x-kick*v.z,y:2.5,z:.56*v.z+kick*v.x},true)
+    // The low carom stays on the running surface. A high bounce here
+    // also struck the fielder, stripping most of a square drive's speed.
+    const kick = dx*.025+Math.sign(dx||variation)*.014
+    ball.setLinvel({x:.76*v.x-kick*v.z,y:.95,z:.76*v.z+kick*v.x},true)
     frame.ballVel = {...ball.linvel()}
   }
 
@@ -575,7 +607,9 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         }
         if(p.y<=radius+.02) return result('miss')
       }
-      if(Math.abs(p.x)>-p.z*1.24 && range>11){
+      // A late swing starts behind home. Give a ball coming back
+      // across the line time to reach the outside pins at first.
+      if(Math.abs(p.x)>-p.z*1.24 && range>(frame.plan && p.x>0?19:11)){
         emit('bounds')
         return result('foul')
       }

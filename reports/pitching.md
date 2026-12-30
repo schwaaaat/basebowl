@@ -1,5 +1,70 @@
 # Sprint 14 pitching
 
+## Round two · Rack contact
+
+At the nearest playable center, full power averaged **9.975–10 pins** across all 15 combinations of level and rack. Every center beat both adjacent aim points. On the original eight-seed Pro fastball, second improved from 4.50 to 10.00 pins. The two-tick misses on either side now average 1.50 and 1.25 pins.
+
+A centered ball used to hit the pitcher, bounce into the fielder and lose most of its speed before second. The mound carom now stays low and kicks to the side of impact. Side shots account for the ball starting in front of or behind the plate. A late shot gets time to pass the right-hand rack before a foul is called. No fielding speed, shift or throw rule changed.
+
+The plate supplies the half widths used by the launch. Each width maps to the back corner of the rack plus the ball and pin radii. Heat, weight-adjusted speed and break narrow the band. On actual plays at the last integer release at least half a tick inside, **84/84** touched the intended rack. At the first release more than one effective tick beyond it, **0/90** touched any rack. The sample covers 12 lb fastballs at levels 0, 2 and 4, an 8 lb slider at 3 and a 16 lb curve at 1. A narrow window can leave only one inner tick. The corner test separately checks for first contact with pin 7 or 10.
+
+### Full-power centers, 40 seeds per cell
+
+The width is in effective ticks. Pin counts use the final play, so defensive returns can contribute. Aiming one effective tick away means releasing on the nearest playable tick.
+
+| Level | Rack | Width | −1 | Center | +1 |
+|---|---|---:|---:|---:|---:|
+| 0 | 3B | 2.08 | 6.850 | 10.000 | 6.200 |
+| 0 | 2B | 2.23 | 7.175 | 10.000 | 7.300 |
+| 0 | 1B | 2.21 | 5.600 | 10.000 | 4.225 |
+| 1 | 3B | 1.95 | 5.000 | 10.000 | 5.875 |
+| 1 | 2B | 2.09 | 5.525 | 10.000 | 6.400 |
+| 1 | 1B | 2.07 | 4.575 | 9.975 | 3.300 |
+| 2 | 3B | 1.82 | 4.625 | 10.000 | 4.225 |
+| 2 | 2B | 1.95 | 5.725 | 10.000 | 5.425 |
+| 2 | 1B | 1.93 | 3.075 | 10.000 | 3.000 |
+| 3 | 3B | 1.71 | 2.775 | 10.000 | 2.850 |
+| 3 | 2B | 1.83 | 4.750 | 10.000 | 4.725 |
+| 3 | 1B | 1.81 | 2.200 | 10.000 | 2.050 |
+| 4 | 3B | 1.62 | 1.450 | 10.000 | 1.975 |
+| 4 | 2B | 1.74 | 3.450 | 10.000 | 3.650 |
+| 4 | 1B | 1.72 | 1.425 | 10.000 | 1.075 |
+
+### Before and after, eight seeds per cell
+
+Each column lists mean pins at **−3 / −2 / −1 / 0 / +1 / +2 / +3** effective ticks. The baseline is the unchanged launch at `a17bc63`. On Legend, −2 and −1 at third round to the same release, as do +1 and +2 at first. The remaining skews reflect the different entry angles and integer timing. Some fastballs skip directly from a three- or four-pin average to a miss because there is no intervening release tick.
+
+| Level | Rack | Before | After |
+|---|---|---|---|
+| 0 | 3B | 0.00 / 1.50 / 8.38 / 10.00 / 7.50 / 3.25 / 0.00 | 0.00 / 1.62 / 7.25 / 10.00 / 6.12 / 2.62 / 0.00 |
+| 0 | 2B | 4.88 / 6.75 / 8.88 / 4.50 / 9.25 / 7.00 / 4.50 | 0.88 / 4.25 / 6.88 / 10.00 / 7.50 / 3.75 / 1.62 |
+| 0 | 1B | 1.00 / 4.12 / 7.50 / 9.38 / 6.88 / 1.62 / 0.00 | 0.12 / 1.25 / 5.38 / 10.00 / 4.38 / 1.00 / 0.00 |
+| 1 | 3B | 0.00 / 0.00 / 4.12 / 9.88 / 8.12 / 1.25 / 0.00 | 0.00 / 1.12 / 5.00 / 10.00 / 5.75 / 2.50 / 0.00 |
+| 1 | 2B | 1.88 / 4.62 / 8.50 / 4.50 / 8.00 / 4.88 / 2.00 | 0.00 / 3.00 / 4.75 / 10.00 / 6.75 / 2.38 / 0.00 |
+| 1 | 1B | 0.00 / 3.25 / 8.62 / 9.50 / 3.50 / 0.00 / 0.00 | 0.00 / 1.12 / 4.38 / 9.88 / 3.50 / 0.75 / 0.00 |
+| 2 | 3B | 0.00 / 0.00 / 7.38 / 9.62 / 2.50 / 0.00 / 0.00 | 0.00 / 1.00 / 4.62 / 10.00 / 4.00 / 1.00 / 0.00 |
+| 2 | 2B | 0.00 / 3.88 / 7.38 / 4.50 / 7.75 / 3.50 / 0.00 | 0.00 / 1.50 / 6.00 / 10.00 / 5.25 / 1.25 / 0.00 |
+| 2 | 1B | 0.00 / 0.00 / 3.88 / 9.50 / 6.25 / 0.00 / 0.00 | 0.00 / 1.88 / 3.12 / 10.00 / 3.00 / 0.62 / 0.00 |
+| 3 | 3B | 0.00 / 0.00 / 1.50 / 9.75 / 2.88 / 0.00 / 0.00 | 0.00 / 0.00 / 2.88 / 10.00 / 3.75 / 0.00 / 0.00 |
+| 3 | 2B | 0.00 / 1.12 / 6.50 / 4.50 / 6.75 / 0.88 / 0.00 | 0.00 / 1.12 / 4.75 / 10.00 / 4.62 / 1.00 / 0.00 |
+| 3 | 1B | 0.00 / 0.00 / 3.25 / 9.50 / 1.50 / 0.00 / 0.00 | 0.00 / 0.00 / 2.00 / 10.00 / 2.25 / 0.00 / 0.00 |
+| 4 | 3B | 0.00 / 0.00 / 0.00 / 10.00 / 2.38 / 0.00 / 0.00 | 0.00 / 1.25 / 1.25 / 10.00 / 1.88 / 0.00 / 0.00 |
+| 4 | 2B | 0.00 / 0.00 / 5.75 / 4.50 / 5.62 / 0.00 / 0.00 | 0.00 / 0.00 / 4.12 / 10.00 / 3.38 / 0.00 / 0.00 |
+| 4 | 1B | 0.00 / 0.00 / 3.25 / 9.38 / 0.00 / 0.00 / 0.00 | 0.00 / 0.00 / 1.25 / 10.00 / 1.12 / 1.12 / 0.00 |
+
+### Reproduce the pin sweeps
+
+Use 12 lb fastballs at .86, .95, 1.05, 1.14 and 1.22 speed, with zero aim and break. Seeds start at 3001 and increase by 37. Each process below measures a single level. Run at most five at once.
+
+```powershell
+0..4 | ForEach-Object { node --import tsx tests/engine-pockets.ts $_ 8 }
+0..4 | ForEach-Object { node --import tsx tests/engine-pockets.ts $_ 40 -1,0,1 }
+node --import tsx --test tests/engine-pockets.test.ts
+0,2,4 | ForEach-Object { node --import tsx tests/human-curve.ts all 16 $_ '' 30 }
+```
+
+## Round one · Historical baseline
+
 Regular hitters averaged **6.91 runs on Rookie, 3.53 on Pro and 1.26 on Legend**. All three land in the requested ranges. A first-timer averaged 3.09 on Rookie. An expert averaged 4.44 on Legend. The long tail is still a problem, especially for experts hitting away from the shift on easier levels.
 
 ## Reproduce

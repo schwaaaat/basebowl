@@ -1,21 +1,14 @@
 import { ARROW_BASE_TICK } from '../laneTiming'
 import { BALL_RADIUS, CONTACT, HZ, type Frame, type PitchPlan, type Plate } from '../contracts'
 
-// Radians per effective tick, in plate order. The back corners are
-// 1.41 m off-axis. Add the radii of the rolling ball and outside pin.
-export const rackSlope = [.064,.0275,.044] as const
-const reach = 1.41+BALL_RADIUS+.235
-export function pitchCut(plan:PitchPlan,speed:number){
-  return (1+plan.level*.10)*(1+.55*(speed-1)+.38*Math.abs(plan.breakX))
-}
-
 export function plateFor(plan:PitchPlan,speed:number):Plate{
-  const cut = pitchCut(plan,speed)
-  const width = (lane:0|1|2,range:number)=>Math.asin(reach/range)/(rackSlope[lane]*cut)
+  // Speed already includes the weight. These effective half widths are
+  // also the denominators for the launch through each back row.
+  const cut = (1.03+plan.level*.015)*(1+.55*(speed-1)+.38*Math.abs(plan.breakX))
   return {
     shift:Math.max(-7,Math.min(7,(plan.aimX+plan.breakX)*16)),
     scale:Math.max(.75,Math.min(1.2,1-.8*(speed-1))),
-    pockets:[width(0,16.8),width(1,25.64),width(2,18.8)],
+    pockets:[1.98/cut,2.12/cut,2.10/cut],
   }
 }
 

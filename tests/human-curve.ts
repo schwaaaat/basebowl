@@ -1,5 +1,5 @@
 // Whole live innings on the real engine, batted with human timing error.
-//   node --import tsx tests/human-curve.ts [policy,policy…|all] [innings] [level 0-4|house] [stuff,stuff…]
+//   node --import tsx tests/human-curve.ts [policy,policy…|all] [innings] [level 0-4|house] [stuff,stuff…] [ms] [follow]
 // Each policy runs in its own process, so the default table takes well under a minute.
 // `ms` is one standard deviation. 15 is an expert, 30 a regular, 50 a first-timer.
 import { spawn } from 'node:child_process'
@@ -14,27 +14,27 @@ import { armFor, callPitch, noGrudge, rageAt, relief, remember } from '../src/bu
 const OFFSET:Record<string,number> = {'3B':-18,HR:-9,'2B':0,HRlate:9,'1B':18}
 const ALL = ['3B','HR','2B','1B','mix','away']
 const CAP = 30
-const [list='all', count='16', tier='house', repertoire=''] = process.argv.slice(2)
+const [list='all', count='16', tier='house', repertoire='', timing='', mode=''] = process.argv.slice(2)
 const policies = list==='all' ? ALL : list.split(',')
 
 if(policies.length>1){
   const queue = [...policies], rows:string[] = []
   const worker = async()=>{
     for(let p=queue.shift(); p; p=queue.shift()) await new Promise<void>((done,fail)=>{
-      const child = spawn(process.execPath,['--import','tsx',fileURLToPath(import.meta.url),p!,count,tier,repertoire],{stdio:['ignore','pipe','inherit']})
+      const child = spawn(process.execPath,['--import','tsx',fileURLToPath(import.meta.url),p!,count,tier,repertoire,timing,mode],{stdio:['ignore','pipe','inherit']})
       child.stdout.on('data',d=>rows.push(String(d)))
       child.on('error',fail)
       child.on('exit',code=>code?fail(new Error(p+' exited '+code)):done())
     })
   }
-  await Promise.all(Array.from({length:Math.max(1,Math.min(6,availableParallelism()-2))},worker))
+  await Promise.all(Array.from({length:Math.max(1,Math.min(5,availableParallelism()-2))},worker))
   console.log(rows.join('').split('\n').filter(Boolean).sort().join('\n'))
 } else {
   await initEngine()
   const policy = policies[0], innings = Number(count)
   const level = tier==='house' ? undefined : Number(tier) as Level
   const perTick = 1000/(120*(level===undefined ? .46 : PITCH_RATE[level]))
-  for(const ms of [15,30,50]){
+  for(const ms of timing ? [Number(timing)] : [15,30,50]){
     let s = 7
     const random = ()=>{s=(s+0x6d2b79f5)|0;let t=Math.imul(s^s>>>15,1|s);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/2**32}
     const gauss = ()=>Math.sqrt(-2*Math.log(1-random()))*Math.cos(2*Math.PI*random())
@@ -51,7 +51,11 @@ if(policies.length>1){
       }
       let arm = nextArm()
       const seats = new Set<number>(), lights = new Set<number>()
-      while(!state.over && n<CAP){
+      let atCap:number|undefined
+      while(!state.over && n<(mode==='follow'?4*CAP:CAP)){
+        // Diagnostic only. Continue this same game beyond 30, then restore
+        // the timing stream so the following inning matches the normal run.
+        if(n===CAP) atCap = s
         const seed = 2001+g*997+n*13
         const plan = level===undefined ? undefined : callPitch(arm,seed,{
           strikes:state.strikes,rage:rageAt(arm,grudge,state.batter),rattled,pitch,
@@ -108,6 +112,10 @@ if(policies.length>1){
         sim.dispose()
       }
       deaths += state.deaths.length
+      if(atCap!==undefined){
+        console.log(`${policy} L${level} ${ms}ms inning ${g+1} ${state.over?'ended':'still live'} at ${n} pitches`)
+        s = atCap
+      }
       if(!state.over) endless++
     }
     const share = Object.keys(tally).sort((a,b)=>tally[b]-tally[a]).map(k=>k+' '+Math.round(100*tally[k]/pitches)+'%').join(' ')
