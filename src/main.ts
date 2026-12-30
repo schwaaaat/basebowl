@@ -667,7 +667,7 @@ async function start(){
     if(hurt && !hurt.fatal)line=pitcherDownCall(swap?.out.name??arm().name,false,seed)
     if(plan && !play.dodged && (play.result==='whiff'||play.result==='taken'&&!input.bailTick))line=pitchCall(plan.stuff,plan.level,seed)
     if(swap?.kind==='killed')line=pitcherObituary(swap.out.name,swap.out.number,1+Math.floor(swap.out.number/3),seed)
-    else if(swap)line=pitchingChange(swap.out.name,swap.in.name,swap.kind==='killed',seed)
+    else if(swap)line=pitchingChange(swap.out.name,swap.in.name,false,seed)
     else if(!pitching && play.result==='homer' && rage()>=.3)line=pitcherAngry(arm().name,beforeState.batter,(match?fielding(match).grudge:pen.grudge).homers[beforeState.batter]??1,seed)
     $('#ruling').textContent=match?.over?gameRuling(match):match&&state.over?sideChange(match.half,match.inning,total(match.away),total(match.home),seed):state.over?title+' — '+inningSummary(state.runs,state.outs,state.deaths.length,seed):line
     const tel=formatSwingTelemetry({
