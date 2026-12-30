@@ -1,4 +1,4 @@
-import type {BallWeight, Frame, GameEvent, Vec} from './contracts'
+import type {BallWeight, Frame, GameEvent, PitchPlan, Stakes, Vec} from './contracts'
 import {createStandSound} from './standSound'
 import {playFoley, type Foley} from './foley'
 
@@ -59,7 +59,32 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
   let lastRunner: Vec | null = null
   let stepTravel = 0
   let raceSwell = false
+  let pitchPlan: PitchPlan | null = null
+  let lastFrame: Frame | null = null
+  let prevTick = -1
+  let tellStartSpeed = 0
+  let tellStartX = 0
+  let tensionTarget = 0
+  let rageTarget = 0
+  let tensionNow = 0
+  let rageNow = 0
+  let lastHeartTick = -999
+  let lastFootTick = -999
+  let stallQuiet = false
+  let fatalNoted = false
   const timers = new Set<number>()
+  let beds: {
+    tell: GainNode
+    tellOsc: OscillatorNode
+    tellFilter: BiquadFilterNode
+    tellPan: StereoPannerNode | null
+    hiss: GainNode
+    hissFilter: BiquadFilterNode
+    hissSrc: AudioBufferSourceNode
+    growl: GainNode
+    growlOsc: OscillatorNode
+    growlFilter: BiquadFilterNode
+  } | null = null
 
   function readLevel() {
     try { level = Math.min(1, Math.max(0, Number(localStorage.getItem('dbl.volume') ?? 100) / 100)) } catch {}
@@ -137,8 +162,14 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     const buf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate)
     const data = buf.getChannelData(0)
     let brown = 0
+    let seed = 0x51f15e
+    const rand = () => {
+      seed = Math.imul(seed ^ seed >>> 15, 1 | seed)
+      seed ^= seed + Math.imul(seed ^ seed >>> 7, 61 | seed)
+      return ((seed ^ seed >>> 14) >>> 0) / 4294967296
+    }
     for (let i = 0; i < data.length; i++) {
-      const white = Math.random() * 2 - 1
+      const white = rand() * 2 - 1
       brown = (brown + 0.02 * white) / 1.02
       data[i] = white * 0.65 + brown * 3.2
     }
@@ -200,6 +231,68 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     maple.start()
   }
 
+  function startBeds(next: Bus) {
+    const tell = next.ctx.createGain()
+    tell.gain.value = 0
+    const tellOsc = next.ctx.createOscillator()
+    tellOsc.type = 'sine'
+    tellOsc.frequency.value = 176
+    const tellFilter = next.ctx.createBiquadFilter()
+    tellFilter.type = 'bandpass'
+    tellFilter.frequency.value = 240
+    tellFilter.Q.value = 7.5
+    const tellPan = next.ctx.createStereoPanner ? next.ctx.createStereoPanner() : null
+    tellOsc.connect(tellFilter)
+    tellFilter.connect(tell)
+    if (tellPan) {
+      tell.connect(tellPan)
+      tellPan.connect(next.sfx)
+    } else tell.connect(next.sfx)
+    tellOsc.start()
+
+    const hissSrc = next.ctx.createBufferSource()
+    hissSrc.buffer = next.noise
+    hissSrc.loop = true
+    const hissFilter = next.ctx.createBiquadFilter()
+    hissFilter.type = 'highpass'
+    hissFilter.frequency.value = 2400
+    hissFilter.Q.value = 0.7
+    const hiss = next.ctx.createGain()
+    hiss.gain.value = 0
+    hissSrc.connect(hissFilter)
+    hissFilter.connect(hiss)
+    hiss.connect(next.sfx)
+    hissSrc.start()
+
+    const growlOsc = next.ctx.createOscillator()
+    growlOsc.type = 'sawtooth'
+    growlOsc.frequency.value = 46
+    const growlFilter = next.ctx.createBiquadFilter()
+    growlFilter.type = 'lowpass'
+    growlFilter.frequency.value = 140
+    growlFilter.Q.value = 0.8
+    const growl = next.ctx.createGain()
+    growl.gain.value = 0
+    growlOsc.connect(growlFilter)
+    growlFilter.connect(growl)
+    growl.connect(next.sfx)
+    growlOsc.start()
+
+    beds = {tell, tellOsc, tellFilter, tellPan, hiss, hissFilter, hissSrc, growl, growlOsc, growlFilter}
+  }
+
+  function hushBeds() {
+    if (!bus || !beds) return
+    const t = bus.ctx.currentTime
+    beds.tell.gain.cancelScheduledValues(t)
+    beds.tell.gain.setValueAtTime(0, t)
+    beds.hiss.gain.cancelScheduledValues(t)
+    beds.hiss.gain.setValueAtTime(0, t)
+    beds.growl.gain.cancelScheduledValues(t)
+    beds.growl.gain.setValueAtTime(0, t)
+    stallQuiet = false
+  }
+
   function unlock() {
     if (!bus) {
       const ctx = new AudioContext()
@@ -250,6 +343,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
       }
       startCrowd(bus)
       startRoll(bus)
+      startBeds(bus)
     }
     if (bus.ctx.state === 'suspended') void bus.ctx.resume()
     readLevel()
@@ -274,6 +368,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     if (muted) {
       applyRoll(0, false)
       cutRaceTension()
+      hushBeds()
     }
   }
 
@@ -284,6 +379,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     if (paused) {
       applyRoll(0, false)
       cutRaceTension()
+      hushBeds()
       bus.master.gain.cancelScheduledValues(t)
       bus.master.gain.setValueAtTime(0, t)
       later(() => {
@@ -826,14 +922,15 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
   }
 
   function organ(next: Bus, t: number, root: number, bright: number) {
+    const thin = bright * (1 - 0.55 * tensionNow)
     const chord = [1, 5 / 4, 3 / 2, 2]
     for (let i = 0; i < chord.length; i++) {
       const f = root * chord[i]!
-      const peak = (i === 0 ? 0.11 : 0.07) * bright
+      const peak = (i === 0 ? 0.11 : 0.07) * thin
       tone(next, t, f, 'sine', peak, 0.012, 0.34)
       tone(next, t + 0.008, f * 2, 'triangle', peak * 0.38, 0.01, 0.22)
     }
-    tone(next, t, root / 2, 'sine', 0.08 * bright, 0.016, 0.3)
+    tone(next, t, root / 2, 'sine', 0.08 * thin, 0.016, 0.3)
   }
 
   function cheer(next: Bus, t: number, peak: number, decay: number) {
@@ -890,6 +987,13 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     lastRunner = null
     stepTravel = 0
     raceSwell = false
+    tellStartSpeed = 0
+    tellStartX = 0
+    stallQuiet = false
+    lastHeartTick = -999
+    lastFootTick = -999
+    fatalNoted = false
+    pitchPlan = null
   }
 
   function markResult() {
@@ -897,6 +1001,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     returning = false
     applyRoll(0, false)
     cutRaceTension()
+    hushBeds()
   }
 
   function track(e: GameEvent) {
@@ -906,7 +1011,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
       return
     }
     if (e.kind === 'powerLock') powerLatched = true
-    if (e.kind === 'contact' || e.kind === 'foul') {
+    if (e.kind === 'contact' || e.kind === 'foul' || e.kind === 'popup' || e.kind === 'catch') {
       contacted = true
       pitching = false
     }
@@ -917,7 +1022,8 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     if (e.kind === 'pin') noteFallen(e.id)
     if (
       e.kind === 'pickup' || e.kind === 'whiff' || e.kind === 'taken' || e.kind === 'death' ||
-      e.kind === 'miss' || e.kind === 'homer' || e.kind === 'clear' || e.kind === 'safe' || e.kind === 'out'
+      e.kind === 'miss' || e.kind === 'homer' || e.kind === 'clear' || e.kind === 'safe' || e.kind === 'out' ||
+      e.kind === 'dodge' || e.kind === 'pitcherHit'
     ) {
       pitching = false
       returning = false
@@ -949,6 +1055,7 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     if (e.kind === 'pitch') {
       applyCrowd()
       applyRoll(9, true)
+      if (lastFrame?.plan) pitchPlan = lastFrame.plan
       const light = ballWeight === 8
       const heavy = ballWeight === 16
       burst(next, t, heavy ? 0.16 : 0.11, heavy ? 0.2 : 0.14, heavy ? 150 : light ? 280 : 220, 0.6, 'lowpass')
@@ -987,6 +1094,35 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
       case 'corpseHit':
         corpseBounce(next, t)
         break
+      case 'dodge':
+        pitching = false
+        applyRoll(0, false)
+        hushBeds()
+        dodgeCue(next, t, e.quality ?? 0)
+        break
+      case 'popup':
+        contacted = true
+        pitching = false
+        applyRoll(0, false)
+        hushBeds()
+        popupCue(next, t)
+        break
+      case 'catch':
+        contacted = true
+        pitching = false
+        applyRoll(0, false)
+        hushBeds()
+        catchCue(next, t)
+        break
+      case 'pitcherHit': {
+        pitching = false
+        applyRoll(0, false)
+        hushBeds()
+        pitcherThud(next, t)
+        const fatal = !!lastFrame?.pitcherDown?.fatal
+        if (fatal) noteFatal(next, t)
+        break
+      }
       case 'pin': {
         if (e.tick !== lastPinTick) {
           lastPinTick = e.tick
@@ -1118,14 +1254,30 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     }
   }
 
-  function approachCadence(frame: Frame, prevZ: number | null) {
-    if (paused || muted || silenced || contacted || powerLatched) return
-    if (frame.play || frame.powerLocked != null) return
-    if (!pitching || returning || prevZ == null) return
+  function approachCadence(frame: Frame, prevZ: number | null, beforeTick: number) {
+    if (paused || muted || silenced || contacted) return
+    if (frame.play) return
+    if (!pitching || returning) return
+    if (powerLatched || frame.powerLocked != null) return
     const next = ready()
     if (!next) return
-    const z = frame.ball.z
     const t = next.ctx.currentTime
+    const arrow = frame.arrowTick
+    const plate = frame.contactTick
+    if (arrow != null && Number.isFinite(arrow)) {
+      if (arrowTick < 1 && beforeTick < arrow && frame.tick >= arrow) {
+        arrowTick = 1
+        mapleTick(next, t, 640, 0.042)
+      }
+      const late = plate != null && Number.isFinite(plate) ? Math.max(arrow + 8, plate - 12) : arrow + 28
+      if (arrowTick < 2 && beforeTick < late && frame.tick >= late) {
+        arrowTick = 2
+        mapleTick(next, t, 860, 0.05)
+      }
+      return
+    }
+    if (prevZ == null) return
+    const z = frame.ball.z
     if (arrowTick < 1 && prevZ < -9.8 && z >= -9.8) {
       arrowTick = 1
       mapleTick(next, t, 640, 0.042)
@@ -1134,6 +1286,213 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
       arrowTick = 2
       mapleTick(next, t, 860, 0.05)
     }
+  }
+
+  function clamp01(n: number) {
+    return Math.min(1, Math.max(0, n))
+  }
+
+  function driveTell(frame: Frame) {
+    if (!bus || !beds) return
+    if (frame.plan) pitchPlan = frame.plan
+    const t = bus.ctx.currentTime
+    if (!pitching || contacted || frame.play || muted || paused || silenced || !pitchPlan) {
+      hushBeds()
+      if (!muted && !paused && !silenced) driveRage(frame)
+      return
+    }
+    const contact = frame.contactTick ?? 180
+    const byTick = contact > 0 ? frame.tick / contact : 0
+    const byZ = 1 + frame.ball.z / 14
+    const u = clamp01(Number.isFinite(byTick) ? byTick : byZ)
+    const speed = planar(frame)
+    if (tellStartSpeed <= 0 && speed > 0.4) tellStartSpeed = speed
+    if (frame.tick <= 2) tellStartX = frame.ball.x
+    const light = ballWeight === 8
+    const heavy = ballWeight === 16
+    const level = pitchPlan.level
+    const base = (light ? 248 : heavy ? 118 : 176) * (1 - level * 0.025)
+    const loud = (light ? 0.03 : heavy ? 0.064 : 0.046) * (1 + level * 0.07)
+    const urgent = 1 + level * 0.12
+    let freq = base
+    let gain = loud
+    let hiss = 0.0001
+    let pan = 0
+    const stuff = pitchPlan.stuff
+    if (stuff === 'fastball') {
+      freq = base * (1 + 0.72 * u * urgent)
+      gain = loud * (0.82 + 0.28 * u)
+    } else if (stuff === 'changeup') {
+      const sag = tellStartSpeed > 0 ? Math.max(0, 1 - speed / Math.max(0.4, tellStartSpeed)) : Math.max(0, u - 0.42) * 0.7
+      freq = base * (1 + 0.72 * Math.min(u, 0.38) * urgent) * (1 - 0.62 * sag)
+      gain = loud * (0.92 - 0.22 * sag)
+    } else if (stuff === 'curve') {
+      freq = base * (0.9 + 0.2 * u)
+      pan = Math.max(-1, Math.min(1, frame.ball.x / 1.15))
+      gain = loud * 0.96
+    } else if (stuff === 'slider') {
+      freq = base * 1.04
+      gain = u < 0.58 ? loud * 0.16 : loud * 0.32
+      const late = Math.max(0, (u - 0.58) / 0.42)
+      const broken = Math.abs(frame.ball.x - (pitchPlan.aimX ?? tellStartX))
+      const span = Math.max(0.08, Math.abs(pitchPlan.breakX) || 0.22)
+      hiss = 0.003 + late * (0.048 + 0.036 * Math.min(1, broken / span)) * (1 + level * 0.08)
+    } else {
+      freq = base * (1 + 0.22 * u)
+      stallQuiet = u >= 0.4 && u <= 0.56
+      gain = stallQuiet ? 0.0001 : loud
+    }
+    beds.tellOsc.type = stuff === 'fastball' || stuff === 'changeup' ? 'triangle' : 'sine'
+    beds.tellOsc.frequency.setValueAtTime(Math.max(40, freq), t)
+    beds.tellFilter.frequency.setValueAtTime(Math.max(70, freq * 1.35), t)
+    beds.tellFilter.Q.setValueAtTime(stuff === 'fastball' ? 9.5 : 7.2, t)
+    beds.tell.gain.setTargetAtTime(gain * (stuff === 'fastball' ? 1.18 : 1), t, 0.028)
+    beds.hiss.gain.setTargetAtTime(Math.max(0.0001, hiss), t, 0.02)
+    if (beds.tellPan) beds.tellPan.pan.setTargetAtTime(pan, t, 0.045)
+    driveRage(frame)
+    if (stallQuiet) applyRoll(0, false)
+  }
+
+  function driveRage(frame: Frame) {
+    if (!bus || !beds || muted || paused || silenced) return
+    const t = bus.ctx.currentTime
+    const windup = pitching && !contacted && !frame.play
+    const growl = windup ? rageNow * 0.034 : 0
+    beds.growl.gain.setTargetAtTime(growl, t, 0.08)
+    beds.growlOsc.frequency.setValueAtTime(42 + rageNow * 8, t)
+  }
+
+  function driveStakes(next: Bus, frame: Frame) {
+    if (muted || paused || silenced || frame.play) return
+    const step = Math.max(1, frame.tick - Math.max(0, prevTick))
+    const ease = Math.min(1, step / 28)
+    tensionNow += (tensionTarget - tensionNow) * ease
+    rageNow += (rageTarget - rageNow) * ease
+    if (tensionNow < 0.04) return
+    if (frame.tick - lastHeartTick >= Math.round(78 - tensionNow * 18)) {
+      lastHeartTick = frame.tick
+      const t = next.ctx.currentTime
+      const peak = 0.028 + tensionNow * 0.05
+      tone(next, t, 46, 'sine', peak, 0.012, 0.09)
+      tone(next, t + 0.11, 42, 'sine', peak * 0.62, 0.01, 0.08)
+    }
+    if (frame.tick - lastFootTick >= Math.round(22 - tensionNow * 6)) {
+      lastFootTick = frame.tick
+      const t = next.ctx.currentTime
+      const grit = 0.012 + tensionNow * 0.028
+      burst(next, t, grit, 0.04, 190, 0.7, 'lowpass')
+      burst(next, t + 0.05, grit * 0.7, 0.034, 240, 0.65, 'lowpass')
+    }
+  }
+
+  function dodgeCue(next: Bus, t: number, quality: number) {
+    const brave = quality >= 1
+    burst(next, t, brave ? 0.16 : 0.1, brave ? 0.11 : 0.08, brave ? 2800 : 1800, 0.62, 'bandpass', brave ? 520 : 700, 0.0016)
+    tone(next, t, brave ? 420 : 280, 'sine', brave ? 0.05 : 0.03, 0.004, 0.07)
+    if (!brave) return
+    stands ??= createStandSound(next.ctx, next.sfx)
+    stands.gasp(t + 0.04, 0.2, -0.1)
+    stands.clap(t + 0.28, 0.26, 0.16)
+  }
+
+  function popupCue(next: Bus, t: number) {
+    burst(next, t, 0.14, 0.05, 620, 1.4, 'bandpass', undefined, 0.0018)
+    tone(next, t, 188, 'triangle', 0.09, 0.002, 0.07)
+    tone(next, t, 96, 'sine', 0.07, 0.003, 0.09)
+    sweepTone(next, t + 0.04, 1480, 420, 'sine', 0.055, 0.02, 0.28)
+  }
+
+  function catchCue(next: Bus, t: number) {
+    burst(next, t, 0.16, 0.045, 780, 1.15, 'bandpass', undefined, 0.0016)
+    burst(next, t + 0.008, 0.08, 0.06, 240, 0.7, 'lowpass')
+    tone(next, t, 132, 'triangle', 0.07, 0.002, 0.05)
+    sweepTone(next, t + 0.05, 280, 160, 'sine', 0.028, 0.03, 0.16)
+  }
+
+  function pitcherThud(next: Bus, t: number) {
+    burst(next, t, 0.22, 0.06, 180, 0.8, 'lowpass', undefined, 0.0018)
+    tone(next, t, 64, 'sine', 0.28, 0.002, 0.11)
+    tone(next, t, 108, 'triangle', 0.08, 0.002, 0.06)
+  }
+
+  function parkSilence(next: Bus, t: number) {
+    hushRoll()
+    hushBeds()
+    silenced = true
+    cutRaceTension()
+    applyCrowd()
+    applyRoll(0, false)
+    next.sfx.gain.cancelScheduledValues(t)
+    next.sfx.gain.setTargetAtTime(0.0001, t + 0.22, 0.03)
+    if (deathTimer) {
+      window.clearTimeout(deathTimer)
+      timers.delete(deathTimer)
+    }
+    deathTimer = later(() => {
+      if (!bus || !silenced) return
+      const now = bus.ctx.currentTime
+      bus.sfx.gain.cancelScheduledValues(now)
+      bus.sfx.gain.setValueAtTime(0, now)
+      bus.crowd.gain.cancelScheduledValues(now)
+      bus.crowd.gain.setValueAtTime(0, now)
+      bus.roll.gain.cancelScheduledValues(now)
+      bus.roll.gain.setValueAtTime(0, now)
+      hushBeds()
+      deathTimer = 0
+    }, 340)
+  }
+
+  function noteFatal(next: Bus, t: number) {
+    if (fatalNoted) return
+    fatalNoted = true
+    parkSilence(next, t)
+    if (muted || paused) return
+    const coughAt = t + 0.56
+    next.sfx.gain.cancelScheduledValues(coughAt)
+    next.sfx.gain.setValueAtTime(1, coughAt)
+    coughCue(next, coughAt)
+    next.sfx.gain.setTargetAtTime(0.0001, coughAt + 0.14, 0.03)
+    if (deathTimer) {
+      window.clearTimeout(deathTimer)
+      timers.delete(deathTimer)
+    }
+    deathTimer = later(() => {
+      if (!bus || !silenced) return
+      const now = bus.ctx.currentTime
+      bus.sfx.gain.cancelScheduledValues(now)
+      bus.sfx.gain.setValueAtTime(0, now)
+      bus.crowd.gain.cancelScheduledValues(now)
+      bus.crowd.gain.setValueAtTime(0, now)
+      bus.roll.gain.cancelScheduledValues(now)
+      bus.roll.gain.setValueAtTime(0, now)
+      hushBeds()
+      deathTimer = 0
+    }, 820)
+  }
+
+  function coughCue(next: Bus, t: number) {
+    burst(next, t, 0.07, 0.08, 640, 0.7, 'bandpass', undefined, 0.006)
+    burst(next, t + 0.03, 0.04, 0.07, 280, 0.55, 'lowpass', undefined, 0.008)
+  }
+
+  function paClick(next: Bus, t: number) {
+    burst(next, t, 0.045, 0.018, 1800, 1.6, 'bandpass', undefined, 0.0014)
+    tone(next, t, 880, 'sine', 0.018, 0.002, 0.03)
+  }
+
+  function dryOrgan(next: Bus, t: number, notes: number[], step: number, bright: number) {
+    const thin = bright * (1 - 0.55 * tensionNow)
+    for (let i = 0; i < notes.length; i++) {
+      const f = notes[i]!
+      const at = t + i * step
+      tone(next, at, f, 'sine', 0.07 * thin, 0.01, 0.16)
+      tone(next, at + 0.006, f * 2, 'triangle', 0.022 * thin, 0.008, 0.1)
+    }
+  }
+
+  function setStakes(stakes: Stakes) {
+    tensionTarget = clamp01(stakes.tension)
+    rageTarget = clamp01(stakes.rage)
   }
 
   function warnInside(next: Bus, frame: Frame) {
@@ -1227,15 +1586,22 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
 
     const speed = planar(frame)
     const prevZ = lastBall ? lastBall.z : null
+    const beforeTick = lastTick
     lastBall = {x: frame.ball.x, y: frame.ball.y, z: frame.ball.z}
     lastTick = frame.tick
+    prevTick = beforeTick
+    lastFrame = frame
+    if (frame.plan) pitchPlan = frame.plan
     if (frame.powerLocked != null) powerLatched = true
-    approachCadence(frame, prevZ)
+    approachCadence(frame, prevZ, beforeTick)
     if (rollDuck > 0) rollDuck--
+
+    if (frame.pitcherDown?.fatal) noteFatal(next, next.ctx.currentTime)
 
     if (muted || silenced || paused || frame.play) {
       applyRoll(0, false)
       cutRaceTension()
+      hushBeds()
       if (frame.play) {
         pitching = false
         returning = false
@@ -1245,9 +1611,11 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
 
     warnInside(next, frame)
     closeRaceBed(next, frame)
+    driveStakes(next, frame)
+    driveTell(frame)
 
     const airborne = frame.ball.y > AIRBORNE
-    const rolling = !airborne && (pitching || returning) && speed > 0.6
+    const rolling = !airborne && (pitching || returning) && speed > 0.6 && !stallQuiet
     applyRoll(speed, rolling)
   }
 
@@ -1287,9 +1655,13 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
       bus?.rollSrc.stop()
       bus?.rollWood.stop()
       bus?.rollBody.stop()
+      beds?.tellOsc.stop()
+      beds?.hissSrc.stop()
+      beds?.growlOsc.stop()
     } catch {
       /* already stopped */
     }
+    beds = null
     crowdSrc = null
     if (bus) {
       try {
@@ -1329,9 +1701,18 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     lastRunner = null
     stepTravel = 0
     raceSwell = false
+    pitchPlan = null
+    lastFrame = null
+    prevTick = -1
+    tellStartSpeed = 0
+    tensionTarget = 0
+    rageTarget = 0
+    tensionNow = 0
+    rageNow = 0
+    stallQuiet = false
   }
 
-  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail' | 'smashPing' | 'raid' | 'flight' | Foley) {
+  function fanfare(kind: 'turkey' | 'record' | 'highlight' | 'shift' | 'drag' | 'swipe' | 'bail' | 'smashPing' | 'raid' | 'flight' | 'sidechange' | 'pitchingchange' | 'walkoff' | 'gamewon' | 'gamelost' | 'extras' | Foley) {
     const next = ready()
     if (!next || silenced) return
     const t = next.ctx.currentTime
@@ -1344,8 +1725,27 @@ export function createAudio(tracks?: Record<'raid'|'flight',string>) {
     else if (kind === 'bail') bailCue(next, t)
     else if (kind === 'smashPing') smashPing(next, t)
     else if (kind === 'shift') shiftCue(next, t)
+    else if (kind === 'sidechange') {
+      paClick(next, t)
+      dryOrgan(next, t + 0.04, [196, 247], 0.12, 0.9)
+    } else if (kind === 'pitchingchange') {
+      paClick(next, t)
+      dryOrgan(next, t + 0.04, [247, 196, 165], 0.1, 0.82)
+    } else if (kind === 'walkoff') {
+      paClick(next, t)
+      dryOrgan(next, t + 0.03, [196, 247, 294], 0.09, 1)
+    } else if (kind === 'gamewon') {
+      paClick(next, t)
+      dryOrgan(next, t + 0.03, [220, 277, 330], 0.1, 1.05)
+    } else if (kind === 'gamelost') {
+      paClick(next, t)
+      dryOrgan(next, t + 0.04, [196, 165, 147], 0.12, 0.78)
+    } else if (kind === 'extras') {
+      paClick(next, t)
+      dryOrgan(next, t + 0.04, [175, 220], 0.14, 0.86)
+    }
     else return playFoley(next.ctx,next.sfx,kind)
   }
 
-  return {unlock, mute, pause, event, sync, fanfare, dispose}
+  return {unlock, mute, pause, event, sync, setStakes, fanfare, dispose}
 }
