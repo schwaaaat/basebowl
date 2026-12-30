@@ -27,7 +27,7 @@ import { schedule, type Cue } from './channel'
 import { BUILD_VERSION } from './version'
 import { battingCall,beanKill,dodgeCall,extraInnings,gameOver,pitcherAngry,pitcherDownCall,pitchCall,pitcherIntro,pitcherObituary,pitchingChange,PITCHER_NAMES,popupCall,sideChange,mercyCall,walkoffCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,lightShatterCall,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
 import { dailySeed,loadCareer,recordInning,saveCareer } from './stats'
-import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,HOMER_POWER,plainRead,plannedCall,formatWeightBadge } from './hud'
+import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,plainRead,plannedCall,formatWeightBadge } from './hud'
 
 const $ = <T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!
 const game=$('#game'), dialog=$<HTMLDialogElement>('dialog'), swing=$<HTMLButtonElement>('#swing')
@@ -472,7 +472,7 @@ async function start(){
     const offset=tick-CONTACT
     const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE)))
     const zone=Math.abs(offset)>WINDOW?(offset<0?'Early':'Late')
-      :Math.abs(Math.abs(offset)-lift)<=(pockets?1:0)?'HR gap':['3rd','2nd','1st'][lane+1]
+      :Math.abs(Math.abs(offset)-lift)<=(pockets?1.5:0)?'HR gap':['3rd','2nd','1st'][lane+1]
     label.textContent='Last '+Math.round(tick)+' · '+zone
   }
   function shouldCoastReplay(f:Frame){
@@ -697,7 +697,7 @@ async function start(){
     const lesson=plan&&!pitching&&(input.releaseTick!==null||play.result==='death')&&plannedCall({offset:swingOffset(),power:input.power,result:play.result,popup:sim.frame.popup})||tel.primary
     const diveTag=sim.frame.dive?(sim.frame.dive.quality==='early'?'Early dive':play.result==='safe'?'Clutch dive':'Dive'):''
     const chaosTag=fielderKnocked?'Fielder KO':corpseHitBase?'Corpse bounce':''
-    const cleanTip=play.result==='homer' && sim.frame.cleanExit?plan?'Clean exit · Lock 91–93% to hit the seats':'Clean exit · Snipe floodlights (+3) or dial 78–92% for Bleacher Pachinko':''
+    const cleanTip=play.result==='homer' && sim.frame.cleanExit?'Clean exit · Snipe floodlights (+3) or dial 78–92% for Bleacher Pachinko':''
     $('#coaching').textContent=[cleanTip||lesson,f.dashTick&&'Sprint',diveTag,chaosTag].filter(Boolean).join(' · ')
     if(challenge && progress!=='continue'){
       $('#headline').textContent=progress==='won'?'Challenge complete!':'Try again'
@@ -1311,8 +1311,8 @@ async function start(){
     else{
       const late=f.tick-arrowTick(f)
       if(late>=14)setCue('aim','Tap on a band!')
-      // Tougher pitchers allow less, so the light only comes on for a lock that can leave the park.
-      else setCue((f.plan?lockPower(f)>=HOMER_POWER:Math.abs(late)<=ARROW_PLATEAU_TICKS)?'now':'arrows','Hold at arrows')
+      // The light, the ring and full power all share one window.
+      else setCue(Math.abs(late)<=ARROW_PLATEAU_TICKS?'now':'arrows','Hold at arrows')
     }
   }
   function meter(f:Frame){

@@ -501,6 +501,8 @@ test('cadence follows arrowTick and contactTick rather than house-ball z', () =>
   }
 })
 
+/** A delivery from the player marks the batter as a visitor, who can still glance and pop up. */
+const visitor = {weight: 12 as const, speed: 1, aimX: 0, spin: 0}
 function planFor(stuff: Stuff, level: Level): PitchPlan {
   const speed = stuff === 'fastball' ? 1.1 : stuff === 'changeup' ? 0.86 : stuff === 'curve' ? 0.92 : stuff === 'slider' ? 1.04 : 0.96
   const breakX = stuff === 'curve' ? 0.42 : stuff === 'slider' ? 0.28 : stuff === 'changeup' ? 0.06 : 0
@@ -597,12 +599,12 @@ test('solid, glancing and popped-up bats stay distinct on real contact frames', 
       const audio = createAudio()
       audio.unlock()
       const plan = planFor('fastball', 2)
-      const probe = createSimulation(2001, decisions, {weight: 12, plan})
+      const probe = createSimulation(2001, decisions, {weight: 12, plan, pitch: visitor})
       const arrow = probe.frame.arrowTick ?? 0
       const contactTick = probe.frame.contactTick ?? 180
       probe.dispose()
       const input = {
-        seed: 2001, weight: 12 as const, plan, holdTick: 0,
+        seed: 2001, weight: 12 as const, plan, pitch: visitor, holdTick: 0,
         releaseTick: contactTick + item.delta,
         powerTick: arrow,
         power: item.power,
@@ -657,7 +659,7 @@ test('solid, glancing and popped-up bats stay distinct on real contact frames', 
 
 test('a clipped corner drive carries no contact grade the bat can read', () => {
   const plan = planFor('fastball', 2)
-  const probe = createSimulation(2001, decisions, {weight: 12, plan})
+  const probe = createSimulation(2001, decisions, {weight: 12, plan, pitch: visitor})
   const contactTick = probe.frame.contactTick ?? 180
   const arrow = probe.frame.arrowTick ?? 0
   const plate = probe.frame.plate
@@ -665,7 +667,7 @@ test('a clipped corner drive carries no contact grade the bat can read', () => {
   assert.ok(plate?.pockets, 'planned frames carry pocket widths')
 
   function swingAt(releaseTick: number, power: number) {
-    const input = {seed: 2001, weight: 12 as const, plan, holdTick: 0, releaseTick, powerTick: arrow, power}
+    const input = {seed: 2001, weight: 12 as const, plan, pitch: visitor, holdTick: 0, releaseTick, powerTick: arrow, power}
     const sim = createSimulation(2001, decisions, input)
     try {
       let frameNow = sim.frame
@@ -1071,18 +1073,18 @@ function playHalfInning() {
   while (!state.over && pitches.length < 24) {
     const plan = callPitch(arm, seed, {strikes: state.strikes, rage: 0, rattled: false, pitch: pitches.length})
     const weight = weightForSeed(seed)
-    const probe = createSimulation(seed, decisions, {plan, weight})
+    const probe = createSimulation(seed, decisions, {plan, weight, pitch: {...visitor, weight}})
     const contactTick = probe.frame.contactTick ?? 180
     const arrowTick = probe.frame.arrowTick ?? 0
     probe.dispose()
     const miss = state.outs < 3 && pitches.length % 3 === 2
     const input = {
-      seed, weight, plan, holdTick: 0,
+      seed, weight, plan, pitch: {...visitor, weight}, holdTick: 0,
       releaseTick: miss ? contactTick + 22 : contactTick,
       powerTick: arrowTick,
       power: 0.9,
     }
-    const sim = createSimulation(seed, decisions, {plan, weight})
+    const sim = createSimulation(seed, decisions, {plan, weight, pitch: {...visitor, weight}})
     const frames: ReturnType<typeof packFrame>[] = []
     try {
       let frameNow = sim.frame

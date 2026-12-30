@@ -38,7 +38,7 @@ export type PitchPreview = {aimX:number,spin:number,speed:number,weight:BallWeig
 export type Level = 0|1|2|3|4
 export const LEVELS = ['Rookie','Amateur','Pro','All-Star','Legend'] as const
 /** How fast the display runs a pitch, as a share of 120 Hz. Real reaction time shrinks as the arms get better. */
-export const PITCH_RATE = [.46,.5,.56,.62,.7] as const
+export const PITCH_RATE = [.46,.48,.51,.55,.6] as const
 /** Where the pitcher stands when a batted ball comes back through the box. */
 export const MOUND:Vec = {x:0,y:0,z:-15.2}
 export type Stuff = 'fastball'|'changeup'|'curve'|'slider'|'stall'
@@ -59,6 +59,8 @@ export type Plate = {
   shift:number,scale:number,
   /** Half width, in effective ticks, of the part of the 3B, 2B and 1B bands that really reaches the rack. */
   pockets?:readonly [number,number,number],
+  /** Half a gold diamond in effective ticks. One when absent. */
+  diamond?:number,
 }
 export type PitcherDown = {tick:number,pos:Vec,dir:Vec,/** Killed, not just knocked down. */fatal:boolean}
 export type Dodge = {tick:number,quality:'early'|'brave'}

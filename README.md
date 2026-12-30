@@ -17,7 +17,7 @@ Inside pitch? Release early or bail with Escape or a swipe up. A hit batter gets
 Use the mode button at the top right in the park. Switching modes starts a new game.
 
 - **Full Game** is three, six or nine innings against a rival club. Pitch the top, bat the bottom. Ten runs with the lead ends a half under the mercy rule, a side that is behind may keep batting, and ties go to extra innings. Lose all nine players and you forfeit. Visitors learn, so do not throw the same pitch twice.
-- **Bat** is a single inning against the bullpen. Pitchers run from Rookie to Legend, with their own speeds and up to five pitches. The colored bands move with the speed and break of each pitch, and only the bright core of a band reaches the rack. Settings → Toughest pitcher sets the cap.
+- **Bat** is a single inning against the bullpen. Pitchers run from Rookie to Legend, with their own speeds and up to five pitches. The colored bands move with the speed and break of each pitch. The bright core of a band meets the rack squarely and shrinks a little against better arms. Settings → Toughest pitcher sets the cap.
 - Homer off the same pitcher twice and it becomes personal. A pitch thrown at you comes with a warning. Wait for the prompt, then dodge late: early is still a strike. A line drive up the middle can flatten the pitcher or end the career, and somebody new comes in.
 - **Practice** repeats the delivery at slow or live speed. Change pitch cycles through three weights and an inside pitch.
 - **Rack Rush** gives you ten balls. Safe scores 10, clearing the rack scores 20 and a homer scores 15. Reaching the called base adds 10 before multiplying the shot by up to three for consecutive calls. An off-target result breaks the chain.

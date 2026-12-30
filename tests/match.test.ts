@@ -152,7 +152,7 @@ test('a full power swing near a diamond is read against the diamond, and only a 
   assert.equal(plainRead(-9.9,1),'Dead center on ◆ HR · Full power')
   assert.equal(plainRead(1.1,1),'A hair late for 2B · Full power')
   assert.equal(plannedCall({offset:-7.6,power:1,result:'miss',popup:true}),'Popped up · Release a touch sooner for ◆ HR')
-  assert.equal(plannedCall({offset:9,power:.8,result:'miss'}),'Fly ball short · ◆ needs 91% power')
+  assert.equal(plannedCall({offset:9,power:.7,result:'miss'}),'Fly ball short · ◆ needs 78% power')
   assert.equal(plannedCall({offset:-4.3,power:.8,result:'miss'}),'Wide of 2B · Hold a touch longer')
   assert.equal(plannedCall({offset:21,power:1,result:'foul'}),'Foul · Behind 1B · Release sooner')
   assert.equal(plannedCall({offset:0,result:'death'}),'Inside pitch · Wait for it, then dodge')
@@ -180,12 +180,13 @@ test('the card never blames power at full power or calls a rackless swing dead c
   for(let offset=-12;offset<=12;offset++){
     const {result,read,call}=play(offset,1)
     if(result==='homer')homers++
-    assert.equal(read.startsWith('Dead center on ◆ HR'),result==='homer',`${offset}: ${result} read "${read}"`)
+    if(result==='homer')assert.ok(read.includes('◆ HR'),`${offset}: homer read "${read}"`)
+    else assert.ok(!read.startsWith('Dead center on ◆ HR'),`${offset}: ${result} read "${read}"`)
     assert.ok(!call?.includes('power'),`${offset}: "${call}"`)
   }
   assert.ok(homers>=2)
   assert.equal(play(-9,HOMER_POWER).result,'homer')
-  assert.equal(play(-9,HOMER_POWER-.01).call,'Fly ball short · ◆ needs 91% power')
+  assert.equal(play(-9,HOMER_POWER-.03).call,'Fly ball short · ◆ needs 78% power')
 })
 
 test('the visitors learn a repeated pitch, and level and variety both matter',async()=>{

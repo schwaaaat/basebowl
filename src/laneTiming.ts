@@ -56,8 +56,8 @@ export function releaseTickFor(contactTick: number, offset: number, plate?: Plat
 export function stripForReleaseOffset(offset: number, plate?: Plate): TimingStrip {
   const releaseOffset = effectiveOffset(offset, plate)
   if (plate) {
-    const d = Math.abs(releaseOffset)
-    return d < 8 ? 2 : d <= 10 ? (releaseOffset < 0 ? 1 : 3) : releaseOffset < 0 ? 0 : 4
+    const d = Math.abs(releaseOffset), half = plate.diamond ?? 1
+    return d < 9 - half ? 2 : d <= 9 + half ? (releaseOffset < 0 ? 1 : 3) : releaseOffset < 0 ? 0 : 4
   }
   if (releaseOffset <= -RACK_SPACING + RACK_HALF_BAND) return 0
   if (releaseOffset < -RACK_HALF_BAND) return 1
@@ -82,6 +82,12 @@ export function plateZForReleaseOffset(offset: number, plate?: Plate): number {
     return 1.92 + (releaseOffset - RELEASE_WINDOW) * stepZ
   }
   const d=Math.abs(releaseOffset)
+  if (plate?.diamond) {
+    const inner = 9 - plate.diamond, outer = 9 + plate.diamond
+    const z = d < inner ? .44 * d / inner : d <= outer ? lerp(.46, .89, (d - inner) / (outer - inner))
+      : d <= 18 ? lerp(.91, 1.4, (d - outer) / (18 - outer)) : lerp(1.4, 1.86, (d - 18) / 6)
+    return Math.sign(releaseOffset) * z
+  }
   // A fractional tick can fall between two of the old integer stops.
   if (plate && d > 7 && d < 8) return Math.sign(releaseOffset) * .41
   if (plate && d > 10 && d < 11) return Math.sign(releaseOffset) * .94

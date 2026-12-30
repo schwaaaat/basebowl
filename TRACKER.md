@@ -264,6 +264,8 @@ Claude Opus 5.6 is lead. Integration happens on `dbl/lead` (G:/AgenticCoding/Wor
 
 **Found late.** A frame-perfect bot scored 75 in one half-inning, so the game never changed sides. That is why the mercy rule exists. The side-change call named the half that had just ended. Bowl looked disabled in a Full Game. Bonus runs that landed after the mercy rule reached the scoreboard but not the line score. In the 2D park (no WebGL2) a homer that left the ground threw an error and froze the game. That one was already on main.
 
+**Batting restored, 2026-12-30.** Justin played 1.322 and called the batting broken. It was: full power needed the exact tick while the ring looked shut for four either side, racks answered to a third of their painted band, and near misses on a diamond popped up. The same simulated batter whiffed 36–47% of swings at Pro against 0–11% on the house ball. The player now swings the house swing off every pitcher (`GRIP`, `DIAMOND` in `src/engine/index.ts`). Levels change arrival, break, pace and a little spread. Popups are for All-Stars and Legends only. Visitors keep the narrow pockets, so pitching is unchanged. Hitting the pitcher never costs the player the hit. `tests/batting-feel.test.ts` guards all of it. When tuning, compare against `house` in `tests/human-curve.ts`, not only runs per inning.
+
 **Not verified.** Physical phones, Safari and Firefox, sound by ear, and difficulty with human players.
 
 **Agents.** Both Codex accounts reached their usage limits. Their finished work is merged, except Codex 1's review of the merged shaders, which the lead did from screenshots instead. Neon and Grok finished.

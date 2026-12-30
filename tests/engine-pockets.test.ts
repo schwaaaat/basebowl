@@ -8,6 +8,8 @@ import { resolve } from '../src/rules'
 
 await initEngine()
 const lanes = [-18,0,18]
+// The narrow pockets belong to the visitors. A delivery from the player marks the swing as theirs.
+const visitor = {weight:12 as const,speed:1,aimX:0,spin:0}
 const fastball = (level:Level):PitchPlan=>({
   stuff:'fastball',aimX:0,breakX:0,level,speed:[.86,.95,1.05,1.14,1.22][level],
 })
@@ -18,7 +20,7 @@ test('a full swing at the nearest playable center drives through every rack, inc
     for(const lane of lanes){
       let sum = 0
       for(const seed of [3038,3075,3260]){
-        const input:Swing = {seed,plan,weight:12,holdTick:0,power:1,releaseTick:null}
+        const input:Swing = {seed,plan,weight:12,holdTick:0,power:1,pitch:visitor,releaseTick:null}
         const sim = createSimulation(seed,{decide,resolve},input)
         try {
           const f = sim.frame
@@ -56,7 +58,7 @@ test('the painted widths predict actual first rack contact on both sides of each
         // A very narrow plate may have just one tick inside the band,
         // falling on the other side of the fractional center.
         for(const {t:releaseTick,d} of inner ? [inner,outer] : [outer]) for(const seed of [3001,3038,3260]){
-          const input:Swing = {seed,weight,plan,holdTick:0,power:1,releaseTick}
+          const input:Swing = {seed,weight,plan,holdTick:0,power:1,pitch:visitor,releaseTick}
           const sim = createSimulation(input.seed,{decide,resolve},input)
           try {
             const f = sim.frame
@@ -79,7 +81,7 @@ test('outside the Pro pocket a drive clips the corner before it misses the rack 
   for(const lane of lanes){
     let clips = 0, misses = 0
     for(const sign of [-1,1]) for(const i of [0,1,4,7]){
-      const input:Swing = {plan,seed:3001+37*i,weight:12,holdTick:0,power:1,
+      const input:Swing = {plan,seed:3001+37*i,weight:12,holdTick:0,power:1,pitch:visitor,
         releaseTick:releaseTickFor(contactTickFor(12,plan.speed),lane+2*sign,plate)}
       const sim = createSimulation(input.seed,{decide,resolve},input)
       try {

@@ -108,13 +108,14 @@ test('a homer can bring on the mercy rule, and runs that land afterwards reach t
       const q=(s:string)=>document.querySelector<HTMLElement>(s)!,by=(window as unknown as Hand).framesBy
       const key=(type:string,code:string)=>document.body.dispatchEvent(new KeyboardEvent(type,{code,key:code==='Space'?' ':code,bubbles:true}))
       by(400);key('keydown','Enter');key('keyup','Enter')
-      let held=false,done=false
+      let held=false,done=false,lit=0
       for(let i=0;i<900 && q('#game').dataset.mode!=='result';i++){
         by(16)
         const cue=q('#cue').textContent??'',tone=q('#cue').dataset.tone
         if(!done && tone==='danger' && /now/i.test(cue)){key('keydown','ArrowUp');key('keyup','ArrowUp');done=true}
         if(!held && !done && tone==='now'){key('keydown','Space');held=true}
-        if(held && !done && cue.includes(goal+' · Release')){key('keyup','Space');done=true}
+        // The band lights up at its early edge. Wait for the middle of it.
+        if(held && !done && cue.includes(goal+' · Release') && ++lit>(goal==='HR'?1:5)){key('keyup','Space');done=true}
       }
       if(held && !done)key('keyup','Space')
     },goal)

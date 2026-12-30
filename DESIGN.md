@@ -18,7 +18,7 @@ One swing sets a bowling puzzle for the defense. The runner is the clock. A 7–
 
 - A pitcher has a name, a level, a repertoire and a temper. Better arms throw faster, break more and work the corners. The player can cap the level.
 - Timing follows the ball. Bands sit where this pitch arrives, so the same release is right for one pitch and wrong for the next. Paint only what reaches the rack.
-- Homers cost at least 91% power near a diamond. Too much power in the wrong place pops up.
+- The swing must feel like the house swing. What looks like a perfect lock is full power and a band means its base. Pitchers get harder through arrival, break and pace, never by hiding a smaller target. Only All-Stars and Legends turn a near miss on a diamond into a popup.
 - One homer is baseball. Two by the same batter is personal, and a killing settles it. Warn before a pitch thrown at the batter, and let a late, brave dodge win.
 - Comebackers knock pitchers down and sometimes kill them. No gore. The reliever is introduced as though nothing happened.
 - A full game alternates halves. Every side always gets its turn: ten runs with the lead ends the half.

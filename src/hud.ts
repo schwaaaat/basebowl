@@ -60,7 +60,7 @@ function plateRead(offset:number):string{
 
 /** How the swing missed, in words. `offset` is effective and may be fractional, so it means the same on every pitch. */
 export function plainRead(offset:number,power?:number):string{
-  const side=offset<0?-1:1, toHomer=offset-side*SIDE/2, homer=Math.abs(toHomer)<=((power??0)>=POPUP_POWER?POPUP_REACH:2)
+  const side=offset<0?-1:1, toHomer=offset-side*SIDE/2, homer=Math.abs(toHomer)<=2
   const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE))), error=homer?toHomer:offset-lane*SIDE
   const aim=homer?'◆ HR':(2-lane)+'B', size=Math.abs(error), when=error<0?'early':'late'
   const timing=Math.abs(offset)>24?(offset<0?'Way out in front':'Way behind it')
@@ -68,10 +68,8 @@ export function plainRead(offset:number,power?:number):string{
   return join(timing[0].toUpperCase()+timing.slice(1),power!==undefined&&(power>=.94?'Full power':Math.round(power*100)+'% power'))
 }
 
-/** From here up, a swing that just misses a diamond goes straight up. Matches the engine. */
-const POPUP_POWER=.94, POPUP_REACH=3.5
 /** What a diamond needs to clear the fence off a real pitcher. Matches the engine. */
-export const HOMER_POWER=.91
+export const HOMER_POWER=.78
 /**
  * The lesson from a real pitcher's ball that never reached a rack. Undefined when the usual call already says it.
  * `offset` is effective, the same number `plainRead` takes.
@@ -83,7 +81,7 @@ export function plannedCall({offset,power=1,result,popup}:{offset:number,power?:
   const lane=Math.max(-1,Math.min(1,Math.round(offset/SIDE))), error=offset-lane*SIDE, base=(2-lane)+'B'
   if(result==='foul') return 'Foul · '+(error<0?'Ahead of '+base+' · Hold longer':'Behind '+base+' · Release sooner')
   if(result!=='miss') return
-  if(Math.abs(toHomer)<=1) return power<HOMER_POWER?'Fly ball short · ◆ needs '+Math.round(HOMER_POWER*100)+'% power':'Off the ◆ · No rack behind it'
+  if(Math.abs(toHomer)<=1.5) return power<HOMER_POWER?'Fly ball short · ◆ needs '+Math.round(HOMER_POWER*100)+'% power':'Off the ◆ · No rack behind it'
   return Math.abs(error)<=.75?'Wide of '+base+' · Good timing, bad angle'
     :'Wide of '+base+' · '+(error<0?'Hold a touch longer':'Release a touch sooner')
 }
