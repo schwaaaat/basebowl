@@ -38,16 +38,7 @@ import { createRunnerActor } from './runnerActor'
 import { createBatterActor } from './batterActor'
 import { createPitcherActor } from './pitcherActor'
 import { createParkEffects } from './parkEffects'
-import {
-  ARROW_PLATEAU_TICKS,
-  ARROW_TARGET_Z,
-  RACK_SPACING,
-  RELEASE_WINDOW,
-  computeReleaseVisual,
-  plateZForReleaseOffset,
-  stripForReleaseOffset,
-  type ReleaseVisual,
-} from './laneTiming'
+import { ARROW_PLATEAU_TICKS, ARROW_TARGET_Z, computeReleaseVisual, type ReleaseVisual } from './laneTiming'
 
 type LaneMesh = T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>
 
@@ -389,48 +380,9 @@ function createLineScoreSurface(reg: ArtRegistry): {
   return { texture, draw }
 }
 
-/**
- * Single adapter so swapping to Codex 2's plate-aware computeReleaseVisual is a one-line change.
- * Applies frame.plate = {shift, scale} and frame.arrowTick when present; untouched on legacy frames.
- */
+/** Delegates directly to Codex 2's plate- and arrowTick-aware computeReleaseVisual. */
 function releaseVisualForFrame(frame: Frame): ReleaseVisual {
-  const base = computeReleaseVisual(frame.tick, frame.contactTick)
-  const ct = frame.contactTick ?? CONTACT
-  const arrowTick = frame.arrowTick ?? base.arrowTick
-  const arrowDelta = frame.tick - arrowTick
-  const arrowZ = ARROW_TARGET_Z + arrowDelta * (14 / CONTACT)
-  if (!frame.plate) {
-    if (frame.arrowTick == null) return base
-    return {
-      ...base,
-      arrowTick,
-      arrowDelta,
-      arrowZ,
-      hudZ: base.releaseOffset >= -30 ? base.plateZ : arrowZ,
-    }
-  }
-  const scale = Math.max(0.25, frame.plate.scale)
-  const effective = (frame.tick + 1 - ct - frame.plate.shift) / scale
-  const inWindow = Math.abs(effective) <= RELEASE_WINDOW
-  const strip = stripForReleaseOffset(effective)
-  const isHomerGap = inWindow && (strip === 1 || strip === 3)
-  const targetBase: Base | null =
-    !inWindow || isHomerGap ? null : strip === 0 ? 3 : strip === 2 ? 2 : 1
-  const plateZ = plateZForReleaseOffset(effective)
-  const fanYaw = -(Math.PI / 4) * clamp(effective / RACK_SPACING, -1.34, 1.34)
-  return {
-    releaseOffset: effective,
-    inWindow,
-    strip,
-    targetBase,
-    isHomerGap,
-    plateZ,
-    fanYaw,
-    arrowTick,
-    arrowDelta,
-    arrowZ,
-    hudZ: effective >= -30 ? plateZ : arrowZ,
-  }
+  return computeReleaseVisual(frame.tick, frame.contactTick, frame.plate, frame.arrowTick)
 }
 
 function lerpAngle(current: number, target: number, alpha: number): number {
