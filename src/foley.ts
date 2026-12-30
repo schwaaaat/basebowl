@@ -1,6 +1,6 @@
 // Original synthesized Channel 07 sound effects, shared by live and offline
 // playback. Each sound has a preparation, an impact and a title sting.
-export const effects=['crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper'] as const
+export const effects=['crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue'] as const
 export type Foley = typeof effects[number]
 
 export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,offset=0){
@@ -87,6 +87,57 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
     }
   }
   switch(kind){
+    case 'nursery':
+      title=6.06;off=7.33
+      for(let j=0;j<4;j++)voice(.12+j*.73,.14,1030,1030,.12,'sine')
+      bed(.36,1.14,158,583,.12)
+      for(let j=0;j<3;j++)voice(1.1+.27*j,.31,850,530,.14,'triangle')
+      ring(1.87,1693,.09)
+      bed(2.25,.52,2710,159,.22)
+      ring(2.73,1210,.21)
+      voice(3.45,.81,433,48,.15,'sawtooth')
+      knock(3.46,119,.58)
+      voice(4.39,.41,166,641,.12,'triangle')
+      knock(4.96,397,.18);ring(5.04,1527,.1)
+      voice(5.3,.58,392,77,.12,'triangle')
+      break
+    case 'coconut':
+      title=6.06;off=7.33
+      for(const s of [.27,.51,1.19])knock(s,181,.54)
+      bed(1.2,.36,940,150,.46)
+      bed(2.11,3.98,781,231,.15)
+      for(let j=0;j<3;j++)voice(2.26+.19*j,.21,920+j*71,1830,.07,'sine')
+      for(let j=0;j<4;j++)voice(3.23+j*.19,.086,800+j*160,830+j*160,.083,'square')
+      voice(4.21,.62,1427,158,.21,'sine')
+      knock(4.86,207,.61);voice(4.87,.24,721,114,.23,'triangle')
+      bed(5.16,.54,439,1604,.35)
+      ring(5.66,1710,.081)
+      break
+    case 'candy':
+      title=6.06;off=7.33
+      crowd(.07)
+      voice(.59,.74,140,1550,.31,'noise',.44)
+      ring(2.14,1820,.093)
+      voice(2.95,.29,260,940,.14,'triangle')
+      bed(3.7,.4,132,1790,.52)
+      knock(4.06,155,.73)
+      voice(4.06,.32,2300,195,.74)
+      for(let i=0;i<18;i++)ring(4.15+.045*i,1313+Math.sin(i*31)*679,.049)
+      crowd(4.94)
+      break
+    case 'rescue':
+      title=6.06;off=7.33
+      bed(.01,1.92,727,416,.19)
+      bed(.52,4.95,83,365,.3)
+      for(let i=0;i<46;i++)voice(.64+i*.106,.138,129,61,.14,'triangle')
+      voice(1.87,.12,915,1035,.11,'sine')
+      voice(2.11,.21,512,278,.14,'triangle')
+      voice(2.95,.65,554,165,.062,'sawtooth')
+      knock(3.84,261)
+      voice(3.95,1.13,127,416,.08,'sawtooth')
+      voice(4.6,.4,170,705,.14,'triangle')
+      knock(5.43,143,.22);ring(5.73,1154,.12)
+      break
     case 'chopper':{
       title=9.73;off=10.99
       function rotor(start:number,duration:number,level:number){
