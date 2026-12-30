@@ -18,6 +18,8 @@ export function apply(s:Inning,p:Play):Inning{
   let bases=[...s.bases]
   switch(p.result){
     case 'whiff': case 'taken': case 'foul':
+      // The pitcher threw at the batter and missed. That one is a ball.
+      if(p.dodged){atBatOver=false;break}
       strikes++
       if(strikes>=3) outs++
       else atBatOver=false

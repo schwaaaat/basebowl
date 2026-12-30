@@ -1,14 +1,7 @@
 import { defineConfig } from 'vite'
 import { viteSingleFile } from 'vite-plugin-singlefile'
-import { execSync } from 'node:child_process'
+import { buildVersion } from './build-version'
 import { readFileSync } from 'node:fs'
-
-function buildVersion(){
-  let sha='local'
-  try{sha=execSync('git rev-parse --short HEAD',{encoding:'utf8'}).trim()||'local'}catch{}
-  const now=new Date().toISOString().slice(0,16).replace('T',' ')+' UTC'
-  return `build ${sha} · ${now}`
-}
 
 // Keep the complete game playable by opening dist/index.html offline.
 export default defineConfig({

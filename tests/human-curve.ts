@@ -1,0 +1,107 @@
+// Whole live innings on the real engine, batted with human timing error.
+//   node --import tsx tests/human-curve.ts [policy,policy…|all] [innings] [level 0-4|house] [stuff,stuff…]
+// Each policy runs in its own process, so the default table takes well under a minute.
+// `ms` is one standard deviation. 15 is an expert, 30 a regular, 50 a first-timer.
+import { spawn } from 'node:child_process'
+import { availableParallelism } from 'node:os'
+import { fileURLToPath } from 'node:url'
+import { arrowTickFor, createSimulation, dashWindow, DIVE_MAX, initEngine, powerAtTick } from '../src/engine'
+import { chooseShift, decide } from '../src/defense'
+import { apply, fresh, freshBox, recordPlay, resolve } from '../src/rules'
+import { PITCH_RATE, type Level, type PitchPlan, type Shift, type Stuff, type Swing } from '../src/contracts'
+
+const OFFSET:Record<string,number> = {'3B':-18,HR:-9,'2B':0,HRlate:9,'1B':18}
+const ALL = ['3B','HR','2B','1B','mix','away']
+const CAP = 30
+const [list='all', count='16', tier='house', repertoire=''] = process.argv.slice(2)
+const policies = list==='all' ? ALL : list.split(',')
+const STUFF:Record<Stuff,{speed:number,breakX:number}> = {
+  fastball:{speed:1.1,breakX:0},changeup:{speed:.86,breakX:.06},curve:{speed:.92,breakX:.42},slider:{speed:1.04,breakX:.28},stall:{speed:.96,breakX:0},
+}
+const KINDS:Stuff[][] = [['fastball'],['fastball','changeup'],['fastball','changeup','curve'],['fastball','changeup','curve','slider'],['fastball','changeup','curve','slider','stall']]
+
+if(policies.length>1){
+  const queue = [...policies], rows:string[] = []
+  const worker = async()=>{
+    for(let p=queue.shift(); p; p=queue.shift()) await new Promise<void>((done,fail)=>{
+      const child = spawn(process.execPath,['--import','tsx',fileURLToPath(import.meta.url),p!,count,tier,repertoire],{stdio:['ignore','pipe','inherit']})
+      child.stdout.on('data',d=>rows.push(String(d)))
+      child.on('error',fail)
+      child.on('exit',code=>code?fail(new Error(p+' exited '+code)):done())
+    })
+  }
+  await Promise.all(Array.from({length:Math.max(1,Math.min(6,availableParallelism()-2))},worker))
+  console.log(rows.join('').split('\n').filter(Boolean).sort().join('\n'))
+} else {
+  await initEngine()
+  const policy = policies[0], innings = Number(count)
+  const level = tier==='house' ? undefined : Number(tier) as Level
+  const kinds = repertoire ? repertoire.split(',') as Stuff[] : KINDS[level??0]
+  const perTick = 1000/(120*(level===undefined ? .46 : PITCH_RATE[level]))
+  for(const ms of [15,30,50]){
+    let s = 7
+    const random = ()=>{s=(s+0x6d2b79f5)|0;let t=Math.imul(s^s>>>15,1|s);t^=t+Math.imul(t^t>>>7,61|t);return((t^t>>>14)>>>0)/2**32}
+    const gauss = ()=>Math.sqrt(-2*Math.log(1-random()))*Math.cos(2*Math.PI*random())
+    let runs = 0, bonus = 0, pitches = 0, swings = 0, full = 0, endless = 0, deaths = 0
+    const tally:Record<string,number> = {}
+    for(let g=0; g<innings; g++){
+      let state = fresh(), box = freshBox(), shift:Shift = 'center', n = 0
+      const seats = new Set<number>(), lights = new Set<number>()
+      while(!state.over && n<CAP){
+        const seed = 2001+g*997+n*13
+        let plan:PitchPlan|undefined
+        if(level!==undefined){
+          const stuff = kinds[Math.floor(random()*kinds.length)], {speed,breakX} = STUFF[stuff]
+          const side = random()<.5 ? -1 : 1, inside = random()<.1+.02*level
+          const arrive = inside ? -.61 : (random()-.5)*.6
+          const bend = breakX*side*(.7+.1*level)
+          plan = {stuff,level,speed:speed*(.94+.04*level),aimX:arrive-bend,breakX:bend}
+        }
+        n++; pitches++
+        const base = {shift,...(plan && {plan})}
+        const sim = createSimulation(seed,{decide,resolve},base)
+        const contact = sim.frame.contactTick!, arrows = sim.frame.arrowTick??arrowTickFor(contact)
+        const names = Object.keys(OFFSET)
+        const aim = policy==='mix' ? names[Math.floor(random()*5)]
+          : policy==='away' ? (shift==='left' ? '1B' : shift==='right' ? '3B' : random()<.5 ? '1B' : '3B') : policy
+        // A batter reads most of a moving window, not all of it.
+        const {shift:late,scale} = sim.frame.plate??{shift:0,scale:1}
+        const lock = Math.round(arrows+gauss()*ms/perTick)
+        const release = Math.round(contact+late*(1+gauss()*.25)+OFFSET[aim]*scale+gauss()*ms/perTick)
+        const power = powerAtTick(lock-arrows+arrowTickFor(contact),contact)
+        const input:Swing = sim.frame.inside
+          // A regular waits out the brushback, then goes. Late enough to be brave, usually.
+          ? {seed,...base,holdTick:Infinity,releaseTick:null,bailTick:Math.round(contact-14+gauss()*ms/perTick)}
+          : {seed,...base,holdTick:lock,powerTick:lock,power,releaseTick:release,deadFans:[...seats],brokenLights:[...lights]}
+        if(!sim.frame.inside){swings++;if(power>=.94)full++}
+        let f = sim.frame
+        while(!f.play){
+          if(f.base && f.arrivalTick){
+            const reaction = f.tick+1+Math.max(0,Math.round(20+gauss()*ms/8))
+            if(dashWindow(f)==='go') input.dashTick ??= reaction
+            else if(f.arrivalTick-f.tick<=DIVE_MAX && !dashWindow(f)) input.diveTick ??= reaction
+          }
+          f = sim.step(input)
+        }
+        const before = state, play = f.play!
+        state = apply(state,play)
+        box = recordPlay(box,before,play,state,{bailed:!!input.bailTick,dived:!!f.dive,diveSaved:false})
+        let extra = 0
+        if(play.result==='homer') for(let i=0;i<600;i++) for(const e of sim.coast!().events){
+          if(e.kind==='fanHit' && !seats.has(e.seat!)){seats.add(e.seat!);extra++}
+          if(e.kind==='lightHit' && !lights.has(e.light!)){lights.add(e.light!);extra+=lights.size>=4?8:3}
+        }
+        const key = play.result==='homer' ? (f.cleanExit?'exit':'stands') : play.dodged ? 'dodge' : play.caught ? 'caught' : play.result
+        tally[key] = (tally[key]??0)+1
+        bonus += extra; runs += state.runs-before.runs+extra
+        if(extra) state = {...state,runs:state.runs+extra}
+        shift = chooseShift(box.history,state)
+        sim.dispose()
+      }
+      deaths += state.deaths.length
+      if(!state.over) endless++
+    }
+    const share = Object.keys(tally).sort((a,b)=>tally[b]-tally[a]).map(k=>k+' '+Math.round(100*tally[k]/pitches)+'%').join(' ')
+    console.log(`${policy.padEnd(6)} ${ms}ms  runs/inning ${(runs/innings).toFixed(1).padStart(4)} (bonus ${(bonus/innings).toFixed(1)})  pitches ${(pitches/innings).toFixed(1).padStart(4)}  endless ${endless}/${innings}  full power ${Math.round(100*full/Math.max(1,swings))}%  deaths ${deaths}  | ${share}`)
+  }
+}

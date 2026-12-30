@@ -39,7 +39,7 @@ const highlight=$('#highlight'),mission=$('#mission'),bonus=$('#bonus'),clearSta
 const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 const reads={left:'Shifted left · 1st & 2nd open',right:'Shifted right · 2nd & 3rd open',center:'Deep center'}
 // The arrows are a place on the lane, so a faster ball reaches them sooner.
-const arrowTick=(f:Frame)=>arrowTickFor(f.contactTick)
+const arrowTick=(f:Frame)=>f.arrowTick??arrowTickFor(f.contactTick)
 const lockPower=(f:Frame)=>powerAtTick(f.tick,f.contactTick)
 const isSplit=(up:Pin[])=>up.length===2 && Math.hypot(up[0].pos.x-up[1].pos.x,up[0].pos.z-up[1].pos.z)>1.5
 

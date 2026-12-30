@@ -34,6 +34,30 @@ export type PitchZone = 'inside'|'middle'|'outside'
 export type BallWeight = 8|12|16
 export type PitchDelivery = {aimX:number,spin:number,speed:number,weight:BallWeight}
 export type PitchPreview = {aimX:number,spin:number,speed:number,weight:BallWeight,active:boolean}
+/** 0 Rookie, 1 Amateur, 2 Pro, 3 All-Star, 4 Legend. */
+export type Level = 0|1|2|3|4
+export const LEVELS = ['Rookie','Amateur','Pro','All-Star','Legend'] as const
+/** How fast the display runs a pitch, as a share of 120 Hz. Real reaction time shrinks as the arms get better. */
+export const PITCH_RATE = [.46,.5,.56,.62,.7] as const
+/** Where the pitcher stands when a batted ball comes back through the box. */
+export const MOUND:Vec = {x:0,y:0,z:-15.2}
+export type Stuff = 'fastball'|'changeup'|'curve'|'slider'|'stall'
+/**
+ * One pitch to the batter. Absent means the original house ball.
+ * The ball starts on `aimX` and arrives at `aimX + breakX`. Metres, negative is in on the batter.
+ */
+export type PitchPlan = {
+  stuff:Stuff,level:Level,/** Multiplies the pace of the ball's weight. .75 to 1.35. */speed:number,
+  aimX:number,breakX:number,/** Thrown at the batter. */bean?:boolean
+}
+/**
+ * The swing window for this pitch, in ticks. Read it as
+ * `effective = (releaseTick - contactTick - shift) / scale`, then use the usual -18, -9, 0, 9, 18.
+ * Inside pitches must be met early and outside ones late. Heat narrows the bands.
+ */
+export type Plate = {shift:number,scale:number}
+export type PitcherDown = {tick:number,pos:Vec,dir:Vec,/** Killed, not just knocked down. */fatal:boolean}
+export type Dodge = {tick:number,quality:'early'|'brave'}
 export type FanHit = {seat:number,section:number,tier:number,pos:Vec,tick:number,combo:number}
 export type StadiumLight = {
   id:number,name:string,x:number,z:number,yaw:number,scaleY:number,scaleW:number,side:boolean,
@@ -63,11 +87,15 @@ export type Swing = {
   seed:number,holdTick:number,releaseTick:number|null,bailTick?:number,diveTick?:number,dashTick?:number,
   shift?:Shift,pitchZone?:PitchZone,power?:number,powerTick?:number,
   weight?:BallWeight,pitch?:PitchDelivery,deadFans?:readonly number[],deadBases?:readonly Base[],
-  brokenLights?:readonly number[],hook?:-1|1
+  brokenLights?:readonly number[],hook?:-1|1,
+  /** Absent keeps the house ball. Everything that changes a pitch lives here, so replays stay exact. */
+  plan?:PitchPlan
 }
 export type Result = 'whiff'|'taken'|'foul'|'miss'|'death'|'homer'|'clear'|'safe'|'out'
-export type Play = {result:Result,base?:Base,down:number,tick:number}
-export type EventKind = 'pitch'|'powerLock'|'swing'|'contact'|'pin'|'rack'|'pickup'|'return'|'dive'|'arrival'|'bounds'|'fanHit'|'fielderHit'|'corpseHit'|'lightHit'|Result
+export type Play = {result:Result,base?:Base,down:number,tick:number,
+  /** A brave bail. The pitch is a ball, so no strike is charged. */ dodged?:boolean,
+  /** A popped-up drive that never reached a rack. */ caught?:boolean}
+export type EventKind = 'dodge'|'popup'|'catch'|'pitcherHit'|'pitch'|'powerLock'|'swing'|'contact'|'pin'|'rack'|'pickup'|'return'|'dive'|'arrival'|'bounds'|'fanHit'|'fielderHit'|'corpseHit'|'lightHit'|Result
 export type GameEvent = {
   kind:EventKind,tick:number,base?:Base,id?:number,power?:number,quality?:number,
   releaseTick?:number,target?:Vec,seat?:number,section?:number,combo?:number,pos?:Vec,weight?:BallWeight,
@@ -80,11 +108,12 @@ export type Race = {base:Base,down:number,tick:number,arrivalTick:number,clearTi
 export type Decisions = {decide:Decide,resolve:(race:Race)=>Play}
 export type Windup = {startTick:number,releaseTick:number,target:Vec}
 export type Dive = {tick:number,quality:'perfect'|'early',deltaTicks:number}
-export type BoardState = {runs:number,outs:number,strikes:number,deaths:number,batter:number,headline?:string,detail?:string,fanKills?:number,fanBonus?:number,lightsOut?:number,weight?:BallWeight}
+export type BoardState = {runs:number,outs:number,strikes:number,deaths:number,batter:number,headline?:string,detail?:string,fanKills?:number,fanBonus?:number,lightsOut?:number,weight?:BallWeight,line?:LineScore}
 export type FielderDown = {tick:number,pos:Vec,dir:Vec}
 export type Frame = {
   tick:number,ball:Vec,ballVel?:Vec,pins:Pin[],fielder:Vec,runner:Vec,lean:number,inside:boolean,
   shift?:Shift,pitchZone?:PitchZone,weight?:BallWeight,spin?:number,contactTick?:number,powerLocked?:number,
+  plan?:PitchPlan,plate?:Plate,pitcherDown?:PitcherDown,/** The tick this ball crosses the seven arrows. */arrowTick?:number,dodge?:Dodge,popup?:boolean,
   base?:Base,rackTick?:number,dashTick?:number,arrivalTick?:number,originalArrivalTick?:number,windup?:Windup,dive?:Dive,fanHits?:FanHit[],coastTick?:number,
   cleanExit?:boolean,fielderDown?:FielderDown,lightHit?:LightHit,
   play?:Play,events:GameEvent[]
@@ -101,5 +130,20 @@ export type Park = {
   setBrokenLights?:(lights:ReadonlySet<number>|readonly number[])=>void
   setPitchPreview?:(preview:PitchPreview|null)=>void
   setPlayMode?:(mode:'bat'|'pitch')=>void
+  setPitcher?:(look:PitcherLook)=>void
+  setStakes?:(stakes:Stakes)=>void
   dispose:()=>void
 }
+
+/** A pitcher on the staff. Everything the bullpen decides goes through a PitchPlan. */
+export type Arm = {
+  name:string,number:number,level:Level,repertoire:readonly Stuff[],
+  /** Multiplies speed. */pace:number,/** Share of pitches that miss inside. */wild:number,/** 0 forgives. 1 throws at you next time. */temper:number
+}
+export type PitcherLook = {
+  number:number,level:Level,jersey:number,trim:number,cap:number,
+  /** 0 calm to 1 about to throw at somebody. */rage:number
+}
+/** Late and close is 1. Drives the crowd, the light and the camera. */
+export type Stakes = {tension:number,rage:number}
+export type LineScore = {away:string,home:string,awayRuns:readonly number[],homeRuns:readonly number[],inning:number,half:'top'|'bottom',innings:number}

@@ -4,11 +4,14 @@ Justin owns the design. Build an instantly replayable browser game with heavy co
 
 | Role | Branch | Responsibility |
 |---|---|---|
-| Primary Codex / Astra | main | Architecture, contracts, camera, UI, app wiring, integration, browser tests and final review |
-| Claude | dbl/claude | Gameplay systems, runner state, defense strategy, balance lab, second tuning pass |
-| Codex 2 / Astra | dbl/engine | Input, motion, pitch, bat, collision solver, deterministic simulation and engine tests |
-| Gemini | dbl/gemini | Park, presentation geometry, lighting, shadows and performance |
-| Grok | dbl/grok | Sound, broadcast text and obituaries |
+| Lead / Claude Opus 5.6 | dbl/lead, merged to main | Contracts, rules, bullpen, full game, main.ts, HUD, CSS, title menu, integration, browser tests |
+| Codex 1 / Astra 6.3 high | dbl/extra-camera | In-game shaders, renderer, camera, lighting |
+| Codex 2 / Astra 6.3 high | dbl/extra-strategy | Engine, pitch flight, plate timing, comebackers, difficulty measurements |
+| Gemini Neon high | dbl/extra-park | Park, actors, pitch tells, lane readability |
+| Grok 4.7 xhigh | dbl/extra-sound | Sound and broadcast copy |
+
+A separate Codex session on the shared main checkout owns the Channel 07 shorts (channel, foley, bowlingScreen, backlot and the short films). Do not edit those files.
+The current brief is team/sprint14.md. It overrides older file ownership below.
 
 Only the primary lead launches jobs and merges into main. Specialists use their own worktrees, install dependencies from the lockfile, and commit only their assigned files. Keep shared interfaces stable. Ask the lead for contract changes with an example of the missing input or event. No nested delegation, remote pushes or deployment. Never include credentials or private information in commits.
 

@@ -192,6 +192,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     const speed = pitch ? clamp(pitch.speed,.78,1.25) : profile.speed
     contactTick = Math.max(120,Math.round(CONTACT/speed))
     frame.contactTick = contactTick
+    frame.arrowTick = arrowTickFor(contactTick)
     let zone = pitchZoneFor(seed,override)
     aimX = 0
     frame.spin = 0
