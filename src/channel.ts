@@ -1,3 +1,4 @@
+import {matinee,renderMatinee,featureSeconds} from './matinee'
 import {features,renderFeature} from './features'
 import {renderAutomation} from './automation'
 import {factory,renderFactory} from './factory'
@@ -44,6 +45,7 @@ const shows=[
 // row should still change the art direction and type of joke.
 export const episodes=pack("Director's Cut",premieres,renderPremiere,8000)
 episodes.push(...pack("Director's Cut",features,renderFeature,12000))
+episodes.push(...pack("Director's Cut",matinee,renderMatinee,featureSeconds*1000))
 episodes.push(...pack('Late Show',extraction,renderExtraction,extractionSeconds*1000))
 episodes.push(...pack('Late Show',lateShow,renderLateShow,8000))
 episodes.push(...pack('Lost Tapes',newsreel,renderNewsreel,10000).map(ep=>

@@ -1,3 +1,4 @@
+import vault from './vault.mp3?inline'
 import strike from './strike-call.mp3?inline'
 import call from './ackbowl.mp3?inline'
 import phone from './phone.webp?inline'
@@ -10,6 +11,7 @@ import {setNarration} from './foley'
 // run the simulation and playlist tests without an asset loader.
 setNarration('migration',track)
 setNarration('chopper',speech)
+setNarration('vault',vault)
 setNarration('vest',call)
 setNarration('strike',strike)
 const image=new Image()

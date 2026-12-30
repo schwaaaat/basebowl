@@ -1,13 +1,14 @@
 // Original synthesized Channel 07 sound effects, shared by live and offline
 // playback. Each sound has a preparation, an impact and a title sting.
 import {speechStart,extractionTitle,extractionOff} from './extraction'
+import {matinee} from './matinee'
 import {newsreel} from './newsreel'
 import {nature} from './nature'
 import {partyCallStart} from './features'
 import {strikeChorus} from './strikeChorus'
-export const effects=['vest','crossing','pond','terminal','automation','crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue',...newsreel.map(e=>e.sound),...nature.map(e=>e.sound)] as const
+export const effects=[...matinee.map(e=>e.sound),'vest','crossing','pond','terminal','automation','crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue',...newsreel.map(e=>e.sound),...nature.map(e=>e.sound)] as const
 export type Foley = typeof effects[number]
-type VoiceCue='migration'|'chopper'|'vest'|'strike'
+type VoiceCue='vault'|'migration'|'chopper'|'vest'|'strike'
 const narration:Partial<Record<VoiceCue,string>>={}
 export function setNarration(kind:VoiceCue,data:string){narration[kind]=data}
 
@@ -120,7 +121,55 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
       nodes.push(src)
     }).catch(()=>{/* Keep playing the animation if decoding fails. */})
   }
+  function payoff(spare=false){
+    title=10.57;off=12.81
+    if(spare){ring(9.54,1090,.16);return}
+    for(let j=0;j<10;j++)knock(8.25+j*.041,233+53*Math.sin(17*j),.14)
+    say('strike',9.48)
+  }
   switch(kind){
+    case 'freeway':
+      bed(.02,7.96,166,712,.3)
+      for(let j=0;j<12;j++)ring(1.16+j*.23,870+j*42,.036)
+      knock(3.82,528);bed(3.82,.44,4100,384,.43)
+      for(let j=0;j<3;j++)knock(4.63+j*.96,98,.57)
+      voice(6.6,1.63,371,893,.19,'sawtooth',1.2)
+      boom(8.25);payoff()
+      break
+    case 'heist':
+      for(let j=0;j<7;j++)voice(.11+j*.41,.24,1511,112,.12,'triangle')
+      bed(3.17,1.79,791,3100,.32);knock(4.91,134)
+      say('vault',5.05);bed(5.12,1.91,271,53,.27)
+      bed(7.26,1.11,76,1058,.43);payoff()
+      break
+    case 'beam':
+      bed(.05,9.35,325,841,.17)
+      for(let j=0;j<4;j++)ring(.55+j*1.33,420+j*103,.033)
+      knock(6.87,237)
+      bed(7.23,1.54,73,1864,.51)
+      for(let j=0;j<10;j++)voice(8.26+j*.052,1.15,950+71*j,127,.055,'triangle')
+      payoff()
+      break
+    case 'harbor':
+      bed(.03,4.74,156,1996,.36)
+      for(let j=0;j<5;j++)voice(.23+j*.17,4,74+j*4,224+j*12,.056,'sawtooth',3)
+      bed(4.85,3.41,97,671,.36)
+      for(let j=0;j<4;j++)ring(4.95+j*.82,844,.061)
+      boom(8.25);boom(8.87);payoff()
+      break
+    case 'heaven':
+      bed(.03,6.8,512,1680,.115)
+      for(const f of [196,294,392])voice(1.15,6.17,f*.99,f,.105,'sawtooth',2.7)
+      ring(5.91,1352,.15);voice(7.36,.9,1340,64,.33,'triangle')
+      boom(8.25);payoff()
+      break
+    case 'sedan':
+      bed(.04,2.35,2700,1397,.21)
+      bed(1.81,2.44,193,91,.36);knock(4.06,83)
+      voice(4.85,1.61,185,134,.084,'sawtooth')
+      knock(8.25,172,.75);voice(8.25,.53,3860,101,.74)
+      bed(8.55,3.9,3180,1670,.21);payoff(true)
+      break
     case 'vest':
     case 'crossing':
     case 'pond':
