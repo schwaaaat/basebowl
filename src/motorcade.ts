@@ -101,7 +101,8 @@ export function motorcade(c:CanvasRenderingContext2D,t:number){
       panel([[-1,.93,z],[1,.93,z],[1,1.39,z-.1],[-1,1.39,z-.1]],'#8d2328',black,2)
       rod([-1,1.39,z-.1],[1,1.39,z-.1],'#ec9a68',.035)
     }
-    const second=at(5.74,.26),first=at(5.05,.29)
+    // The hits run on the tape's clock, so a rewind undoes them and slow motion lands them again.
+    const second=ease((sec-5.74)/.26),first=ease((sec-5.05)/.29)
     for(const isWife of [true,false]){
       const [x,y,k]=project([isWife?-.47:.38,1.01,-1.46])
       transform(x,y,.0113*k)
@@ -118,7 +119,7 @@ export function motorcade(c:CanvasRenderingContext2D,t:number){
         path('M-26 -47 H17 L29 -14 H-29Z','#2856a3')
         label('MVP',0,-28,13,white,42,mono)
         end()
-        transform(first*83,-110-94*bump(5.06,.81)+second*173,1,first*7)
+        transform(first*83,-110-94*sin(Math.PI*sat((sec-5.06)/.81))+second*173,1,first*7)
         path('M-22 7 L-29 -19 L-8 -9 L0 -32 L10 -10 L28 -20 L22 7Z',gold,black,2)
         end()
         if(!first){

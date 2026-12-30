@@ -32,3 +32,43 @@ test('title cards are unique, one or two words, with a playable effect',async()=
     cards.add(key)
   }
 })
+
+/** Runs a short against a canvas that only remembers, and reports how far each lettered word was tipped over. */
+function lettering(draw:(c:CanvasRenderingContext2D)=>void){
+  const shell=globalThis as unknown as {Path2D?:unknown}
+  shell.Path2D??=class{}
+  let turn=0
+  const stack:number[]=[],words=new Map<string,number>()
+  const gradient={addColorStop(){}}
+  const ctx=new Proxy({} as Record<string,unknown>,{
+    get:(store,key:string)=>key in store?store[key]:(...args:unknown[])=>{
+      if(key==='save')stack.push(turn)
+      if(key==='restore')turn=stack.pop()??0
+      if(key==='rotate')turn+=args[0] as number
+      if(key==='fillText')words.set(String(args[0]),turn)
+      return key==='measureText'?{width:10}:/Gradient$/.test(key)?gradient:undefined
+    },
+    set:(store,key:string,value)=>{store[key]=value;return true},
+  })
+  draw(ctx as unknown as CanvasRenderingContext2D)
+  assert.equal(stack.length,0,'every save is restored')
+  return words
+}
+
+test('rewinding Second Bowler restores the pin and slow motion hits it again',async()=>{
+  const {motorcade}=await import('../src/motorcade')
+  const tilt=(t:number)=>Math.abs(lettering(c=>motorcade(c,t)).get('MVP')!)
+  assert.ok(tilt(4.9)<.05,`upright before the first shot, ${tilt(4.9)}`)
+  assert.ok(tilt(5.5)>.6,`hit, ${tilt(5.5)}`)
+  assert.ok(tilt(6.38)>1,`down when the tape stops, ${tilt(6.38)}`)
+  assert.ok(tilt(7.4)<.05,`upright again once rewound, ${tilt(7.4)}`)
+  assert.ok(tilt(7.6)<.05,`still upright as slow motion starts, ${tilt(7.6)}`)
+  assert.ok(tilt(8.5)>.6&&tilt(9.4)>1,`hit twice more, ${tilt(8.5)} and ${tilt(9.4)}`)
+})
+
+test('Ice Breaker draws every frame cleanly for its whole twelve seconds',async()=>{
+  const ep=episodes.find(e=>e.title==='ICE BREAKER')!
+  assert.equal(ep.duration,12000)
+  const {renderNature}=await import('../src/nature')
+  for(let n=0;n<=1;n+=1/288)lettering(c=>renderNature(c,1,n))
+})

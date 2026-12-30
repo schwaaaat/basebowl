@@ -46,7 +46,7 @@ episodes.push(...pack('Late Show',lateShow,renderLateShow,8000))
 episodes.push(...pack('Lost Tapes',newsreel,renderNewsreel,10000).map(ep=>
   ep.sound==='motorcade'?{...ep,duration:14000}:ep))
 episodes.push(...pack('Lost Tapes',nature,renderNature,10000).map(ep=>
-  ep.sound==='migration'?{...ep,duration:16000}:ep))
+  ({...ep,duration:ep.sound==='migration'?16000:12000})))
 for(let i=0;i<Math.max(...shows.map(p=>p.length));i++){
   for(const group of shows)if(group[i])episodes.push(group[i])
 }

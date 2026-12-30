@@ -127,15 +127,26 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
       break
     }
     case 'orca':
-      title=7.57;off=9.16
-      bed(.04,8.81,413,157,.13)
-      bed(.61,1.48,211,1620,.31)
-      voice(2.26,.2,1250,572,.095,'triangle')
-      bed(3.45,.62,2411,354,.29)
-      for(let j=0;j<6;j++)voice(4.14+j*.172,.61,138,41,.16,'sine')
-      for(let j=0;j<9;j++)ring(5.76+j*.081,1234+j*156,.061)
-      bed(6.32,1.24,394,2633,.47)
-      knock(7.05,123,.72)
+      title=9.73;off=10.99
+      bed(.04,10.7,413,157,.12)
+      bed(.12,.95,240,820,.17)
+      // Two side-eyes, each with its own opinion.
+      bed(1.15,.42,1900,420,.22)
+      voice(1.55,.34,212,151,.2,'triangle')
+      voice(2.42,.17,612,548,.14,'triangle');voice(2.63,.24,520,431,.13,'triangle')
+      // The pod keeps time, then sprints.
+      for(let j=0;j<8;j++)voice(3.12+j*.17,.1,1640,1210,.075,'sine')
+      for(let j=0;j<3;j++)voice(3.2+j*.4,.52,74+j*9,112+j*12,.17,'sine')
+      bed(4.4,.95,190,2350,.4)
+      for(let j=0;j<9;j++){knock(4.58+j*.062,410+37*(j%4),.28);ring(4.6+j*.071,1290+j*143,.05)}
+      bed(4.62,1.2,2900,480,.2)
+      bed(6.5,1.32,170,2700,.47)
+      voice(7.2,.58,1240,310,.14,'triangle')
+      bed(7.77,.46,2600,420,.31);knock(7.78,168,.4)
+      bed(8.38,.55,320,2500,.4)
+      knock(8.72,96,.85);knock(8.75,430,.4)
+      for(let j=0;j<5;j++)knock(9.17+Math.abs(j-2)*.09,236+j*21,.12)
+      voice(9.5,.21,128,83,.23,'sawtooth')
       break
     case 'cigar':
       bed(1.34,2.14,1990,347,.19)
