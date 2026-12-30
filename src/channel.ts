@@ -1,3 +1,4 @@
+import {features,renderFeature} from './features'
 import {renderAutomation} from './automation'
 import {factory,renderFactory} from './factory'
 import {cosmos,renderCosmos} from './cosmos'
@@ -17,7 +18,7 @@ import {newsreel,renderNewsreel} from './newsreel'
 import {nature,renderNature} from './nature'
 import type {Foley} from './foley'
 
-export type Cue = 'clear'|'foul'|'death'|'homer'|'out'|'safe'|'split'|'dive'|'turkey'|'cleanExit'|'fielderDown'|'miss'|'whiff'|'suite'
+export type Cue = 'clear'|'foul'|'death'|'homer'|'out'|'safe'|'split'|'dive'|'turkey'|'cleanExit'|'fielderDown'|'miss'|'whiff'|'suite'|'raid'
 type Story = {title:string,cue:Cue,sound:Foley}
 export type Episode = Story & {series:string,duration:number,draw:(c:CanvasRenderingContext2D,t:number)=>void}
 export const EPISODE_MS=4000
@@ -42,6 +43,7 @@ const shows=[
 // Interleave the production units. Seeing the same ruling several times in a
 // row should still change the art direction and type of joke.
 export const episodes=pack("Director's Cut",premieres,renderPremiere,8000)
+episodes.push(...pack("Director's Cut",features,renderFeature,12000))
 episodes.push(...pack('Late Show',extraction,renderExtraction,extractionSeconds*1000))
 episodes.push(...pack('Late Show',lateShow,renderLateShow,8000))
 episodes.push(...pack('Lost Tapes',newsreel,renderNewsreel,10000).map(ep=>

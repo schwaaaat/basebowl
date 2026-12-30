@@ -4,7 +4,7 @@ import {speechStart,extractionTitle,extractionOff} from './extraction'
 import {newsreel} from './newsreel'
 import {nature} from './nature'
 import {strikeChorus} from './strikeChorus'
-export const effects=['automation','crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue',...newsreel.map(e=>e.sound),...nature.map(e=>e.sound)] as const
+export const effects=['vest','crossing','pond','terminal','automation','crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue',...newsreel.map(e=>e.sound),...nature.map(e=>e.sound)] as const
 export type Foley = typeof effects[number]
 const narration:Partial<Record<Foley,string>>={}
 export function setNarration(kind:Foley,data:string){narration[kind]=data}
@@ -103,7 +103,7 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
   }
   const track=narration[kind]
   if(track){
-    const cue=start+(kind==='chopper'?speechStart:0)
+    const cue=start+(kind==='chopper'?speechStart:kind==='vest'?3.94:0)
     const bytes=Uint8Array.from(atob(track.slice(track.indexOf(',')+1)),ch=>ch.charCodeAt(0))
     void ctx.decodeAudioData(bytes.buffer).then(buffer=>{
       const now=ctx.currentTime
@@ -116,6 +116,56 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
     }).catch(()=>{/* Keep playing the animation if decoding fails. */})
   }
   switch(kind){
+    case 'vest':
+    case 'crossing':
+    case 'pond':
+    case 'terminal':{
+      title=9.07;off=10.99
+      if(kind==='vest'){
+        bed(.02,5.85,412,172,.12)
+        for(let j=0;j<9;j++)knock(.15+j*.36,125,.18)
+        for(let j=0;j<4;j++)voice(2.42+j*.4,.11,1285,1220,.12,'sine')
+        boom(6.28)
+      }else if(kind==='crossing'){
+        bed(.05,6.42,122,635,.24)
+        voice(.03,1.93,61,108,.12,'sawtooth',.42)
+        knock(2.64,216,.27);ring(3.89,966,.14)
+        for(let j=0;j<10;j++)voice(4.35+j*.153,.19,680+j*45,321+j*27,.12,'sawtooth')
+        voice(5.84,.94,1181,166,.24,'triangle',.43)
+        bed(6.08,.91,431,3214,.53)
+      }else if(kind==='pond'){
+        bed(.03,3.85,512,312,.12)
+        knock(.8,975,.14);bed(.84,2.97,4200,1810,.31)
+        voice(2.19,1.62,423,95,.13,'sine')
+        bed(3.86,.65,2312,147,.51)
+        for(let j=0;j<14;j++)voice(3.94+j*.105,.17,221+j*11,710,.08,'sine')
+        boom(5.5);bed(6.43,1.51,543,3100,.35)
+      }else{
+        bed(.05,5.72,417,641,.13)
+        for(let j=0;j<11;j++)knock(.32+j*.44,154,.09)
+        for(let j=0;j<2;j++)voice(.34+j*.27,.22,498,503,.1,'triangle')
+        voice(5.8,1,72,1064,.19,'sawtooth',.89)
+        knock(6.87,132,.74);voice(6.87,.55,4200,93,.82)
+        bed(6.93,.72,2002,371,.41);knock(7.71,94,.51)
+        ring(8.05,1110,.16)
+      }
+      if(kind!=='terminal'){
+        for(let j=0;j<10;j++){
+          const sec=kind==='pond'?6.56+j*.108:kind==='vest'?6.28+j*.049:6.27+j*.038
+          if(kind==='pond')voice(sec,.19,241+j*23,850,.15,'sine')
+          else knock(sec,304+99*Math.sin(j*21),.16)
+        }
+        const delta=Math.max(0,offset-8.04)
+        if(delta<1.55){
+          const src=ctx.createBufferSource()
+          src.buffer=strikeChorus(ctx)
+          src.connect(out)
+          src.start(Math.max(ctx.currentTime,start+8.04),delta)
+          nodes.push(src)
+        }
+      }
+      break
+    }
     case 'migration':{
       title=12.12;off=14.65
       bed(.1,11.61,734,223,.09)

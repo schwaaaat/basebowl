@@ -203,7 +203,7 @@ async function start(){
     // Only count a visit once the play and any replay have finished.
     const cue=pendingClip
     pendingClip=undefined
-    if(cue!=='twin' && cue!=='raid' && cue!=='flight' && cue!=='short' && cue!=='lightOut'){
+    if(cue!=='twin' && cue!=='flight' && cue!=='short' && cue!=='lightOut'){
       const key='tv.'+cue
       const visit=load(key)
       const episode=schedule(cue,visit)

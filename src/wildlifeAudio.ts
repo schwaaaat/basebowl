@@ -1,3 +1,6 @@
+import call from './ackbowl.mp3?inline'
+import phone from './phone.webp?inline'
+import {phoneScreen} from './features'
 import speech from './regime.mp3?inline'
 import track from './balligator.mp3?inline'
 import {setNarration} from './foley'
@@ -6,3 +9,7 @@ import {setNarration} from './foley'
 // run the simulation and playlist tests without an asset loader.
 setNarration('migration',track)
 setNarration('chopper',speech)
+setNarration('vest',call)
+const image=new Image()
+image.onload=()=>phoneScreen(image)
+image.src=phone
