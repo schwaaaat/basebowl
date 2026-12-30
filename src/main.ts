@@ -26,7 +26,7 @@ import { schedule, type Cue } from './channel'
 import { BUILD_VERSION } from './version'
 import { battingCall,beanCall,dodgeCall,extraInnings,gameOver,pitcherAngry,pitcherDownCall,pitchCall,pitcherIntro,pitcherObituary,pitchingChange,PITCHER_NAMES,popupCall,sideChange,walkoffCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,lightShatterCall,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
 import { dailySeed,loadCareer,recordInning,saveCareer } from './stats'
-import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,plainRead,plannedCall,formatWeightBadge } from './hud'
+import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,HOMER_POWER,plainRead,plannedCall,formatWeightBadge } from './hud'
 
 const $ = <T extends HTMLElement=HTMLElement>(s:string)=>document.querySelector<T>(s)!
 const game=$('#game'), dialog=$<HTMLDialogElement>('dialog'), swing=$<HTMLButtonElement>('#swing')
@@ -685,7 +685,7 @@ async function start(){
       powerLocked:input.powerTick!==undefined?input.power:undefined,
       weight:currentWeight(),
     })
-    const lesson=plan&&!pitching&&input.releaseTick!==null&&plannedCall({offset:swingOffset(),power:input.power,result:play.result,popup:sim.frame.popup})||tel.primary
+    const lesson=plan&&!pitching&&(input.releaseTick!==null||play.result==='death')&&plannedCall({offset:swingOffset(),power:input.power,result:play.result,popup:sim.frame.popup})||tel.primary
     const diveTag=sim.frame.dive?(sim.frame.dive.quality==='early'?'Early dive':play.result==='safe'?'Clutch dive':'Dive'):''
     const chaosTag=fielderKnocked?'Fielder KO':corpseHitBase?'Corpse bounce':''
     const cleanTip=play.result==='homer' && sim.frame.cleanExit?'Clean exit · Snipe floodlights (+3) or dial 78–92% for Bleacher Pachinko':''
@@ -1288,13 +1288,18 @@ async function start(){
     else if(locked){
       const aim=computeReleaseVisual(f.tick,f.contactTick,f.plate)
       const label=aim.isHomerGap?'◆ HR':aim.targetBase+'B'
-      setCue(pct>=95?'crush':'aim',aim.inWindow?label+' · Release!':aim.releaseOffset<0?'Release on band!':'Late',pct)
+      // The painted band is wider than the part that reaches the rack. Only call for the swing inside it.
+      const lane=aim.targetBase===null?undefined:3-aim.targetBase, pocket=lane===undefined?undefined:f.plate?.pockets?.[lane]
+      const square=pocket===undefined||Math.abs(aim.releaseOffset-(lane!-1)*SIDE)<=pocket
+      if(aim.inWindow&&!square)setCue('aim',label+(aim.releaseOffset<(lane!-1)*SIDE?' · Wait…':' · Past it'),pct)
+      else setCue(pct>=95||(pocket!==undefined&&aim.inWindow)?'crush':'aim',aim.inWindow?label+' · Release!':aim.releaseOffset<0?'Release on band!':'Late',pct)
     }
     else if(input.holdTick!==Infinity)setCue('aim','Release on band!')
     else{
       const late=f.tick-arrowTick(f)
       if(late>=14)setCue('aim','Tap on a band!')
-      else setCue(Math.abs(late)<=ARROW_PLATEAU_TICKS?'now':'arrows','Hold at arrows')
+      // Tougher pitchers allow less, so the light only comes on for a lock that can leave the park.
+      else setCue((f.plan?lockPower(f)>=HOMER_POWER:Math.abs(late)<=ARROW_PLATEAU_TICKS)?'now':'arrows','Hold at arrows')
     }
   }
   function meter(f:Frame){

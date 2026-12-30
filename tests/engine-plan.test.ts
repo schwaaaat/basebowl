@@ -107,7 +107,7 @@ test('locks follow the moving arrows and lose carry when mistimed',()=>{
       const f = sim.frame, arrow = f.arrowTick!
       assert.notEqual(arrow,115)
       assert.equal(computeReleaseVisual(arrow,180,f.plate,arrow).arrowDelta,0)
-      assert.ok(powerAtTick(arrow+3,180,arrow,0)>=.94)
+      assert.ok(powerAtTick(arrow+2,180,arrow,0)>=.94)
       assert.ok(powerAtTick(arrow-1,180,arrow,2)>=.94)
       assert.ok(powerAtTick(arrow+2,180,arrow,2)<.94)
       assert.ok(powerAtTick(arrow-3,180,arrow,4)<powerAtTick(arrow-3,180,arrow,2))

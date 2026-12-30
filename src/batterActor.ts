@@ -144,7 +144,7 @@ export function createBatterActor(rig:HumanoidRig, reg:ArtRegistry, low:boolean)
       lerp(basePitch, -.64, dodge),
       lerp(baseTwist, .62, dodge),
       lerp(baseRoll, -.22, dodge),
-      lerp(baseSink, .135, dodge),
+      lerp(baseSink, .085, dodge),
       lerp(baseShift, -.04, dodge),
     )
     body.position.z -= .18*dodge

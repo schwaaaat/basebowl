@@ -569,21 +569,30 @@ export function createPitcherActor(
     c.root.name = 'Pitcher carrier'
     scene.add(c.root)
   }
+  // Stand-in horizontal body used only during fatal carry-off once the relief pitcher begins walking in (0 draw calls normally)
+  const carriedBody = createHumanoidRig(reg, textures, { ...carrierPalette, cap: 0x172b45 }, low)
+  carriedBody.root.visible = false
+  carriedBody.root.name = 'Carried pitcher'
+  carriedBody.hat.visible = false
+  scene.add(carriedBody.root)
 
   // Comebacker & relief walk-in state
   let downActive = false
   let downFatal = false
   let downTick = -1
   let downAge = 0
+  let aftermathOwned = false
   const downPos = new T.Vector3(MOUND.x, 0, MOUND.z)
   const downDir = new T.Vector3(0, 0, -1)
   let pendingRelief = false
+  let queuedLook: PitcherLook | null = null
   let lastFatalNumber = -1
   let walkInActive = false
-  let walkInAge = 0
+  let walkInProgress = 1
   const carryOrigin = new T.Vector3()
   const carryExit = new T.Vector3(10.2, 0, -11.2)
   const carryPos = new T.Vector3()
+  const bullpenStart = new T.Vector3(4.6, 0, -22.2)
 
   // Reusable color table
   const tmpColor = new T.Color()
@@ -645,16 +654,28 @@ export function createPitcherActor(
   applyColors(currentLook)
   applyBuild()
 
-  const setLook = (look: PitcherLook) => {
-    const numChanged = look.number !== currentLook.number
+  const applyLookNow = (look: PitcherLook) => {
     hasCustomLook = true
     currentLook = { ...look }
     applyColors(currentLook)
     applyBuild()
+  }
+
+  const setLook = (look: PitcherLook) => {
+    const numChanged = look.number !== currentLook.number
+    // Never overwrite the dead pitcher's jersey/number while he is lying on the mound;
+    // queue the relief pitcher so he walks in cleanly during aftermath / next pitch!
+    if (downActive && downFatal) {
+      queuedLook = { ...look }
+      pendingRelief = true
+      return
+    }
+    applyLookNow(look)
     if (pendingRelief && (numChanged || look.number !== lastFatalNumber)) {
       pendingRelief = false
+      queuedLook = null
       walkInActive = !reduced
-      walkInAge = 0
+      walkInProgress = 0
     }
   }
 
@@ -668,6 +689,7 @@ export function createPitcherActor(
     downFatal = fatal
     downTick = tick
     downAge = Math.max(0, (animTick - tick) / HZ)
+    aftermathOwned = false
     downPos.set(pos.x, 0, pos.z)
     const dx = dir?.x ?? 0
     const dz = dir?.z ?? -1
@@ -686,10 +708,28 @@ export function createPitcherActor(
   }
 
   const reset = () => {
+    const wasFatalDown = downActive && downFatal
     downActive = false
     downFatal = false
     downTick = -1
     downAge = 0
+    aftermathOwned = false
+    if (queuedLook) {
+      const next = queuedLook
+      queuedLook = null
+      pendingRelief = false
+      applyLookNow(next)
+      if (!reduced && !walkInActive) {
+        walkInActive = true
+        walkInProgress = 0
+      }
+    } else if (wasFatalDown && pendingRelief) {
+      pendingRelief = false
+      if (!reduced && !walkInActive) {
+        walkInActive = true
+        walkInProgress = 0
+      }
+    }
     root.visible = true
     body.position.set(0, 0, 0)
     body.rotation.set(0, 0, 0)
@@ -713,20 +753,63 @@ export function createPitcherActor(
     dizzyGroup.visible = false
     carriers[0].root.visible = false
     carriers[1].root.visible = false
+    carriedBody.root.visible = false
   }
 
   const poseSprawl = (fall: number, lift: number, sway: number) => {
-    body.rotation.set(Math.PI * 0.49 * fall, 0, sway * 0.25, 'YXZ')
-    body.position.set(0, fall * (0.19 + 0.02 * lift), 0)
-    head.rotation.set(-0.32 * fall, 0.92 * fall, 0.08 * fall)
-    leftLeg.rotation.set(0.35 * lift, 0, -0.24 * fall * (1 - lift))
-    rightLeg.rotation.set(0.14 * fall, 0.12, 0.3 * fall)
-    leftArm.rotation.set(-0.14 * fall, 0, -1.25 * fall - 0.15 * lift)
-    rightArm.rotation.set(-0.1 * fall, 0, 1.85 * fall - 0.18 * lift, 'YXZ')
-    rightForearm.rotation.set(-0.22 * fall, 0, 0)
+    body.rotation.set(Math.PI * 0.49 * fall, 0, sway * 0.22, 'YXZ')
+    // Keep torso, face, and arms cleanly above y = 0 (no limbs through ground)
+    body.position.set(0, fall * (0.29 + 0.02 * lift), 0)
+    head.rotation.set(-0.22 * fall, 0.82 * fall, 0.06 * fall)
+    leftLeg.rotation.set(0.24 * lift, 0, -0.22 * fall * (1 - lift))
+    rightLeg.rotation.set(0.1 * fall, 0.1, 0.26 * fall)
+    leftArm.rotation.set(-0.08 * fall, 0, -1.22 * fall - 0.12 * lift)
+    rightArm.rotation.set(-0.06 * fall, 0, 1.72 * fall - 0.14 * lift, 'YXZ')
+    rightForearm.rotation.set(-0.14 * fall, 0, 0)
     rightHand.rotation.set(0, 0, 0)
     shadow.position.set(0, 0.02, 0.96 * fall)
     shadow.scale.set(1 + 0.6 * fall, 1 + 1.2 * fall, 1)
+  }
+
+  const poseCarriedRig = (r: HumanoidRig) => {
+    r.hat.visible = false
+    r.body.rotation.set(Math.PI * 0.49, 0, 0)
+    r.body.position.set(0, 0.29, 0)
+    r.head.rotation.set(-0.22, 0.82, 0.06)
+    r.leftLeg.rotation.set(0, 0, -0.2)
+    r.rightLeg.rotation.set(0.1, 0.1, 0.22)
+    r.leftArm.rotation.set(-0.08, 0, -1.18)
+    r.rightArm.rotation.set(-0.06, 0, 1.62)
+  }
+
+  const poseWalkIn = (progress: number, baseX: number) => {
+    const u = clamp(progress, 0, 1)
+    const ease = smoothstep(u, 0, 1)
+    const wx = lerp(bullpenStart.x, baseX, ease)
+    const wz = lerp(bullpenStart.z, -15.4, ease)
+    const totalDist = Math.hypot(baseX - bullpenStart.x, -15.4 - bullpenStart.z)
+    const distMoved = totalDist * ease
+    // Distance-locked stride frequency so feet plant without sliding
+    const stepPhase = distMoved * 3.1
+    const moveMask = 1 - smoothstep(u, 0.88, 1)
+    const step = Math.sin(stepPhase) * moveMask
+    const walkYaw = Math.atan2(baseX - bullpenStart.x, -15.4 - bullpenStart.z)
+    root.visible = true
+    capGroup.visible = true
+    root.position.set(wx, 0, wz)
+    root.rotation.set(0, lerp(walkYaw, 0, smoothstep(u, 0.78, 1)), 0)
+    body.position.set(0, Math.abs(step) * 0.05, 0)
+    body.rotation.set(0.08 * moveMask, 0, step * 0.05, 'YXZ')
+    head.rotation.set(0, 0, 0)
+    capGroup.rotation.set(profile.capTilt, 0, 0)
+    leftLeg.rotation.set(step * 0.58, 0, 0)
+    rightLeg.rotation.set(-step * 0.58, 0, 0)
+    leftArm.rotation.set(-step * 0.5 - 0.14, 0, 0)
+    rightArm.rotation.set(step * 0.5 - 0.14, 0, 0)
+    rightForearm.rotation.set(-0.18, 0, 0)
+    rightHand.rotation.set(0, 0, 0)
+    shadow.position.set(0, 0.02, 0)
+    shadow.scale.setScalar(1)
   }
 
   const updateKnockdown = (t: number) => {
@@ -802,25 +885,25 @@ export function createPitcherActor(
       const fall = clamp(u * 1.15, 0, 1) * (1 - rise)
       poseSprawl(fall, Math.sin(u * Math.PI) * 0.7 * (1 - rise), Math.sin(u * Math.PI) * (1 - rise))
       if (rise > 0.02) {
-        // Push-up transition onto feet
+        // Push-up transition onto feet without clipping knees/feet below y = 0
         const midPush = Math.sin(rise * Math.PI)
-        body.position.y = lerp(0.19, 0, rise) - midPush * 0.24
-        body.rotation.x = lerp(Math.PI * 0.49, 0.14, rise) + midPush * 0.25
+        body.position.y = Math.max(0, lerp(0.29, 0, rise) - midPush * 0.06)
+        body.rotation.x = lerp(Math.PI * 0.49, 0.12, rise) + midPush * 0.18
         body.rotation.z = sway * rise
-        leftLeg.rotation.x = -midPush * 0.85
-        rightLeg.rotation.x = midPush * 0.45
-        leftArm.rotation.set(-0.9 * midPush, 0, -0.35 * (1 - rise))
-        rightArm.rotation.set(-1.35 * rise - 0.5 * midPush, 0, lerp(1.5, -0.32, rise), 'YXZ')
-        rightForearm.rotation.set(-1.15 * rise, 0, 0)
+        leftLeg.rotation.set(-midPush * 0.48, 0, -0.18 * midPush)
+        rightLeg.rotation.set(midPush * 0.32, 0, 0.18 * midPush)
+        leftArm.rotation.set(-0.85 * midPush, 0, -0.32 * (1 - rise))
+        rightArm.rotation.set(-1.35 * rise - 0.45 * midPush, 0, lerp(1.4, -0.3, rise), 'YXZ')
+        rightForearm.rotation.set(-1.1 * rise, 0, 0)
       }
       shadow.position.y = 0.02 - root.position.y
     } else {
-      // Standing woozily, right hand rubbing head, knees soft
-      body.position.set(wobble * 0.35, -0.06 + Math.abs(sway) * 0.04, 0)
-      body.rotation.set(0.14 + Math.abs(sway) * 0.18, wobble * 0.6, sway, 'YXZ')
+      // Standing woozily, right hand rubbing head, feet firmly grounded on y = 0
+      body.position.set(wobble * 0.28, -0.03 + Math.abs(sway) * 0.03, 0)
+      body.rotation.set(0.14 + Math.abs(sway) * 0.16, wobble * 0.55, sway, 'YXZ')
       head.rotation.set(0.22, -sway * 1.1, -sway * 0.6)
-      leftLeg.rotation.set(-0.14, 0, -0.1)
-      rightLeg.rotation.set(0.14, 0, 0.1)
+      leftLeg.rotation.set(-0.12, 0, -0.14)
+      rightLeg.rotation.set(0.12, 0, 0.14)
       leftArm.rotation.set(-0.35 + sway * 0.8, 0, -0.38)
       rightArm.rotation.set(-2.05, 0, -0.28, 'YXZ')
       rightForearm.rotation.set(-1.35, 0, -0.25)
@@ -1126,6 +1209,8 @@ export function createPitcherActor(
       }
     }
     if (downActive) {
+      // Once aftermath() takes ownership of the fatal carry-off, don't let sim.coast() teleport the corpse back!
+      if (aftermathOwned && downFatal) return
       downAge = downTick >= 0 ? Math.max(downAge + dt, (animTick - downTick) / HZ) : downAge + dt
       updateKnockdown(downAge)
       return
@@ -1138,36 +1223,19 @@ export function createPitcherActor(
     const bean = Boolean(plan?.bean)
     const effRage = bean ? Math.max(rage, 0.92) : rage
 
-    // Relief pitcher walks smoothly onto the mound from the bullpen between pitches (snaps to rubber as soon as pitch starts)
+    // Relief pitcher walks smoothly onto the mound from the bullpen between pitches (never teleports!)
     if (walkInActive) {
-      if (frame.tick > 0) {
+      const baseX = batting && !previewActive ? 0 : -1.02
+      if (frame.tick > 14) {
         walkInActive = false
+        walkInProgress = 1
       } else {
-        walkInAge += dt > 0 ? dt : 1 / 60
-        const w = smoothstep(walkInAge, 0, 1.15)
-        const baseX = batting && !previewActive ? 0 : -1.02
-        const startX = 4.6
-        const startZ = -22.4
-        const wx = lerp(startX, baseX, w)
-        const wz = lerp(startZ, -15.4, w)
-        const step = Math.sin(walkInAge * 13) * (1 - w)
-        const walkYaw = Math.atan2(baseX - startX, -15.4 - startZ)
-        root.visible = true
-        root.position.set(wx, 0, wz)
-        root.rotation.set(0, lerp(walkYaw, 0, smoothstep(w, 0.72, 1)), 0)
-        body.position.set(0, Math.abs(step) * 0.055, 0)
-        body.rotation.set(0.08 * (1 - w), 0, step * 0.06, 'YXZ')
-        head.rotation.set(0, 0, 0)
-        capGroup.rotation.set(effectiveProfile.capTilt, 0, 0)
-        leftLeg.rotation.set(step * 0.62, 0, 0)
-        rightLeg.rotation.set(-step * 0.62, 0, 0)
-        leftArm.rotation.set(-step * 0.55 - 0.14, 0, 0)
-        rightArm.rotation.set(step * 0.55 - 0.14, 0, 0)
-        rightForearm.rotation.set(-0.2, 0, 0)
-        rightHand.rotation.set(0, 0, 0)
+        const stepDt = dt > 0 ? dt : 1 / 60
+        walkInProgress = clamp(walkInProgress + stepDt / 1.15, 0, 1)
+        poseWalkIn(walkInProgress, baseX)
         updateRageEffects(rage, false, animTick, 0, false)
-        if (w >= 1) walkInActive = false
-        return
+        if (walkInProgress >= 1) walkInActive = false
+        if (frame.tick === 0) return
       }
     }
 
@@ -1324,45 +1392,46 @@ export function createPitcherActor(
       return
     }
 
-    // Post-release follow-through -> hold finish briefly, then skip aside on ordinary balls up the middle
+    // Post-release follow-through: stay square on MOUND (0, 0, -15.2) in ready fielding stance so comebackers
+    // hit him squarely in place; only skip aside when an ordinary batted ball comes back through the box!
     const endPose = poseDelivery(stuff, 1, effectiveProfile.tellAmp, effectiveProfile.tellDelay)
     const follow = clamp((frame.tick - releaseTick) / 28, 0, 1)
     const battedBack =
       frame.ballVel !== undefined &&
       frame.ballVel.z < -4 &&
-      frame.ball.z < -2 &&
-      frame.ball.z > -18 &&
+      frame.ball.z < -1.5 &&
+      frame.ball.z > -18.5 &&
       Math.abs(frame.ball.x) < 2.2
     const dodgeDir = frame.ball.x >= 0 ? -1 : 1
-    const skip = battedBack ? smoothstep(frame.ball.z, -2, -11) : 0
+    const skip = battedBack ? smoothstep(frame.ball.z, -1.5, -11.5) : 0
 
     const startX = bean ? -0.58 : endPose.strideX
     const startZ = bean ? -13.35 : -15.4 + endPose.strideZ
-    const settleX = lerp(startX, -1.55, follow) + dodgeDir * skip * 1.15
+    const settleX = lerp(startX, MOUND.x, follow) + dodgeDir * skip * 1.45
     const settleZ = lerp(startZ, MOUND.z, follow)
     const pIdle = follow >= 1 && !reduced ? Math.sin(animTick * 0.042 + 0.8) * 0.022 : 0
 
     root.position.set(settleX, skip * 0.14, settleZ)
-    root.rotation.set(0, lerp(bean ? -0.34 : 0, 0.35, follow) - dodgeDir * skip * 0.45, 0)
+    root.rotation.set(0, lerp(bean ? -0.34 : 0, 0, follow) - dodgeDir * skip * 0.45, 0)
     body.position.set(0, lerp(endPose.bodyY, pIdle, follow), 0)
     body.rotation.set(
-      lerp(endPose.bodyRx, 0.05 + effRage * 0.1, follow),
+      lerp(endPose.bodyRx, 0.1 + effRage * 0.1, follow),
       lerp(endPose.bodyRy, 0, follow),
       lerp(endPose.bodyRz, dodgeDir * skip * 0.28, follow),
       'YXZ',
     )
-    head.rotation.set(lerp(endPose.headRx, effRage * 0.1, follow), lerp(endPose.headRy, 0, follow), 0)
+    head.rotation.set(lerp(endPose.headRx, effRage * 0.08, follow), lerp(endPose.headRy, 0, follow), 0)
     capGroup.rotation.set(effectiveProfile.capTilt + effRage * 0.12, 0, 0)
     leftLeg.rotation.set(lerp(endPose.lLegRx, -skip * 0.55, follow), 0, 0)
     rightLeg.rotation.set(lerp(endPose.rLegRx, skip * 0.55, follow), 0, 0)
-    leftArm.rotation.set(lerp(endPose.lArmRx, pIdle * 2 - skip * 0.7, follow), 0, lerp(endPose.lArmRz, -skip * 0.5, follow))
+    leftArm.rotation.set(lerp(endPose.lArmRx, -0.24 + pIdle * 2 - skip * 0.7, follow), 0, lerp(endPose.lArmRz, -skip * 0.5, follow))
     rightArm.rotation.set(
-      lerp(endPose.rArmRx, -pIdle * 2 - skip * 0.7, follow),
+      lerp(endPose.rArmRx, -0.24 - pIdle * 2 - skip * 0.7, follow),
       lerp(endPose.rArmRy, 0, follow),
       lerp(endPose.rArmRz, skip * 0.5, follow),
       'YXZ',
     )
-    rightForearm.rotation.set(lerp(endPose.elbowRx, 0, follow), 0, lerp(endPose.elbowRz, 0, follow))
+    rightForearm.rotation.set(lerp(endPose.elbowRx, -0.18, follow), 0, lerp(endPose.elbowRz, 0, follow))
     rightHand.rotation.set(lerp(endPose.handRx, 0, follow), 0, lerp(endPose.handRz, 0, follow))
     updateRageEffects(rage, bean, animTick, 0, effRage >= 0.4 && follow < 0.8)
   }
@@ -1374,49 +1443,83 @@ export function createPitcherActor(
       return
     }
 
-    // Fatal aftermath: cap remains on the mound; two teammates march out, hoist him cleanly and carry him off!
-    updateKnockdown(downAge + Math.min(seconds, 0.5))
-    const begin = 0.45
-    const arrive = 1.15
-    const hoistDone = 1.55
-    const clearDone = 3.35
-
-    if (seconds < begin) {
-      carriers[0].root.visible = carriers[1].root.visible = false
+    aftermathOwned = true
+    if (seconds < 0.35) {
+      updateKnockdown(downAge + seconds)
+      carriers[0].root.visible = carriers[1].root.visible = carriedBody.root.visible = false
       return
     }
+
+    // Fatal aftermath: two teammates jog out, hoist the fallen pitcher cleanly, and march him off
+    // while the queued relief pitcher walks purposefully onto the mound from the bullpen!
+    const begin = 0.35
+    const arrive = 0.95
+    const hoistDone = 1.28
+    const clearDone = 2.65
+    const reliefStart = 1.32
+    const reliefEnd = 2.38
 
     carryOrigin.set(downPos.x + downDir.x * 1.95, 0, downPos.z + downDir.z * 1.95)
     const carryYaw = Math.atan2(carryExit.x - carryOrigin.x, carryExit.z - carryOrigin.z)
     const fx = Math.sin(carryYaw)
     const fz = Math.cos(carryYaw)
+    const jogDist = Math.hypot(carryExit.x - carryOrigin.x, carryExit.z - carryOrigin.z)
 
-    if (seconds >= clearDone) {
-      root.visible = false
+    const jogIn = smoothstep(seconds, begin, arrive)
+    const kneel = smoothstep(seconds, arrive - 0.06, arrive + 0.14) * (1 - smoothstep(seconds, hoistDone - 0.1, hoistDone + 0.06))
+    const lift = smoothstep(seconds, arrive + 0.12, hoistDone)
+    const march = smoothstep(seconds, hoistDone, clearDone)
+
+    // Hand off the carried corpse to carriedBody once the relief pitcher begins walking in!
+    const reliefWalking = Boolean(queuedLook || walkInActive) && seconds >= reliefStart
+    if (reliefWalking && queuedLook) {
+      const next = queuedLook
+      queuedLook = null
+      pendingRelief = false
+      applyLookNow(next)
+      walkInActive = !reduced
+      walkInProgress = 0
+    }
+
+    // Distance-locked carrier stride phase -> zero sliding feet!
+    const travelDist = seconds < arrive ? jogDist * jogIn : jogDist * march
+    const stride = reduced ? 0 : Math.sin(travelDist * 3.1)
+    const moving = !reduced && (seconds < arrive || (seconds >= hoistDone && seconds < clearDone)) ? 1 : 0
+    const marchBob = moving * Math.abs(stride) * 0.04
+
+    carryPos.lerpVectors(carryOrigin, carryExit, march)
+    const carriedYaw = lerp(Math.atan2(downDir.x, downDir.z), carryYaw, smoothstep(seconds, arrive, hoistDone))
+    const bodyCleared = seconds >= clearDone
+
+    if (reliefWalking) {
+      walkInProgress = reduced ? 1 : clamp((seconds - reliefStart) / (reliefEnd - reliefStart), 0, 1)
+      poseWalkIn(walkInProgress, 0)
+      if (walkInProgress >= 1) walkInActive = false
+      carriedBody.root.visible = !bodyCleared
+      if (!bodyCleared) {
+        carriedBody.root.position.set(carryPos.x, lift * 0.88 + marchBob * lift, carryPos.z)
+        carriedBody.root.rotation.set(0, carriedYaw, 0)
+        poseCarriedRig(carriedBody)
+        carriedBody.shadow.position.set(0, 0.02 - carriedBody.root.position.y, 0.92)
+        carriedBody.shadow.scale.set(1.5, 2.0, 1)
+      }
+    } else {
+      carriedBody.root.visible = false
+      root.visible = !bodyCleared
+      if (!bodyCleared) {
+        root.position.set(carryPos.x, lift * 0.88 + marchBob * lift, carryPos.z)
+        root.rotation.set(0, carriedYaw, 0)
+        poseSprawl(1, 0, 0)
+        shadow.position.set(0, 0.02 - root.position.y, 0.92)
+        shadow.scale.set(1.5, 2.0, 1)
+      }
+    }
+
+    if (bodyCleared) {
       carriers[0].root.visible = carriers[1].root.visible = false
       return
     }
 
-    const jogIn = smoothstep(seconds, begin, arrive)
-    const kneel = smoothstep(seconds, arrive - 0.08, arrive + 0.16) * (1 - smoothstep(seconds, hoistDone - 0.12, hoistDone + 0.08))
-    const lift = smoothstep(seconds, arrive + 0.14, hoistDone)
-    const march = smoothstep(seconds, hoistDone, clearDone)
-
-    // Keep pitcher horizontal at waist height as both teammates carry him off in crisp step
-    carryPos.lerpVectors(carryOrigin, carryExit, march)
-    const stride = reduced ? 0 : Math.sin(seconds * 14)
-    const moving = (seconds < arrive ? 1 - jogIn * 0.2 : march > 0 ? 1 : 0) * (reduced ? 0 : 1)
-    const marchBob = moving * Math.abs(stride) * 0.045
-
-    root.visible = true
-    root.position.set(carryPos.x, lift * 0.86 + marchBob * lift, carryPos.z)
-    root.rotation.set(0, lerp(Math.atan2(downDir.x, downDir.z), carryYaw, smoothstep(seconds, arrive, hoistDone)), 0)
-    poseSprawl(1, 0, 0)
-    // Align shadow cleanly on ground beneath carried body
-    shadow.position.set(0, 0.02 - root.position.y, 0.92)
-    shadow.scale.set(1.5, 2.0, 1)
-
-    // Carrier 0 leads clear ahead of the pitcher's head (holding under shoulders), Carrier 1 trails clear behind ankles
     for (let i = 0; i < 2; i++) {
       const c = carriers[i]
       c.root.visible = true
@@ -1434,14 +1537,13 @@ export function createPitcherActor(
         seconds < arrive
           ? Math.atan2(targetX - entryX, targetZ - entryZ)
           : carryYaw
-      const legSwing = moving * stride * (i === 0 ? 0.62 : 0.62)
-      c.body.position.set(0, -kneel * 0.24 + marchBob, 0)
-      c.body.rotation.set(0.1 + kneel * 0.56 + lift * 0.06, 0, 0)
-      c.head.rotation.set(kneel * 0.25, 0, 0)
-      c.leftLeg.rotation.set(legSwing - kneel * 0.45, 0, 0)
-      c.rightLeg.rotation.set(-legSwing + kneel * 0.32, 0, 0)
-      // Professional firm under-arm support grip: front carrier reaches back, rear carrier reaches forward
-      const holdAngle = i === 0 ? 0.58 * lift + kneel * 0.85 : -1.05 * lift - kneel * 0.75
+      const legSwing = moving * stride * 0.58
+      c.body.position.set(0, -kneel * 0.1 + marchBob, 0)
+      c.body.rotation.set(0.1 + kneel * 0.42 + lift * 0.06, 0, 0)
+      c.head.rotation.set(kneel * 0.2, 0, 0)
+      c.leftLeg.rotation.set(legSwing - kneel * 0.34, 0, -kneel * 0.3)
+      c.rightLeg.rotation.set(-legSwing - kneel * 0.34, 0, kneel * 0.3)
+      const holdAngle = i === 0 ? 0.58 * lift + kneel * 0.82 : -1.05 * lift - kneel * 0.72
       c.leftArm.rotation.set(holdAngle - (1 - lift) * legSwing * 0.5, 0, -0.14)
       c.rightArm.rotation.set(holdAngle + (1 - lift) * legSwing * 0.5, 0, 0.14)
     }
