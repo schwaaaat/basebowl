@@ -1,4 +1,4 @@
-import {episodes, EPISODE_MS} from './channel'
+import {episodes} from './channel'
 import {renderBowlingFrame} from './bowlingScreen'
 import {playFoley} from './foley'
 
@@ -15,7 +15,7 @@ const opts=()=>({episode:items[index]})
 function draw(){
   renderBowlingFrame(ctx,'short',time,360,270,opts())
   slider.value=String(Math.round(1000*time))
-  el('time').textContent=(time*EPISODE_MS/1000).toFixed(1)+' / '+(EPISODE_MS/1000)+'s'
+  el('time').textContent=(time*items[index].duration/1000).toFixed(1)+' / '+(items[index].duration/1000)+'s'
 }
 function sound(){
   stopSound?.()
@@ -23,12 +23,12 @@ function sound(){
   if(!muted&&running&&window.AudioContext){
     mixer??=new AudioContext()
     if(mixer.state==='suspended')void mixer.resume()
-    stopSound=playFoley(mixer,mixer.destination,items[index].sound,time*EPISODE_MS/1000)
+    stopSound=playFoley(mixer,mixer.destination,items[index].sound,time*items[index].duration/1000)
   }
 }
 function step(now:number){
   if(!running)return
-  time=Math.max(0,(now-epoch)/EPISODE_MS)
+  time=Math.max(0,(now-epoch)/items[index].duration)
   if(time>=1){
     if(loop || index+1<items.length)start(loop?index:index+1)
     else {pause();time=.79;draw();play.textContent='Replay'}
@@ -58,7 +58,7 @@ function start(i:number,at=0,run=true){
   running=true
   play.textContent='Pause'
   sound()
-  epoch=performance.now()-time*EPISODE_MS
+  epoch=performance.now()-time*items[index].duration
   frame=requestAnimationFrame(step)
 }
 function library(){

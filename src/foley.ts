@@ -1,6 +1,6 @@
 // Original synthesized Channel 07 sound effects, shared by live and offline
 // playback. Each sound has a preparation, an impact and a title sting.
-export const effects=['crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh'] as const
+export const effects=['crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix'] as const
 export type Foley = typeof effects[number]
 
 export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,offset=0){
@@ -55,7 +55,63 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
   }
   voice(.055,.13,2000,210,.23)
   const hit=1.76
+  let title=2.55,off=3.67
+  function impact(sec:number){
+    knock(sec,117,.74)
+    voice(sec,.84,1700,76,.86)
+    voice(sec,.81,92,42,.5,'sine')
+    for(let i=0;i<8;i++)knock(sec+.033+i*i*.01,390+sin(i*17)*164,.21/(1+i*.21))
+  }
+  function crowd(sec:number){
+    for(let j=0;j<3;j++)voice(sec,.99,520+271*j,371+157*j,.24,'noise',.32)
+    for(let j=0;j<6;j++)voice(sec+.032*j,.76,335+51*j,497+75*j,.042,'triangle',.27)
+  }
   switch(kind){
+    case 'proposal':
+      title=6.06;off=7.33
+      crowd(.14)
+      voice(.43,.61,730,1820,.43,'noise',.46)
+      knock(1.59,413,.22)
+      ring(1.68,1690,.12)
+      ring(1.79,2380,.08)
+      crowd(1.94)
+      voice(2.7,.29,1320,120,.21,'triangle')
+      voice(3.21,.98,128,960,.51,'noise',.85)
+      voice(3.57,.71,274,1280,.15,'sawtooth',.67)
+      impact(4.28)
+      ring(4.98,1540,.12)
+      crowd(5.15)
+      break
+    case 'meteor':
+      title=6.06;off=7.33
+      for(let j=0;j<16;j++)voice(.55+j*.077,.14,151,58,.2-j*.008,'triangle')
+      voice(.61,1,247,82,.35,'noise',.35)
+      ring(1.82,338,.15)
+      for(let j=0;j<4;j++)voice(2.14+.22*j,.24,1200+100*j,2400,.06,'sine')
+      voice(3.2,.7,134,443,.14,'sawtooth',.09)
+      voice(3.85,.91,246,2200,.73,'noise',.78)
+      voice(3.95,.8,883,84,.16,'triangle',.63)
+      impact(4.68)
+      voice(4.69,.97,84,31,.57,'sine',.14)
+      ring(5.5,872,.065)
+      break
+    case 'fix':
+      title=6.06;off=7.33
+      for(let j=0;j<7;j++)voice(j*.23,.26,81,79,.055,'triangle',.07)
+      voice(.68,.78,260,914,.31,'noise',.5)
+      knock(1.34,129)
+      for(let j=0;j<4;j++)ring(1.41+j*.061,1673+127*j,.066)
+      voice(2.43,.44,154,54,.13,'sawtooth')
+      knock(2.86,202)
+      voice(2.92,.14,1088,1088,.13,'sine')
+      voice(3.11,.14,1088,1088,.13,'sine')
+      voice(3.63,.45,390,83,.15,'sawtooth')
+      knock(4.04,143)
+      voice(4.05,.52,171,410,.31,'noise',.4)
+      impact(4.52)
+      ring(4.6,790,.15)
+      knock(5.91,190,.5)
+      break
     case 'crash':case 'boom':case 'glass':
       voice(.55,1,155,62,.32,'noise',.68)
       voice(1.17,.58,530,2600,.31,'noise',.42)
@@ -96,10 +152,10 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
       knock(hit,184)
       break
   }
-  voice(2.21,.39,250,2450,.28,'noise',.24)
-  knock(2.55,117,.52)
-  ring(2.61,1255,.082)
-  voice(3.67,.16,520,71,.1,'triangle')
+  voice(title-.34,.39,250,2450,.28,'noise',.24)
+  knock(title,117,.52)
+  ring(title+.06,1255,.082)
+  voice(off,.16,520,71,.1,'triangle')
   return ()=>{
     out.disconnect()
     for(const node of nodes)node.stop()

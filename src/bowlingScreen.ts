@@ -36,7 +36,7 @@ export type BowlingScreen = {
 }
 
 export const CLIP_DURATION_MS = 2600
-const durationFor = (clip:BowlingClip) => clip === 'short' ? EPISODE_MS : clip === 'raid' ? RAID_MS : clip === 'flight' ? FLIGHT_MS : CLIP_DURATION_MS
+const durationFor = (clip:BowlingClip,opts?:BowlingScreenOpts) => clip === 'short' ? (opts?.episode??episodes[0]).duration : clip === 'raid' ? RAID_MS : clip === 'flight' ? FLIGHT_MS : CLIP_DURATION_MS
 export const BOWLING_CLIPS: readonly BowlingClip[] = [
   'clear',
   'turkey',
@@ -2144,7 +2144,8 @@ export function renderBowlingFrame(
       ctx.save()
       ep.draw(ctx,nt)
       ctx.restore()
-      const appear=clamp((nt-.63)/.073,0,1)
+      const feature=ep.duration>EPISODE_MS
+      const appear=clamp((nt-(feature?.755:.63))/(feature?.038:.073),0,1)
       if(appear>0){
         ctx.font='italic 900 64px Impact, "Arial Black", sans-serif'
         const ratio=Math.min(1,282/ctx.measureText(ep.title).width)
@@ -2294,7 +2295,7 @@ export function createBowlingScreen(host: HTMLElement, playTrack?:(clip:'raid'|'
         timerId = setTimeout(() => {
           active = false
           timerId = null
-        }, durationFor(_clip))
+        }, durationFor(_clip,_opts))
       },
       dismiss() {
         clearTimers()
@@ -2364,11 +2365,11 @@ export function createBowlingScreen(host: HTMLElement, playTrack?:(clip:'raid'|'
     root.dataset.clip = clip
     if(opts?.episode)root.dataset.episode=opts.episode.title
     else delete root.dataset.episode
-    const duration = durationFor(clip)
+    const duration = durationFor(clip,opts)
     root.classList.add('on')
 
     if (prefersReducedMotion()) {
-      if (ctx) renderBowlingFrame(ctx, clip, clip === 'raid' || clip === 'flight' ? .85 : REDUCED_HERO_T, CANVAS_W, CANVAS_H, opts)
+      if (ctx) renderBowlingFrame(ctx, clip, duration>EPISODE_MS ? .85 : REDUCED_HERO_T, CANVAS_W, CANVAS_H, opts)
       timerId = setTimeout(() => {
         dismiss()
       }, CLIP_DURATION_MS)

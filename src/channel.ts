@@ -9,15 +9,16 @@ import {vegas,renderVegas} from './vegas'
 import {jungle,renderJungle} from './jungle'
 import {plunder,renderPlunder} from './plunder'
 import {tabloid,renderTabloid} from './tabloid'
+import {premieres,renderPremiere} from './premieres'
 import type {Foley} from './foley'
 
 export type Cue = 'clear'|'foul'|'death'|'homer'|'out'|'safe'|'split'|'dive'|'turkey'|'cleanExit'|'fielderDown'|'miss'|'whiff'
 type Story = {title:string,cue:Cue,sound:Foley}
-export type Episode = Story & {series:string,draw:(c:CanvasRenderingContext2D,t:number)=>void}
+export type Episode = Story & {series:string,duration:number,draw:(c:CanvasRenderingContext2D,t:number)=>void}
 export const EPISODE_MS=4000
 
-function pack(series:string,stories:readonly Story[],draw:(c:CanvasRenderingContext2D,index:number,t:number)=>void):Episode[]{
-  return stories.map((story,i)=>({...story,series,draw:(c,t)=>draw(c,i,t)}))
+function pack(series:string,stories:readonly Story[],draw:(c:CanvasRenderingContext2D,index:number,t:number)=>void,duration=EPISODE_MS):Episode[]{
+  return stories.map((story,i)=>({...story,series,duration,draw:(c,t)=>draw(c,i,t)}))
 }
 
 const shows=[
@@ -35,7 +36,7 @@ const shows=[
 ]
 // Interleave the production units. Seeing the same ruling several times in a
 // row should still change the art direction and type of joke.
-export const episodes:Episode[]=[]
+export const episodes=pack("Director's Cut",premieres,renderPremiere,8000)
 for(let i=0;i<Math.max(...shows.map(p=>p.length));i++){
   for(const group of shows)if(group[i])episodes.push(group[i])
 }
