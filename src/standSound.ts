@@ -4,7 +4,7 @@ import type {BallWeight,GameEvent} from './contracts'
 // placement and timing independently of the draw rate and the pin voice limit.
 const rate = 24000
 const tau = Math.PI*2
-type Voice = 'impact'|'gallery'|'shriek'|'yell'
+type Voice = 'impact'|'gallery'|'shriek'|'yell'|'gasp'|'clap'
 
 function resonator(hz:number,width:number){
   const r=Math.exp(-Math.PI*width/rate)
@@ -22,7 +22,7 @@ export function standSamples(kind:Voice){
   let seed=0x54eb91
   const noise=()=>((seed=Math.imul(seed,1664525)+1013904223|0)/2147483648)
   const distant=kind==='gallery'
-  const duration=kind==='impact'?.39:distant?2.3:kind==='shriek'?1.12:.87
+  const duration=kind==='impact'?.39:distant?2.3:kind==='shriek'?1.12:kind==='gasp'?.42:kind==='clap'?.16:.87
   const data=new Float32Array(Math.ceil(rate*duration))
   let peak=0
   const chest=resonator(158,98), shell=resonator(460,310), snap=resonator(2440,1450)
@@ -33,7 +33,15 @@ export function standSamples(kind:Voice){
   for(let i=0;i<data.length;i++){
     const t=i/rate,u=t/duration,n=noise()
     let sample:number
-    if(kind==='impact'){
+    if(kind==='gasp'){
+      hiss=.9*hiss+.1*n
+      const env=Math.min(1,t/.04)*Math.min(1,(duration-t)/.16)
+      sample=(hiss*1.4+n*.35)*env*(.7+.3*Math.sin(t*38))
+    }else if(kind==='clap'){
+      const crack=snap(n)*Math.exp(-48*t)
+      const body=chest(n)*Math.exp(-28*t)
+      sample=Math.tanh(1.6*crack+1.1*body)*Math.min(1,t*2200)
+    }else if(kind==='impact'){
       // Short falling fundamental, hollow midrange and a staggered, granular crack.
       phase+=tau*(51+188*Math.exp(-t*49))/rate
       const rough=(1+.78*noise())*n
@@ -121,6 +129,12 @@ export function createStandSound(ctx:AudioContext,dest:AudioNode){
         lastCry=t
       }
       last=t
+    },
+    gasp(when=ctx.currentTime,level=.22,pan=0){
+      play('gasp',when,level,.98,pan)
+    },
+    clap(when=ctx.currentTime,level=.28,pan=.12){
+      play('clap',when,level,1.02,pan)
     },
     reset(){
       last=lastCry=-Infinity

@@ -2,6 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import type {Frame, GameEvent} from '../src/contracts'
 import {createAudio} from '../src/audio'
+import {chromium} from '@playwright/test'
+import * as esbuild from 'esbuild'
 
 type Param = {
   value: number
@@ -170,7 +172,7 @@ test('createAudio keeps the live gameplay API', () => {
   const mock = installAudioMock()
   const audio = createAudio()
   try {
-    assert.deepEqual(Object.keys(audio).sort(), ['dispose', 'event', 'fanfare', 'mute', 'pause', 'sync', 'unlock'])
+    assert.deepEqual(Object.keys(audio).sort(), ['dispose', 'event', 'fanfare', 'mute', 'pause', 'setStakes', 'sync', 'unlock'])
   } finally {
     audio.dispose()
     mock.disposeTimers()
@@ -294,7 +296,7 @@ test('pause, fanfare kinds, pin storms and sync never throw', () => {
     audio.unlock()
     audio.pause(true)
     audio.pause(false)
-    for (const kind of ['turkey', 'record', 'highlight', 'shift', 'drag', 'swipe', 'bail'] as const) audio.fanfare(kind)
+    for (const kind of ['turkey', 'record', 'highlight', 'shift', 'drag', 'swipe', 'bail', 'sidechange', 'pitchingchange', 'walkoff', 'gamewon', 'gamelost', 'extras'] as const) audio.fanfare(kind)
     audio.event(event('pitch', {weight: 8}))
     for (let id = 1; id <= 10; id++) audio.event(event('pin', {id, tick: 40}))
     audio.sync(frame({tick: 1, ball: {x: 0, y: 0.39, z: 13.8}, events: [event('pitch', {weight: 8, tick: 1})]}))
@@ -326,6 +328,23 @@ test('timing ticks stay quieter than contact and do not fire after the lock', ()
     mock.rec.oscillators.length = 0
     audio.sync(frame({tick: 90, ball: {x: 0, y: 0.39, z: -7.2}, powerLocked: 1}))
     assert.equal(mock.rec.oscillators.length, 0)
+    audio.event(event('pitch', {weight: 12}))
+    audio.sync(frame({
+      tick: 70,
+      arrowTick: 77,
+      contactTick: 120,
+      ball: {x: 0, y: 0.39, z: -6.2},
+    }))
+    audio.event(event('powerLock', {power: 1}))
+    mock.rec.oscillators.length = 0
+    audio.sync(frame({
+      tick: 77,
+      arrowTick: 77,
+      contactTick: 120,
+      ball: {x: 0, y: 0.39, z: -5.4},
+      powerLocked: 1,
+    }))
+    assert.equal(mock.rec.oscillators.length, 0, 'arrow cadence should stay quiet after the lock')
   } finally {
     audio.dispose()
     mock.disposeTimers()
@@ -349,4 +368,436 @@ test('a bleacher cascade keeps distinct thuds without stacking a stadium per sea
     audio.event(event('fanHit',{seat:60,combo:7}))
     assert.equal(mock.rec.bursts.length,initial+5)
   }finally{audio.dispose();mock.disposeTimers()}
+})
+
+test('new play events schedule distinct cues and mute or pause stay silent', () => {
+  const mock = installAudioMock()
+  const audio = createAudio()
+  try {
+    audio.unlock()
+    audio.event(event('pitch', {weight: 12}))
+    const prints = new Map<string, string>()
+    for (const e of [
+      event('dodge', {quality: 1}),
+      event('popup'),
+      event('catch'),
+      event('pitcherHit'),
+    ]) {
+      mock.rec.oscillators.length = 0
+      mock.rec.bursts.length = 0
+      audio.event(event('pitch', {weight: 12}))
+      mock.rec.oscillators.length = 0
+      mock.rec.bursts.length = 0
+      audio.event(e)
+      prints.set(e.kind, fingerprint(mock.rec))
+      assert.ok(mock.rec.oscillators.length + mock.rec.bursts.length > 0, `${e.kind} scheduled no voice`)
+    }
+    assert.notEqual(prints.get('dodge'), prints.get('popup'))
+    assert.notEqual(prints.get('catch'), prints.get('pitcherHit'))
+    audio.mute(true)
+    assert.equal(mock.rec.master!.value, 0)
+    const muted = mock.rec.oscillators.length + mock.rec.bursts.length
+    audio.event(event('dodge', {quality: 1}))
+    audio.event(event('popup'))
+    audio.fanfare('walkoff')
+    assert.equal(mock.rec.oscillators.length + mock.rec.bursts.length, muted)
+    audio.mute(false)
+    audio.pause(true)
+    assert.equal(mock.rec.master!.value, 0)
+    const paused = mock.rec.oscillators.length + mock.rec.bursts.length
+    audio.event(event('catch'))
+    audio.setStakes({tension: 1, rage: 1})
+    assert.equal(mock.rec.oscillators.length + mock.rec.bursts.length, paused)
+  } finally {
+    audio.dispose()
+    mock.disposeTimers()
+  }
+})
+
+test('fatal pitcher hit silences the park until the next pitch', () => {
+  const mock = installAudioMock()
+  const audio = createAudio()
+  try {
+    audio.unlock()
+    audio.event(event('pitch', {weight: 12}))
+    audio.sync(frame({tick: 39, ball: {x: 0, y: 0.39, z: -8}}))
+    const beforeHit = mock.rec.oscillators.length + mock.rec.bursts.length
+    audio.event(event('pitcherHit', {tick: 40}))
+    assert.ok(mock.rec.oscillators.length + mock.rec.bursts.length > beforeHit, 'pitcher hit should thud before the park goes quiet')
+    audio.sync(frame({
+      tick: 40,
+      pitcherDown: {tick: 40, pos: {x: 0, y: 0, z: -15.2}, dir: {x: 0, y: 0, z: 1}, fatal: true},
+      events: [event('pitcherHit', {tick: 40})],
+    }))
+    const after = mock.rec.oscillators.length + mock.rec.bursts.length
+    audio.event(event('pin', {id: 2}))
+    audio.fanfare('gamewon')
+    assert.equal(mock.rec.oscillators.length + mock.rec.bursts.length, after)
+    audio.event(event('pitch', {weight: 8}))
+    audio.event(event('swing', {power: 0.8}))
+    assert.ok(mock.rec.oscillators.length + mock.rec.bursts.length > after)
+  } finally {
+    audio.dispose()
+    mock.disposeTimers()
+  }
+})
+
+test('cadence follows arrowTick and contactTick rather than house-ball z', () => {
+  const mock = installAudioMock()
+  const audio = createAudio()
+  try {
+    audio.unlock()
+    audio.event(event('pitch', {weight: 8}))
+    audio.sync(frame({
+      tick: 70,
+      arrowTick: 77,
+      contactTick: 120,
+      ball: {x: 0, y: 0.39, z: -6.2},
+      plan: {stuff: 'fastball', level: 3, speed: 1.2, aimX: 0, breakX: 0},
+    }))
+    mock.rec.oscillators.length = 0
+    audio.sync(frame({
+      tick: 77,
+      arrowTick: 77,
+      contactTick: 120,
+      ball: {x: 0, y: 0.39, z: -5.4},
+      plan: {stuff: 'fastball', level: 3, speed: 1.2, aimX: 0, breakX: 0},
+    }))
+    assert.ok(mock.rec.oscillators.length > 0, 'arrow tick should click')
+    mock.rec.oscillators.length = 0
+    audio.sync(frame({
+      tick: 108,
+      arrowTick: 77,
+      contactTick: 120,
+      ball: {x: 0, y: 0.39, z: -1.4},
+      plan: {stuff: 'fastball', level: 3, speed: 1.2, aimX: 0, breakX: 0},
+    }))
+    assert.ok(mock.rec.oscillators.length > 0, 'late plate cadence should click')
+  } finally {
+    audio.dispose()
+    mock.disposeTimers()
+  }
+})
+
+test('setStakes eases tension into heartbeat and feet', () => {
+  const mock = installAudioMock()
+  const audio = createAudio()
+  try {
+    audio.unlock()
+    audio.event(event('pitch', {weight: 12}))
+    audio.setStakes({tension: 0, rage: 0})
+    audio.sync(frame({tick: 20, ball: {x: 0, y: 0.39, z: -12}}))
+    mock.rec.oscillators.length = 0
+    mock.rec.bursts.length = 0
+    audio.setStakes({tension: 1, rage: 0.8})
+    for (let tick = 21; tick <= 80; tick++) {
+      audio.sync(frame({tick, ball: {x: 0, y: 0.39, z: -12 + tick * 0.04}}))
+    }
+    assert.ok(mock.rec.oscillators.length + mock.rec.bursts.length > 0, 'tension should add heartbeat or feet')
+  } finally {
+    audio.dispose()
+    mock.disposeTimers()
+  }
+})
+
+test('chrome offline renders keep peaks under .8 and tells match the flight', {timeout: 120000}, async () => {
+  const built = await esbuild.build({
+    entryPoints: ['src/audio.ts'],
+    bundle: true,
+    format: 'iife',
+    globalName: 'BasebowlAudio',
+    write: false,
+    platform: 'browser',
+  })
+  const bundle = built.outputFiles[0]!.text
+  const browser = await chromium.launch({channel: 'chrome', headless: true})
+  try {
+    const page = await browser.newPage()
+    await page.setContent('<!doctype html><html><body></body></html>')
+    await page.evaluate('window.__name = (fn) => fn')
+    await page.addScriptTag({content: bundle})
+    const measured = await page.evaluate(async () => {
+      const api = (window as unknown as {BasebowlAudio: {createAudio: () => {
+        unlock: () => void
+        mute: (v: boolean) => void
+        pause: (v: boolean) => void
+        event: (e: Record<string, unknown>) => void
+        sync: (f: Record<string, unknown>) => void
+        setStakes: (s: {tension: number, rage: number}) => void
+        fanfare: (k: string) => void
+        dispose: () => void
+      }}}).BasebowlAudio
+
+      function peakOf(buf: AudioBuffer, from = 0, to = buf.duration) {
+        const a = Math.max(0, Math.floor(from * buf.sampleRate))
+        const b = Math.min(buf.length, Math.floor(to * buf.sampleRate))
+        let peak = 0
+        for (let c = 0; c < buf.numberOfChannels; c++) {
+          const data = buf.getChannelData(c)
+          for (let i = a; i < b; i++) peak = Math.max(peak, Math.abs(data[i]!))
+        }
+        return peak
+      }
+      function rmsOf(buf: AudioBuffer, from: number, to: number) {
+        const a = Math.max(0, Math.floor(from * buf.sampleRate))
+        const b = Math.min(buf.length, Math.floor(to * buf.sampleRate))
+        let sum = 0
+        let n = 0
+        for (let c = 0; c < buf.numberOfChannels; c++) {
+          const data = buf.getChannelData(c)
+          for (let i = a; i < b; i++) {
+            sum += data[i]! * data[i]!
+            n++
+          }
+        }
+        return Math.sqrt(sum / Math.max(1, n))
+      }
+      function magAt(buf: AudioBuffer, from: number, to: number, freq: number) {
+        const a = Math.max(0, Math.floor(from * buf.sampleRate))
+        const b = Math.min(buf.length, Math.floor(to * buf.sampleRate))
+        const data = buf.getChannelData(0)
+        let re = 0
+        let im = 0
+        const n = Math.max(1, b - a)
+        for (let i = 0; i < n; i++) {
+          const s = data[a + i] ?? 0
+          const w = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / n)
+          const ang = 2 * Math.PI * freq * i / buf.sampleRate
+          re += s * w * Math.cos(ang)
+          im += s * w * Math.sin(ang)
+        }
+        return Math.hypot(re, im) / n
+      }
+      function centroid(buf: AudioBuffer, from: number, to: number, lo: number, hi: number) {
+        let weighted = 0
+        let total = 0
+        for (let freq = lo; freq <= hi; freq += 8) {
+          const mag = magAt(buf, from, to, freq)
+          weighted += freq * mag
+          total += mag
+        }
+        return total > 0 ? weighted / total : 0
+      }
+      function band(buf: AudioBuffer, from: number, to: number, lo: number, hi: number) {
+        let total = 0
+        for (let freq = lo; freq <= hi; freq += 40) total += magAt(buf, from, to, freq)
+        return total
+      }
+      function side(buf: AudioBuffer, from: number, to: number) {
+        const a = Math.max(0, Math.floor(from * buf.sampleRate))
+        const b = Math.min(buf.length, Math.floor(to * buf.sampleRate))
+        const L = buf.getChannelData(0)
+        const R = buf.numberOfChannels > 1 ? buf.getChannelData(1) : L
+        let l = 0
+        let r = 0
+        for (let i = a; i < b; i++) {
+          l += L[i]! * L[i]!
+          r += R[i]! * R[i]!
+        }
+        return {l: Math.sqrt(l / Math.max(1, b - a)), r: Math.sqrt(r / Math.max(1, b - a))}
+      }
+
+      async function render(seconds: number, drive: (audio: ReturnType<typeof api.createAudio>, clock: {now: number}) => void) {
+        const sr = 48000
+        const offline = new OfflineAudioContext(2, Math.ceil(sr * seconds), sr)
+        const clock = {now: 0, state: 'running' as AudioContextState}
+        const live = {n: 0}
+        const wrapOsc = offline.createOscillator.bind(offline)
+        const wrapSrc = offline.createBufferSource.bind(offline)
+        offline.createOscillator = () => {
+          const node = wrapOsc()
+          live.n++
+          node.addEventListener('ended', () => { live.n-- })
+          return node
+        }
+        offline.createBufferSource = () => {
+          const node = wrapSrc()
+          live.n++
+          node.addEventListener('ended', () => { live.n-- })
+          return node
+        }
+        const wrap = new Proxy(offline, {
+          get(target, prop) {
+            if (prop === 'currentTime') return clock.now
+            if (prop === 'state') return clock.state
+            if (prop === 'resume') return async () => { clock.state = 'running' }
+            if (prop === 'suspend') return async () => { clock.state = 'suspended' }
+            if (prop === 'close') return async () => { clock.state = 'closed' }
+            const value = Reflect.get(target, prop, target)
+            return typeof value === 'function' ? (value as Function).bind(target) : value
+          },
+        })
+        const Orig = window.AudioContext
+        window.AudioContext = function AudioContext() { return wrap } as unknown as typeof AudioContext
+        const audio = api.createAudio()
+        try {
+          audio.unlock()
+          drive(audio, clock)
+          const buf = await offline.startRendering()
+          return {buf, live: live.n}
+        } finally {
+          audio.dispose()
+          window.AudioContext = Orig
+        }
+      }
+
+      function blank(tick: number, extra: Record<string, unknown> = {}) {
+        return {
+          tick,
+          ball: {x: 0, y: 0.39, z: -14 + tick * 14 / 120},
+          ballVel: {x: 0, y: 0, z: 14},
+          pins: [],
+          fielder: {x: 0, y: 0, z: -20},
+          runner: {x: 0, y: 0, z: 0},
+          lean: 0.4,
+          inside: false,
+          events: [],
+          contactTick: 120,
+          arrowTick: 77,
+          weight: 12,
+          ...extra,
+        }
+      }
+
+      const peaks: Record<string, number> = {}
+      const loud = await render(1.4, (audio, clock) => {
+        clock.now = 0
+        audio.event({kind: 'pitch', tick: 1, weight: 16})
+        for (let tick = 1; tick <= 120; tick++) {
+          clock.now = tick / 120
+          audio.sync(blank(tick, {weight: 16, ballVel: {x: 0, y: 0, z: 16}}))
+        }
+        clock.now = 1.02
+        audio.event({kind: 'contact', tick: 120, power: 0.98, quality: 0.95, weight: 16})
+        clock.now = 1.08
+        audio.event({kind: 'homer', tick: 124})
+        clock.now = 1.2
+        audio.fanfare('gamewon')
+      })
+      peaks.loud = peakOf(loud.buf)
+
+      const events = await render(1.6, (audio, clock) => {
+        clock.now = 0.02
+        audio.event({kind: 'pitch', tick: 1, weight: 12})
+        clock.now = 0.2
+        audio.event({kind: 'dodge', tick: 40, quality: 1})
+        clock.now = 0.55
+        audio.event({kind: 'pitch', tick: 1, weight: 12})
+        clock.now = 0.7
+        audio.event({kind: 'popup', tick: 50})
+        clock.now = 0.95
+        audio.event({kind: 'catch', tick: 60})
+        clock.now = 1.15
+        audio.event({kind: 'pitcherHit', tick: 70})
+        clock.now = 1.3
+        audio.fanfare('walkoff')
+      })
+      peaks.events = peakOf(events.buf)
+
+      const muted = await render(0.8, (audio, clock) => {
+        clock.now = 0.02
+        audio.event({kind: 'pitch', tick: 1, weight: 16})
+        clock.now = 0.2
+        audio.event({kind: 'contact', tick: 40, power: 1, quality: 1, weight: 16})
+        clock.now = 0.28
+        audio.mute(true)
+        clock.now = 0.4
+        audio.event({kind: 'homer', tick: 50})
+      })
+      peaks.mute = peakOf(muted.buf, 0.32, 0.8)
+
+      const paused = await render(0.8, (audio, clock) => {
+        clock.now = 0.02
+        audio.event({kind: 'pitch', tick: 1, weight: 16})
+        clock.now = 0.18
+        audio.pause(true)
+        clock.now = 0.3
+        audio.event({kind: 'contact', tick: 40, power: 1, quality: 1, weight: 16})
+      })
+      peaks.pause = peakOf(paused.buf, 0.22, 0.8)
+
+      async function flight(stuff: string, shape: (u: number) => {x: number, speed: number, aimX: number, breakX: number}) {
+        return (await render(1.15, (audio, clock) => {
+          clock.now = 0
+          audio.event({kind: 'pitch', tick: 1, weight: 12})
+          for (let tick = 1; tick <= 120; tick++) {
+            const u = tick / 120
+            const s = shape(u)
+            clock.now = tick / 120
+            audio.sync(blank(tick, {
+              ball: {x: s.x, y: 0.39, z: 14 * (u - 1)},
+              ballVel: {x: 0, y: 0, z: s.speed},
+              plan: {stuff, level: 3, speed: 1.1, aimX: s.aimX, breakX: s.breakX},
+            }))
+          }
+        })).buf
+      }
+
+      const fast = await flight('fastball', u => ({x: 0, speed: 15, aimX: 0, breakX: 0}))
+      const change = await flight('changeup', u => ({x: 0, speed: 15 * (1 - 0.5 * Math.max(0, u - 0.35)), aimX: 0, breakX: 0}))
+      const curve = await flight('curve', u => ({x: -0.8 + 1.6 * u, speed: 13, aimX: -0.8, breakX: 1.6}))
+      const slider = await flight('slider', u => ({x: u < 0.62 ? 0.04 : 0.04 + 0.8 * (u - 0.62) / 0.38, speed: 14, aimX: 0.04, breakX: 0.8}))
+      const stall = await flight('stall', u => ({x: 0, speed: 12, aimX: 0, breakX: 0}))
+
+      const fastEarly = magAt(fast, 0.12, 0.28, 300)
+      const fastLate = magAt(fast, 0.78, 0.96, 300)
+      const changeEarly = magAt(change, 0.12, 0.28, 300)
+      const changeLate = magAt(change, 0.78, 0.96, 300)
+      const curveEarly = side(curve, 0.1, 0.28)
+      const curveLate = side(curve, 0.78, 0.98)
+      const sliderEarly = band(slider, 0.12, 0.35, 2400, 6000)
+      const sliderLate = band(slider, 0.78, 1.02, 2400, 6000)
+      const stallOpen = rmsOf(stall, 0.18, 0.32)
+      const stallMid = rmsOf(stall, 0.44, 0.54)
+      const stallBack = rmsOf(stall, 0.68, 0.86)
+
+      peaks.fast = peakOf(fast)
+      peaks.change = peakOf(change)
+      peaks.curve = peakOf(curve)
+      peaks.slider = peakOf(slider)
+      peaks.stall = peakOf(stall)
+
+      const leak = await render(2.2, (audio, clock) => {
+        for (let n = 0; n < 18; n++) {
+          clock.now = n * 0.11
+          audio.event({kind: 'pitch', tick: 1, weight: 12})
+          audio.sync(blank(20, {plan: {stuff: 'fastball', level: 2, speed: 1, aimX: 0, breakX: 0}}))
+          audio.event({kind: 'swing', tick: 30, power: 0.8})
+          audio.event({kind: 'whiff', tick: 40})
+        }
+        audio.setStakes({tension: 0.7, rage: 0.4})
+        audio.sync(blank(50))
+      })
+      peaks.leak = peakOf(leak.buf)
+
+      return {
+        peaks,
+        liveAfterLongGame: leak.live,
+        fastRise: fastLate / Math.max(1e-9, fastEarly),
+        changeSag: changeLate / Math.max(1e-9, changeEarly),
+        fastLate,
+        changeLate,
+        fastEarly,
+        changeEarly,
+        curvePan: (curveLate.r - curveLate.l) - (curveEarly.r - curveEarly.l),
+        sliderHiss: sliderLate / Math.max(1e-9, sliderEarly),
+        stallDip: stallMid / Math.max(1e-9, (stallOpen + stallBack) / 2),
+      }
+    })
+
+    for (const [name, peak] of Object.entries(measured.peaks)) {
+      assert.ok(peak < 0.8, `${name} peak ${peak} exceeds .8`)
+    }
+    assert.equal(measured.peaks.mute, 0)
+    assert.equal(measured.peaks.pause, 0)
+    assert.ok(measured.fastRise > 1.08, `fastball should rise, got ${measured.fastRise}`)
+    assert.ok(measured.changeLate < measured.fastLate * 0.7, `changeup should sit under the fastball late, ${measured.changeLate} vs ${measured.fastLate}`)
+    assert.ok(measured.changeSag < 1.05, `changeup should not climb like a fastball, got ${measured.changeSag}`)
+    assert.ok(measured.sliderHiss > 1.05, `slider should hiss late, got ${measured.sliderHiss}`)
+    assert.ok(measured.stallDip < 0.92, `stall should drop mid-lane, got ${measured.stallDip}`)
+    assert.ok(Math.abs(measured.curvePan) > 0.0004, `curve should sweep stereo, got ${measured.curvePan}`)
+    assert.ok(measured.liveAfterLongGame < 24, `voices leaked: ${measured.liveAfterLongGame}`)
+  } finally {
+    await browser.close()
+  }
 })
