@@ -1764,6 +1764,7 @@ async function start(){
   requestAnimationFrame(render)
 }
 start().catch(error=>{
+  game.dataset.mode='error'
   $('#swing span').textContent='Park unavailable'
   $('#hint').textContent='Reload to try again'
   console.error(error)

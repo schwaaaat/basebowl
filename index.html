@@ -25,6 +25,13 @@
 </head>
 <body>
 <div id="title"></div>
+<div id="park-load" role="status" aria-live="polite">
+  <img src="./brand/ball.svg" alt="" width="84" height="84">
+  <strong>Entering Basebowl Park</strong>
+  <div class="bar" aria-hidden="true"><i></i></div>
+  <span id="park-load-note">Loading stadium &amp; physics…</span>
+  <button id="park-retry" type="button" hidden>Retry</button>
+</div>
 <main id="game" data-mode="loading">
   <div id="field"></div>
   <div id="flash" aria-hidden="true"></div>
