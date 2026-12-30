@@ -3,6 +3,7 @@
 import {speechStart,extractionTitle,extractionOff} from './extraction'
 import {newsreel} from './newsreel'
 import {nature} from './nature'
+import {partyCallStart} from './features'
 import {strikeChorus} from './strikeChorus'
 export const effects=['vest','crossing','pond','terminal','automation','crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue',...newsreel.map(e=>e.sound),...nature.map(e=>e.sound)] as const
 export type Foley = typeof effects[number]
@@ -126,7 +127,7 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
     case 'terminal':{
       title=9.07;off=10.99
       if(kind==='vest'){
-        say('vest',3.94)
+        say('vest',partyCallStart)
         bed(.02,5.85,412,172,.12)
         for(let j=0;j<9;j++)knock(.15+j*.36,125,.18)
         for(let j=0;j<4;j++)voice(2.42+j*.4,.11,1285,1220,.12,'sine')
