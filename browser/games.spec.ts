@@ -117,7 +117,7 @@ test('a homer can bring on the mercy rule, and runs that land afterwards reach t
         if(!done && tone==='danger' && /now/i.test(cue)){key('keydown','ArrowUp');key('keyup','ArrowUp');done=true}
         if(!held && !done && tone==='now'){key('keydown','Space');held=true}
         // The band lights up at its early edge. Wait for the middle of it.
-        if(held && !done && cue.includes(goal+' · Release') && ++lit>(goal==='HR'?1:5)){key('keyup','Space');done=true}
+        if(held && !done && cue.includes(goal+' · Release') && ++lit>(goal==='HR'?1:7)){key('keyup','Space');done=true}
       }
       if(held && !done)key('keyup','Space')
     },goal)

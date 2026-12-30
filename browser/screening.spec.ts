@@ -27,9 +27,26 @@ async function flat(page:Page){
   })
 }
 const mode=(page:Page)=>page.evaluate(()=>document.querySelector<HTMLElement>('#game')!.dataset.mode)
+/** One pitch, hit on the first band that lights. */
+const swing=(page:Page)=>page.evaluate(async()=>{
+  const game=document.querySelector<HTMLElement>('#game')!, cue=document.querySelector<HTMLElement>('#cue')!
+  const key=(type:string,code:string)=>document.body.dispatchEvent(new KeyboardEvent(type,{code,key:code==='Space'?' ':code,bubbles:true}))
+  const until=async(done:()=>boolean)=>{while(!done())await new Promise(requestAnimationFrame)}
+  await until(()=>{
+    if(game.dataset.mode!=='pitch'){key('keydown','Enter');key('keyup','Enter')}
+    return game.dataset.mode==='pitch'
+  })
+  await until(()=>cue.dataset.tone==='now' || game.dataset.mode!=='pitch')
+  key('keydown','Space')
+  await until(()=>/ · Release/.test(cue.textContent!) || game.dataset.mode!=='pitch')
+  key('keyup','Space')
+  await until(()=>game.dataset.mode!=='pitch')
+})
 const board=(page:Page)=>page.evaluate(()=>['#runs','#outs','#strikes'].map(s=>document.querySelector(s)?.outerHTML).join())
 
 test('three knocks between plays open it, and the keyboard alone can solve it',async({page})=>{
+  // This one plays in real time, so give a busy machine room.
+  test.setTimeout(150000)
   await flat(page)
   await page.goto(park+'?mode=bat')
   await expect.poll(()=>mode(page),{timeout:20000}).toBe('ready')
@@ -41,10 +58,9 @@ test('three knocks between plays open it, and the keyboard alone can solve it',a
   // Knocking on a set that is off does nothing.
   for(let i=0;i<4;i++)await page.keyboard.press('t')
   await expect(screening).toHaveCount(0)
+  // Hits put a short on the set. Pitches watched go by do not.
   for(let play=0;play<8 && !await screening.count();play++){
-    await expect.poll(()=>mode(page),{timeout:12000}).not.toBe('pitch')
-    await page.keyboard.press('Enter')
-    await expect.poll(()=>mode(page),{timeout:12000}).toBe('result')
+    await swing(page)
     await page.locator('.dbl-crt.on').waitFor({timeout:4000}).catch(()=>{})
     for(let i=0;i<3;i++){await page.keyboard.press('t');await page.waitForTimeout(60)}
     await page.waitForTimeout(700)
