@@ -38,7 +38,14 @@ import { createRunnerActor } from './runnerActor'
 import { createBatterActor } from './batterActor'
 import { createPitcherActor } from './pitcherActor'
 import { createParkEffects } from './parkEffects'
-import { ARROW_PLATEAU_TICKS, ARROW_TARGET_Z, computeReleaseVisual, type ReleaseVisual } from './laneTiming'
+import {
+  ARROW_PLATEAU_TICKS,
+  ARROW_TARGET_Z,
+  RACK_SPACING,
+  computeReleaseVisual,
+  plateZForReleaseOffset,
+  type ReleaseVisual,
+} from './laneTiming'
 
 type LaneMesh = T.Mesh<T.BufferGeometry,T.MeshBasicMaterial>
 
@@ -374,6 +381,113 @@ function createLineScoreSurface(reg: ArtRegistry): {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.14)'
     for (let y = 20; y < 238; y += 4) ctx.fillRect(20, y, 472, 1)
 
+    texture.needsUpdate = true
+  }
+
+  return { texture, draw }
+}
+
+/** Draws the 5 plate bands with bright saturated rack pocket cores and dimmed edge tones when frame.plate.pockets is present. */
+function createPocketBandSurface(reg: ArtRegistry): {
+  texture?: T.CanvasTexture
+  draw: (pockets: readonly [number, number, number]) => void
+} {
+  if (typeof document === 'undefined') return { draw: () => {} }
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 1024
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return { draw: () => {} }
+  const texture = new T.CanvasTexture(canvas)
+  texture.colorSpace = T.SRGBColorSpace
+  texture.anisotropy = 4
+  reg.tex(texture)
+
+  const css = (hex: number) => '#' + hex.toString(16).padStart(6, '0')
+  const rackStrips: readonly [number, number, number][] = [
+    [0, -RACK_SPACING, 0], // 3B
+    [2, 0, 1],             // 2B
+    [4, RACK_SPACING, 2],  // 1B
+  ]
+  let lastKey = ''
+
+  const draw = (pockets: readonly [number, number, number]): void => {
+    const p0 = clamp(pockets[0], 0.25, 7)
+    const p1 = clamp(pockets[1], 0.25, 7)
+    const p2 = clamp(pockets[2], 0.25, 7)
+    const key = `${Math.round(p0 * 50)}:${Math.round(p1 * 50)}:${Math.round(p2 * 50)}`
+    if (key === lastKey) return
+    lastKey = key
+
+    ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.save()
+    // Match art/textures.ts platePaint coordinate system: x in [-1.2, +1.2], z in [-2.2, +1.9]
+    ctx.scale(canvas.width / 2.4, canvas.height / 4.1)
+    ctx.translate(1.2, 2.2)
+
+    // 1. Paint HR diamond strips (1 and 3) at full gold saturation
+    for (const i of [1, 3] as const) {
+      const start = timingStops[i]
+      const end = timingStops[i + 1]
+      const mid = (start + end) * 0.5
+      const ink = css(timingColors[i])
+      ctx.fillStyle = ink
+      ctx.globalAlpha = 0.82
+      ctx.fillRect(-1.17, start + 0.02, 2.34, end - start - 0.04)
+      ctx.globalAlpha = 1
+      ctx.fillRect(-1.17, mid - 0.036, 2.34, 0.072)
+    }
+
+    // 2. Paint 3B / 2B / 1B bands: dimmed edge apron + blazing saturated pocket core
+    const ps = [p0, p1, p2]
+    for (let r = 0; r < rackStrips.length; r++) {
+      const [strip, centerTick, pIdx] = rackStrips[r]
+      const start = timingStops[strip]
+      const end = timingStops[strip + 1]
+      const mid = (start + end) * 0.5
+      const ink = css(timingColors[strip])
+      const pocket = ps[pIdx]
+
+      // Exact local Z edges for [center - pocket, center + pocket]
+      const rawLo = plateZForReleaseOffset(centerTick - pocket)
+      const rawHi = plateZForReleaseOffset(centerTick + pocket)
+      const zLo = clamp(Math.min(rawLo, rawHi), start + 0.025, end - 0.025)
+      const zHi = clamp(Math.max(rawLo, rawHi), start + 0.025, end - 0.025)
+      const coreH = Math.max(0.06, zHi - zLo)
+
+      // Dimmed dark-slate edge tone across full outer band (clearly communicates "edge / miss")
+      ctx.globalAlpha = 0.42
+      ctx.fillStyle = '#091522'
+      ctx.fillRect(-1.17, start + 0.02, 2.34, end - start - 0.04)
+      ctx.globalAlpha = 0.24
+      ctx.fillStyle = ink
+      ctx.fillRect(-1.17, start + 0.02, 2.34, end - start - 0.04)
+
+      // Subtle outer edge border ticks so band extents remain legible
+      ctx.globalAlpha = 0.32
+      ctx.fillStyle = ink
+      ctx.fillRect(-1.17, start + 0.02, 2.34, 0.026)
+      ctx.fillRect(-1.17, end - 0.046, 2.34, 0.026)
+
+      // Bright, saturated rack pocket core!
+      ctx.globalAlpha = 0.94
+      ctx.fillStyle = ink
+      ctx.fillRect(-1.17, zLo, 2.34, coreH)
+
+      // Crisp luminous inner rail lines framing the exact pocket boundaries (readable at 390px wide!)
+      const railH = Math.min(0.032, coreH * 0.22)
+      ctx.globalAlpha = 0.96
+      ctx.fillStyle = '#fffce8'
+      ctx.fillRect(-1.17, zLo, 2.34, railH)
+      ctx.fillRect(-1.17, zLo + coreH - railH, 2.34, railH)
+
+      // Subtle bright center tick inside the core
+      ctx.globalAlpha = 0.72
+      ctx.fillStyle = '#ffffff'
+      ctx.fillRect(-1.17, mid - 0.018, 2.34, 0.036)
+    }
+
+    ctx.restore()
     texture.needsUpdate = true
   }
 
@@ -939,6 +1053,7 @@ export function createPark(low: boolean): Park {
     [LaneMesh,LaneMesh,LaneMesh,LaneMesh,LaneMesh,LaneMesh,LaneMesh,T.Group]
   const fanMeshes = fanGroup.children as LaneMesh[]
   const fanInk = fanMeshes.map(mesh => mesh.material.opacity)
+  const pocketBands = createPocketBandSurface(reg)
   if (textures.bands) bandMesh.material.map = textures.bands
   outlineMesh.material.transparent = true
   const lanePlane = reg.geo(new T.PlaneGeometry(1,1)).rotateX(-Math.PI/2)
@@ -1023,15 +1138,43 @@ export function createPark(low: boolean): Park {
 
     bandMesh.position.z = mapZ(-0.15)
     bandMesh.scale.set(2.4, 1, 4.1 * plateScaleZ)
+    const pockets = plate?.pockets
+    const showPockets = Boolean(pockets && pocketBands.texture && frameTick > 0 && reveal > 0.08)
+    if (showPockets && pockets && pocketBands.texture) {
+      pocketBands.draw(pockets)
+      if (bandMesh.material.map !== pocketBands.texture) {
+        bandMesh.material.map = pocketBands.texture
+        bandMesh.material.needsUpdate = true
+      }
+    } else if (textures.bands && bandMesh.material.map !== textures.bands) {
+      bandMesh.material.map = textures.bands
+      bandMesh.material.needsUpdate = true
+    }
     bandMesh.material.opacity = .22+.78*aimGlow
+
+    // Determine if current laser release offset lands strictly inside the bright rack pocket core
+    const rackIdx: 0 | 1 | 2 | null = strip === 0 ? 0 : strip === 2 ? 1 : strip === 4 ? 2 : null
+    const rackCenter = strip === 0 ? -RACK_SPACING : strip === 2 ? 0 : RACK_SPACING
+    const pocketHalf = showPockets && pockets && rackIdx !== null ? clamp(pockets[rackIdx], 0.25, 7) : null
+    const inPocket = pocketHalf === null || Math.abs(rv.releaseOffset - rackCenter) <= pocketHalf
+
     hotMesh.visible = crossing
     if (crossing) {
-      const start = mapZ(timingStops[strip]), end = mapZ(timingStops[strip+1])
-      hotMesh.position.z = (start+end)/2
-      hotMesh.scale.set(2.39,1,end-start)
+      if (pocketHalf !== null && inPocket) {
+        const rawLo = plateZForReleaseOffset(rackCenter - pocketHalf)
+        const rawHi = plateZForReleaseOffset(rackCenter + pocketHalf)
+        const pStart = mapZ(clamp(Math.min(rawLo, rawHi), timingStops[strip] + 0.02, timingStops[strip + 1] - 0.02))
+        const pEnd = mapZ(clamp(Math.max(rawLo, rawHi), timingStops[strip] + 0.02, timingStops[strip + 1] - 0.02))
+        hotMesh.position.z = (pStart + pEnd) * 0.5
+        hotMesh.scale.set(2.39, 1, Math.max(0.05, pEnd - pStart))
+      } else {
+        const start = mapZ(timingStops[strip]), end = mapZ(timingStops[strip+1])
+        hotMesh.position.z = (start+end)/2
+        hotMesh.scale.set(2.39,1,end-start)
+      }
       hotMesh.material.color.setHex(color)
     }
-    hotMesh.material.opacity = .92*aimGlow
+    hotMesh.material.opacity = (inPocket ? .92 : .22)*aimGlow
     edgeMesh.visible = false
     tabs.position.z = mapZ(-0.15)
     tabs.scale.set(tabWidth, 1, 4.1 * plateScaleZ)
@@ -1041,7 +1184,8 @@ export function createPark(low: boolean): Park {
       const start = mapZ(timingStops[strip]), end = mapZ(timingStops[strip+1])
       tabHot.position.z = (start+end)/2
       tabHot.scale.set(tabWidth+.02,1,Math.min(.86*plateScaleZ,end-start+.1*plateScaleZ))
-      tabHot.material.color.setHex(color).lerp(auraWhite,.25+.25*pulse)
+      tabHot.material.color.setHex(color).lerp(auraWhite,inPocket ? .25+.25*pulse : .04)
+      tabHot.material.opacity = inPocket ? 1 : .42
     }
     const laserZ = mapZ(rv.plateZ)
     laserCore.visible = laserGlow.visible = laserTip.visible = aimGlow > .3 && rv.plateZ < 2.1
@@ -1067,12 +1211,12 @@ export function createPark(low: boolean): Park {
       if (tagMesh.visible) {
         tagMesh.position.set(-Math.sin(rv.fanYaw)*7.1*range,.062,plateShiftZ-Math.cos(rv.fanYaw)*7.1*range)
       }
-      const certainty = crossing ? 1 : .38
+      const certainty = crossing ? (inPocket ? 1 : .44) : .38
       for (let i=0;i<fanMeshes.length;i++) {
         fanMeshes[i].material.color.setHex(color)
         fanMeshes[i].material.opacity = fanInk[i]*certainty*aimGlow
       }
-      tagMesh.material.opacity = crossing ? 1 : .5
+      tagMesh.material.opacity = crossing ? (inPocket ? 1 : .58) : .5
     } else {
       tagMesh.visible = false
     }
@@ -1088,7 +1232,7 @@ export function createPark(low: boolean): Park {
         rackGlow.position.set(c.x,.06,c.z)
         rackGlow.rotation.y = Math.atan2(c.x,c.z)
         rackGlow.material.color.setHex(color)
-        rackGlow.material.opacity = .62+.3*pulse
+        rackGlow.material.opacity = (inPocket ? .62+.3*pulse : .22)
       }
     }
 
@@ -1343,9 +1487,9 @@ export function createPark(low: boolean): Park {
   const ump = createHumanoidRig(reg,textures,{
     role:'umpire', jersey:0x152537,pants:0x454e59,cap:0x0d1828,accent:0xeff0da,skin:0xb97250,
   },low)
-  // Positioned well behind home plate so the low ready-screen camera never puts him over the plate bands or tabs.
-  const UMP_HOME_X = -0.12
-  const UMP_HOME_Z = 5.25
+  // Positioned behind left-back home plate in a low crouch so all 5 plate band labels (3B, HR, 2B, HR, 1B) stay clear at 1280x800 and 390x844.
+  const UMP_HOME_X = -0.92
+  const UMP_HOME_Z = 5.85
   ump.root.position.set(UMP_HOME_X,0,UMP_HOME_Z)
   ump.root.rotation.y = Math.PI
   ump.leftLeg.position.x = -.24
@@ -1356,6 +1500,8 @@ export function createPark(low: boolean): Park {
     const grief = call === 'death' ? T.MathUtils.smoothstep(seconds,0,.58) : 0
     const point = call === 'whiff' || call === 'taken' || call === 'foul' || call === 'out'
       ? T.MathUtils.smoothstep(seconds,0,.154) : 0
+    const stand = result ? T.MathUtils.smoothstep(seconds, 0, .18) : 0
+    const crouch = 1 - stand
     if (call === 'death') {
       ump.root.position.x = T.MathUtils.lerp(UMP_HOME_X, 0.28, grief)
       ump.root.position.z = T.MathUtils.lerp(UMP_HOME_Z, 3.45, grief)
@@ -1364,10 +1510,14 @@ export function createPark(low: boolean): Park {
       ump.root.position.z = UMP_HOME_Z
       ump.root.rotation.y = Math.PI
     }
-    ump.body.rotation.z = result ? 0 : .038*Math.sin(seconds*3.3)
-    ump.head.rotation.x = .13+grief*.65
-    ump.rightArm.rotation.set(-.19-point*1.34-grief*1.11,0,point*.51-grief*.58)
-    ump.leftArm.rotation.x = -.18-point*.59
+    ump.body.position.y = -0.10 * crouch
+    ump.body.rotation.x = 0.28 * crouch
+    ump.body.rotation.z = result ? 0 : .032*Math.sin(seconds*3.3)
+    ump.leftLeg.rotation.set(-0.34 * crouch, 0, -0.34 * crouch)
+    ump.rightLeg.rotation.set(-0.34 * crouch, 0, 0.34 * crouch)
+    ump.head.rotation.x = .13 - .24 * crouch + grief*.65
+    ump.rightArm.rotation.set(-.42*crouch-.19*stand-point*1.34-grief*1.11,0,point*.51-grief*.58)
+    ump.leftArm.rotation.x = -.42*crouch-.18*stand-point*.59
     // Move the same cap between head and breast pocket.
     const parent = grief > 0 ? ump.body : ump.head
     if (ump.hat.parent !== parent) parent.add(ump.hat)
@@ -2778,6 +2928,7 @@ export function createPark(low: boolean): Park {
     const isPitchIncoming = batting && !lane.guide.visible &&
       !hasContact &&
       !hasSwung &&
+      !frame.dodge &&
       !frame.play &&
       runnerDistFromHome < 0.3 &&
       frame.ball.z > -15.5 &&
