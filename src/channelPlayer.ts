@@ -1,6 +1,7 @@
 import {episodes} from './channel'
 import {renderBowlingFrame} from './bowlingScreen'
 import {playFoley} from './foley'
+import './wildlifeAudio'
 
 const el=(id:string)=>document.getElementById(id)!
 const screen=el('screen') as HTMLCanvasElement

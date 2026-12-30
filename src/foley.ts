@@ -1,12 +1,16 @@
 // Original synthesized Channel 07 sound effects, shared by live and offline
 // playback. Each sound has a preparation, an impact and a title sting.
 import {newsreel} from './newsreel'
+import {nature} from './nature'
 import {strikeChorus} from './strikeChorus'
-export const effects=['crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue',...newsreel.map(e=>e.sound)] as const
+export const effects=['crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue',...newsreel.map(e=>e.sound),...nature.map(e=>e.sound)] as const
 export type Foley = typeof effects[number]
+let narration=''
+export function setNarration(data:string){narration=data}
 
 export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,offset=0){
   const start=ctx.currentTime-offset
+  let stopped=false
   const nodes:AudioScheduledSourceNode[]=[]
   const out=ctx.createGain()
   out.gain.value=.63
@@ -97,6 +101,42 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
     for(let i=0;i<9;i++)knock(sec+.08+i*i*.019,130+71*Math.sin(i*21),.21-i*.012)
   }
   switch(kind){
+    case 'migration':{
+      title=12.12;off=14.65
+      if(narration){
+        const bytes=Uint8Array.from(atob(narration.slice(narration.indexOf(',')+1)),ch=>ch.charCodeAt(0))
+        void ctx.decodeAudioData(bytes.buffer).then(buffer=>{
+          const elapsed=ctx.currentTime-start
+          if(stopped||elapsed>=buffer.duration)return
+          const src=ctx.createBufferSource()
+          src.buffer=buffer
+          src.connect(out)
+          src.start(0,elapsed)
+          nodes.push(src)
+        }).catch(()=>{/* Subtitle track remains available without MP3 decoding. */})
+      }
+      bed(.1,11.61,734,223,.09)
+      for(let j=0;j<26;j++)voice(.1+j*.14,.11,166,53,.09,'triangle')
+      bed(4.11,1.52,182,93,.165)
+      for(let j=0;j<3;j++){
+        const s=6.24+j*.55
+        bed(s-.16,.8,3100,324,.29);knock(s,159,.34)
+        for(let i=0;i<8;i++)voice(s+i*.044,.09,1230+i*237,295,.21)
+      }
+      for(let j=0;j<17;j++)knock(9.69+j*.054,312+63*Math.sin(17*j),.06)
+      break
+    }
+    case 'orca':
+      title=7.57;off=9.16
+      bed(.04,8.81,413,157,.13)
+      bed(.61,1.48,211,1620,.31)
+      voice(2.26,.2,1250,572,.095,'triangle')
+      bed(3.45,.62,2411,354,.29)
+      for(let j=0;j<6;j++)voice(4.14+j*.172,.61,138,41,.16,'sine')
+      for(let j=0;j<9;j++)ring(5.76+j*.081,1234+j*156,.061)
+      bed(6.32,1.24,394,2633,.47)
+      knock(7.05,123,.72)
+      break
     case 'cigar':
       bed(1.34,2.14,1990,347,.19)
       for(let j=0;j<8;j++)voice(1.41+j*.25,.12,1830,315,.17)
@@ -414,6 +454,7 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
   }
   voice(off,.16,520,71,.1,'triangle')
   return ()=>{
+    stopped=true
     out.disconnect()
     for(const node of nodes)node.stop()
   }

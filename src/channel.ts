@@ -13,6 +13,7 @@ import {premieres,renderPremiere} from './premieres'
 import {extraction,renderExtraction} from './extraction'
 import {lateShow,renderLateShow} from './lateShow'
 import {newsreel,renderNewsreel} from './newsreel'
+import {nature,renderNature} from './nature'
 import type {Foley} from './foley'
 
 export type Cue = 'clear'|'foul'|'death'|'homer'|'out'|'safe'|'split'|'dive'|'turkey'|'cleanExit'|'fielderDown'|'miss'|'whiff'|'suite'
@@ -44,6 +45,8 @@ episodes.push(...pack('Late Show',extraction,renderExtraction,12000))
 episodes.push(...pack('Late Show',lateShow,renderLateShow,8000))
 episodes.push(...pack('Lost Tapes',newsreel,renderNewsreel,10000).map(ep=>
   ep.sound==='motorcade'?{...ep,duration:14000}:ep))
+episodes.push(...pack('Lost Tapes',nature,renderNature,10000).map(ep=>
+  ep.sound==='migration'?{...ep,duration:16000}:ep))
 for(let i=0;i<Math.max(...shows.map(p=>p.length));i++){
   for(const group of shows)if(group[i])episodes.push(group[i])
 }
