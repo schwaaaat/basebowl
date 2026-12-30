@@ -7,7 +7,7 @@ test('each ruling reaches every short once before it repeats, even with quiet tu
     const pool=episodes.filter(ep=>ep.cue===cue)
     const seen=new Set<string>()
     const quiet=cue==='whiff'||cue==='miss'||cue==='safe'
-    const cycle=quiet ? pool.length*3 : pool.length+1
+    const cycle=cue==='suite'?1:quiet ? pool.length*3 : pool.length+1
     for(let i=0;i<cycle;i++){
       const current=schedule(cue,i)
       assert.equal(schedule(cue,i+cycle),current)

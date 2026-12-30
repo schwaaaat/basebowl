@@ -1,6 +1,8 @@
 // Original synthesized Channel 07 sound effects, shared by live and offline
 // playback. Each sound has a preparation, an impact and a title sting.
-export const effects=['crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue'] as const
+import {newsreel} from './newsreel'
+import {strikeChorus} from './strikeChorus'
+export const effects=['crash','zap','splash','bell','saw','boom','ghost','pop','cash','bounce','glass','whoosh','proposal','meteor','fix','chopper','nursery','coconut','candy','rescue',...newsreel.map(e=>e.sound)] as const
 export type Foley = typeof effects[number]
 
 export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,offset=0){
@@ -55,7 +57,8 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
   }
   voice(.055,.13,2000,210,.23)
   const hit=1.76
-  let title=2.55,off=3.67
+  const archive=newsreel.some(e=>e.sound===kind)
+  let title=archive?7.57:2.55,off=archive?9.16:3.67
   // Keep the environmental sound audible between transients. Starting the
   // noise part-way through the buffer avoids a repeated flutter on each swell.
   function bed(sec:number,len:number,from:number,to:number,level:number){
@@ -86,7 +89,123 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
       voice(sec+.067*j,.14,1530+97*j,550,.16)
     }
   }
+  function boom(sec:number){
+    knock(sec,111,.73)
+    voice(sec,.83,2540,145,.91)
+    bed(sec+.05,1.83,390,58,.76)
+    voice(sec,1.12,96,29,.61,'sine')
+    for(let i=0;i<9;i++)knock(sec+.08+i*i*.019,130+71*Math.sin(i*21),.21-i*.012)
+  }
   switch(kind){
+    case 'motorcade':
+      crowd(.1);bed(.3,1.86,94,231,.29)
+      for(const sec of [3.03,3.14,4.91])knock(sec,451,.17)
+      for(const sec of [4.19,5.23]){
+        voice(sec,.37,4180,179,.88)
+        knock(sec,184,.67);knock(sec+.19,498)
+        bed(sec+.07,.6,1628,241,.26)
+      }
+      voice(6.65,.35,2780,540,.19,'triangle')
+      break
+    case 'moonset':
+      bed(.18,2.83,3200,1480,.097)
+      for(const sec of [.37,1.44,2.84])voice(sec,.17,1280,1260,.09,'sine')
+      bed(3.26,1.12,95,1606,.42)
+      for(let i=0;i<15;i++)voice(3.37+i*.13,.09,421,80,.23)
+      knock(5.61,330,.76);ring(5.66,1291,.07)
+      break
+    case 'copper':
+      bed(.91,.92,194,551,.31)
+      knock(1.85,280);voice(1.96,.46,512,77,.1,'square')
+      for(let j=0;j<15;j++)voice(3.71+j*.127,.11,2580,723,.28)
+      knock(5.85,128,.51);ring(6.5,1120)
+      break
+    case 'sortie':case 'airshow':case 'dirigible':case 'disposal':{
+      if(kind==='disposal'){
+        for(const s of [.18,1.18,2.18,3.18,3.51])voice(s,.11,1274,1274,.14,'sine')
+        knock(3.86,511,.2);ring(4.28,843)
+        voice(5.13,.18,1800,1520,.13,'square')
+        ring(6.94,505)
+      }else if(kind==='dirigible'){
+        crowd(.32);bed(.02,3.78,73,137,.29);bed(3.39,2.12,2600,310,.52)
+      }else{
+        if(kind==='sortie'){
+          knock(1.71,263);voice(1.8,.2,768,1390,.11,'triangle')
+        }else crowd(.09)
+        const s=kind==='sortie'?2.32:.46
+        bed(s,4.31-s,247,1490,.31)
+        voice(s,4.32-s,231,989,.063,'triangle',.53)
+        bed(4.37,1.33,930,164,.32)
+        voice(4.51,1.12,1122,89,.14,'triangle')
+      }
+      boom(kind==='disposal'?5.37:kind==='dirigible'?4.67:5.62)
+      break
+    }
+    case 'choir':{
+      bed(1.12,2.21,91,212,.35)
+      for(let i=0;i<10;i++)knock(3.24+i*.053,310+101*Math.sin(56*i),.24)
+      const delta=Math.max(0,offset-5.11)
+      if(delta<1.55){
+        const src=ctx.createBufferSource()
+        src.buffer=strikeChorus(ctx)
+        src.connect(out)
+        src.start(Math.max(ctx.currentTime,start+5.11),delta)
+        nodes.push(src)
+      }
+      break
+    }
+    case 'oxygen':
+      bed(.12,6.7,387,1810,.119)
+      for(let i=0;i<32;i++)voice(.22+i*.161,.14,186+120*Math.sin(i*21),981,.14,'sine')
+      for(let i=0;i<6;i++)voice(3.65+i*.27,.65,352+i*32,63,.113,'triangle')
+      ring(5.88,1573,.086)
+      break
+    case 'hatch':
+      for(let j=0;j<5;j++){
+        voice(.21+j*.26,2.24,221+j*7,279,.023,'sawtooth',.32)
+        voice(1.66+j*.23,.17,622,177,.17,'sine')
+        knock(4.45+j*.19,413,.17)
+        voice(4.52+j*.19,.22,682,1536,.13,'sine')
+      }
+      voice(5.45,.71,142,38,.21,'triangle')
+      break
+    case 'liner':
+      bed(.03,8.56,509,218,.18)
+      for(const f of [98,147,195])voice(.46,1.58,f,f*.98,.1,'triangle',.18)
+      knock(2.07,96,.72);bed(2.1,1.67,2840,140,.47)
+      voice(2.2,2.09,331,44,.087,'sawtooth')
+      for(let i=0;i<7;i++)ring(5.51+i*.069,1441+241*i,.048)
+      for(let i=0;i<6;i++)voice(6.36+i*.142,.17,188,461,.17,'sine')
+      break
+    case 'serial':
+      for(let i=0;i<13;i++)voice(.98+i*.144,.169,710+i*42,660,.093,'triangle')
+      bed(3.04,1.02,193,719,.36)
+      voice(4.22,.52,611,123,.098,'square')
+      bed(6.23,.6,122,574,.42)
+      for(let i=0;i<3;i++)knock(6.52+.12*i,323+i*74,.47)
+      break
+    case 'river':
+      for(const s of [.19,.63,1.02])voice(s,.41,533,925,.09,'triangle')
+      knock(2.12,134);bed(2.62,1.2,138,1488,.29)
+      bed(3.8,.82,2430,294,.56)
+      for(let i=0;i<9;i++)voice(4.02+i*.134,.21,212+i*13,698,.157,'sine')
+      knock(5.92,112,.6);ring(6.39,814)
+      break
+    case 'belt':
+      for(let j=0;j<5;j++)ring(.25+j*.35,1317+j*64,.07)
+      knock(2.49,141);bed(3.42,.73,324,1774,.26)
+      voice(4.37,.23,407,3387,.46,'noise',.135);knock(4.55,262)
+      voice(4.87,.46,82,1033,.13,'triangle');knock(5.39,131,.59)
+      knock(6.62,87,.75)
+      break
+    case 'honeymoon':
+      ring(.64,621,.17);ring(.95,487,.17)
+      knock(2.18,134,.53)
+      for(const sec of [2.42,2.7,4.91,5.18,5.47])voice(sec,.24,312,509,.075,'triangle')
+      voice(3.37,.67,516,123,.13,'triangle')
+      knock(5.78,118,.74);bed(5.82,.92,2470,410,.42)
+      for(let i=0;i<7;i++)knock(5.84+i*.067,222+i*52,.17)
+      break
     case 'nursery':
       title=6.06;off=7.33
       for(let j=0;j<4;j++)voice(.12+j*.73,.14,1030,1030,.12,'sine')
@@ -267,9 +386,11 @@ export function playFoley(ctx:BaseAudioContext,destination:AudioNode,kind:Foley,
       knock(hit,184)
       break
   }
-  voice(title-.34,.39,250,2450,.28,'noise',.24)
-  knock(title,117,.52)
-  ring(title+.06,1255,.082)
+  if(kind!=='choir'){
+    voice(title-.34,.39,250,2450,.28,'noise',.24)
+    knock(title,117,.52)
+    ring(title+.06,1255,.082)
+  }
   voice(off,.16,520,71,.1,'triangle')
   return ()=>{
     out.disconnect()
