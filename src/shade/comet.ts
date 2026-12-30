@@ -37,10 +37,12 @@ export function comet(scene:T.Scene,reduced:boolean){
         float wave=sin(phase+age*17.+sin(age*11.-phase*.57));
         float curl=x+.27*wave*age;
         float streak=exp(-abs(curl-.21*sin(age*29.+phase))*24.);
-        float core=exp(-abs(curl)*5.);
-        float veil=1.-smoothstep(.18,1.,abs(x));
-        vec3 c=mix(fire*.42,fire*1.6,veil)+vec3(1.,.87,.54)*(core+.48*streak);
-        float a=veil*(.43+core+.45*streak)*(1.-smoothstep(.09,1.,age));
+        float core=exp(-abs(curl)*7.);
+        float veil=1.-smoothstep(.49,1.,abs(x));
+        float vein=exp(-abs(curl+.32+.07*wave)*32.);
+        vec3 c=fire*(.08+1.72*core+.85*vein)+vec3(1.,.87,.54)*(core*core+.68*streak);
+        float a=veil*(.68+core+.55*streak)*(1.-smoothstep(.28,1.,age));
+        a*=smoothstep(0.,.1,age);
         gl_FragColor=vec4(c,min(.95,a));
         #include <colorspace_fragment>
       }`,
@@ -69,7 +71,7 @@ export function comet(scene:T.Scene,reduced:boolean){
         length=Math.min(count,length+1)
       }
       if(length<2)return
-      const span=HZ*(f.cleanExit?.55:.34)
+      const span=HZ*(f.cleanExit?.68:.34)
       let n=0
       for(;n<length;n++){
         const i=(head-n+count)%count

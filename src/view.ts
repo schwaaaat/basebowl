@@ -184,7 +184,13 @@ export function createView(host:HTMLElement){
               const soar=T.MathUtils.smoothstep(Math.hypot(b.x,b.z),12,56)
               position.set(T.MathUtils.lerp(-2.4,b.x*.16,soar),T.MathUtils.lerp(4.2,6.6,soar),T.MathUtils.lerp(6.8,-4.5,soar))
               // See the side of the arc instead of looking up its tail.
-              if(!reduced)position.x-=Math.sign(b.x||1)*T.MathUtils.smoothstep(Math.hypot(b.x,b.z),10,42)*15
+              if(!reduced && !low){
+                const side=T.MathUtils.smoothstep(Math.hypot(b.x,b.z),10,42)
+                // Keep above the dugout roofs on either foul line.
+                position.x-=Math.sign(b.x||1)*side*15
+                position.y-=side*1.5
+                position.z-=side*5
+              }
             }
           } else {
             // Lead by roughly one smoothing interval. Follow the arc before the fence ruling.
