@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { LEVELS, type Frame, type Level, type PitchPlan, type Swing } from '../src/contracts'
 import { contactTickFor, createSimulation, initEngine, powerAtTick } from '../src/engine'
-import { ARROW_PLATEAU_TICKS, effectiveOffset, releaseTickFor, stripForReleaseOffset } from '../src/laneTiming'
+import { ARROW_PLATEAU_TICKS, computeReleaseVisual, effectiveOffset, platePaint, releaseTickFor, stripForReleaseOffset } from '../src/laneTiming'
 import { decide } from '../src/defense'
 import { resolve } from '../src/rules'
 
@@ -58,22 +58,6 @@ test('a swing is judged on the picture the player acted on',()=>{
   }
 })
 
-test('the bright part of every band reaches its own rack at every level, straight or bending',()=>{
-  for(const level of levels) for(const plan of [pitch(level),pitch(level,{stuff:'curve',aimX:-.3,breakX:.38})]){
-    const ct = contactTickFor(12,plan.speed), plate = swing(3001,plan,1,()=>true).plate!
-    let good = 0, all = 0
-    for(const [i,lane] of [-18,0,18].entries()) for(let t=ct-34;t<=ct+34;t++){
-      const offset = effectiveOffset(t-ct,plate)
-      if(Math.abs(offset-lane)>plate.pockets![i] || Math.abs(offset)>24) continue
-      for(const seed of [3001,3260]){
-        all++
-        good += Number(swing(seed,plan,t,f=>!!f.base).base===2-lane/18)
-      }
-    }
-    assert.ok(all>=40 && good>=.97*all,`${LEVELS[level]} ${plan.stuff}: ${good} of ${all}`)
-  }
-})
-
 test('good timing clears the rack and the whole painted diamond leaves the yard',()=>{
   for(const level of levels){
     const plan = pitch(level), ct = contactTickFor(12,plan.speed), plate = swing(3001,plan,1,()=>true).plate!
@@ -96,4 +80,41 @@ test('drives to second flatten the pitcher now and then, and rarely for good',()
   }
   assert.ok(hits>=15 && hits<=70,`${hits} hit`)
   assert.ok(fatal>=1 && fatal<=20,`${fatal} fatal`)
+})
+
+test('every lit tick goes where the light says, and the arrow points there',()=>{
+  const lit = ['3B','HR','2B','HR','1B']
+  for(const level of levels) for(const plan of [pitch(level),pitch(level,{stuff:'curve',aimX:-.3,breakX:.38})]){
+    const ct = contactTickFor(12,plan.speed), plate = swing(3001,plan,1,()=>true).plate!
+    for(const seed of [3001,3260]) for(let t=ct-30;t<=ct+30;t++){
+      const v = computeReleaseVisual(t-1,ct,plate)
+      if(!v.inWindow) continue
+      const where = `${LEVELS[level]} ${plan.stuff}, seed ${seed}, ${v.releaseOffset.toFixed(2)} ticks`
+      const hit = swing(seed,plan,t,f=>f.tick>=t).ballVel!, yaw = Math.atan2(-hit.x,-hit.z)
+      const f = swing(seed,plan,t,f=>!!f.base), got = f.play?.result==='homer' ? 'HR' : f.base ? f.base+'B' : f.play?.result
+      assert.equal(got,lit[v.strip],where)
+      assert.ok(Math.abs(yaw-v.fanYaw)<8*Math.PI/180,`${where}: the arrow is ${((yaw-v.fanYaw)*180/Math.PI).toFixed(1)} degrees off`)
+    }
+  }
+})
+
+test('the painted band stays under the ball at every pitch speed',()=>{
+  // Seeds up to 1000 are the old house pitch and never get a pitcher's plate.
+  for(const speed of [.72,.86,.95,1.05,1.14,1.22,1.3]) for(const more of [{},{stuff:'curve',aimX:-.3,breakX:.38}] as const){
+    const input:Swing = {seed:3001,plan:pitch(2,{speed,...more}),weight:12,holdTick:0,releaseTick:null}
+    const sim = createSimulation(3001,{decide,resolve},input), contact = sim.frame.contactTick!, plate = sim.frame.plate
+    assert.ok(plate)
+    const paint = platePaint(contact,plate)
+    let seen = 0
+    while(sim.frame.tick<contact+18){
+      sim.step(input)
+      const v = computeReleaseVisual(sim.frame.tick-1,contact,plate)
+      if(Math.abs(v.releaseOffset)>18) continue
+      seen++
+      const gap = paint.shift+v.plateZ*paint.scale-sim.frame.ball.z
+      assert.ok(Math.abs(gap)<.14,`speed ${speed}, ${v.releaseOffset.toFixed(1)} ticks: ${(gap*100).toFixed(0)} cm off the ball`)
+    }
+    assert.ok(seen>30)
+    sim.dispose()
+  }
 })

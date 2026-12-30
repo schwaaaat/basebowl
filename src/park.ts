@@ -38,7 +38,7 @@ import { createRunnerActor } from './runnerActor'
 import { createBatterActor } from './batterActor'
 import { createPitcherActor } from './pitcherActor'
 import { createParkEffects } from './parkEffects'
-import {
+import { platePaint,
   ARROW_PLATEAU_TICKS,
   ARROW_TARGET_Z,
   RACK_SPACING,
@@ -1115,8 +1115,9 @@ export function createPark(low: boolean): Park {
     const ct = contactTickOpt ?? CONTACT
     const revealEnd = Math.max(44, Math.min(rv.arrowTick - 6, ct - 48))
     const reveal = plate && frameTick > 0 ? T.MathUtils.smootherstep(frameTick, 18, revealEnd) : 0
-    const goalShiftZ = plate ? clamp(plate.shift * (14 / ct), -2.4, 2.4) * reveal : 0
-    const goalScaleZ = plate ? T.MathUtils.lerp(1, clamp(plate.scale, 0.45, 1.55), reveal) : 1
+    const paint = platePaint(ct, plate)
+    const goalShiftZ = paint.shift * reveal
+    const goalScaleZ = plate ? T.MathUtils.lerp(1, paint.scale, reveal) : 1
     if (dt > 0 && frameTick > 0) {
       const k = 1 - Math.exp(-dt * 18)
       plateShiftZ += (goalShiftZ - plateShiftZ) * k

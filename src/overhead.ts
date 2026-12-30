@@ -1,6 +1,6 @@
-import {BASES,FENCE,center,type BoardState,type Frame,type Inning,type PitcherLook,type PitchPreview,type Stakes} from './contracts'
+import {BASES,CONTACT,FENCE,center,type BoardState,type Frame,type Inning,type PitcherLook,type PitchPreview,type Stakes} from './contracts'
 import {timingColors,timingStops} from '../art/textures'
-import {computeReleaseVisual,ARROW_PLATEAU_TICKS} from './laneTiming'
+import {computeReleaseVisual,platePaint,ARROW_PLATEAU_TICKS} from './laneTiming'
 import {allBleacherSeats} from './bleachers'
 import {sampleLaneCurve} from './swipe'
 
@@ -57,7 +57,8 @@ export function followPlay(){
 // Draw the same two physical targets as the park, using the actual ball
 // position. The arrows and bands stay put when the ball weight changes.
 function paintLane(g:CanvasRenderingContext2D,f:Frame,scale:number){
-  const timing=computeReleaseVisual(f.tick,f.contactTick)
+  const timing=computeReleaseVisual(f.tick,f.contactTick,f.plate,f.arrowTick)
+  const paint=platePaint(f.contactTick??CONTACT,f.plate),at=(z:number)=>paint.shift+z*paint.scale
   const z=timing.plateZ,aim=f.powerLocked!==undefined || timing.arrowDelta>12
   g.save()
   g.globalAlpha=aim?.46:1
@@ -75,7 +76,7 @@ function paintLane(g:CanvasRenderingContext2D,f:Frame,scale:number){
     const color='#'+timingColors[i].toString(16).padStart(6,'0')
     const hot=z>=start && z<end
     g.fillStyle=color
-    g.fillRect(-1.2,start,2.4,end-start)
+    g.fillRect(-1.2,at(start),2.4,at(end)-at(start))
     const tabH=Math.max(.61,12/scale),cy=(i-2)*tabH
     if(!hot)g.fillStyle='#101f32'
     g.fillRect(1.42,cy-tabH/2,1.45,tabH)
@@ -84,8 +85,8 @@ function paintLane(g:CanvasRenderingContext2D,f:Frame,scale:number){
     g.fillText(label,2.14,cy,1.35)
   }
   if(aim){
-    g.fillStyle='#101f32';g.fillRect(-1.24,z-.09,2.58,.18)
-    g.fillStyle='#fff';g.fillRect(-1.24,z-.045,2.58,.09)
+    g.fillStyle='#101f32';g.fillRect(-1.24,at(z)-.09,2.58,.18)
+    g.fillStyle='#fff';g.fillRect(-1.24,at(z)-.045,2.58,.09)
   }
   g.restore()
 }

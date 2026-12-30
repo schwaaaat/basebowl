@@ -150,11 +150,11 @@ function pocketAngle(frame:Frame,target:Vec,u:number,variation:number){
 }
 
 /**
- * The player's swing is the same off every arm. Six ticks either side of a base meet its rack squarely, and a
- * diamond is two either side, which is exactly the gold that is painted. Pitchers are harder because of what
+ * The player's swing is the same off every arm. Seven ticks either side of a base reach its rack, and a diamond is
+ * two either side, which is exactly what is painted. Every lit tick goes where the light says. Pitchers are harder because of what
  * they throw, never because the target got smaller.
  */
-export const SQUARE = 6
+export const SQUARE = 7
 export const DIAMOND = 2
 /**
  * Where a drive meets each rack, in radians off the head pin: third, second, first. Dead on the head pin splits
@@ -180,7 +180,7 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
   // be fractional, so use the same inclusive diamond as the visual.
   const diamondError = Math.abs(Math.abs(offset)-9)
   const diamond = diamondError<=(own ? DIAMOND : 1)
-  const edge = batting && (own ? Math.abs(error)>SQUARE && !diamond : frame.plan ? Math.abs(error)>BAND && !diamond : Math.abs(error)===BAND+1)
+  const edge = batting && !own && (frame.plan ? Math.abs(error)>BAND && !diamond : Math.abs(error)===BAND+1)
   const gap = frame.plan ? diamond : Math.abs(error)>BAND && !edge
   const weight = frame.weight??12, profile = weights[weight], power = frame.lean
   const target = center((2-lane) as Base), pocket = POCKET[clamp(lane,-1,1)+1]
@@ -198,7 +198,7 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
     : gap ? (batAngle(CONTACT+offset)-lane*Math.PI/4)*(.55+.05*Math.abs(error))
     : edge ? Math.sign(error)*Math.atan2(2,distance(frame.ball,target)+.82)
     // The middle of a band is forgiving and only its edges leave pins.
-    : own ? pocket.at+(error<0?-pocket.early:pocket.late)*(Math.abs(error)/SQUARE)**1.7
+    : own ? pocket.at+(error<0?-pocket.early:pocket.late)*Math.min(1,Math.abs(error)/SQUARE)**1.7
     : error*(lane===0?.0045:offset>SIDE?.0035:.0065)
   // A loaded swing through the barrel adds up to 2.4 m/s and holds the
   // same lateral spread at the distant rack. Quick swings keep their drive.
@@ -231,7 +231,8 @@ function liveLaunch(frame:Frame, offset:number, variation:number, carryZone:Pitc
   const transfer = frame.plan && !own ? (gap?.82*barrel:(1-.20*glancing-.54*tip)*(rim+(barrel-rim)*square)) : 1
   const speed = homer ? 30*profile.exit
     : (drive+2.4*square)*(1-.025*Math.abs(error))*carry*flight[weight].drive*transfer
-  const lift = edge ? 0 : Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*power*profile.loft*19
+  // Off a real arm, only the diamond gets under it. A lit rack is always a drive along the lane.
+  const lift = edge || own && !gap ? 0 : Math.max(0,1-Math.abs(Math.abs(offset)-9)/3)*power*profile.loft*19
   return {x:Math.sin(angle)*speed,y:homer?flight[weight].rise*(21.5+variation):lift,z:-Math.cos(angle)*speed}
 }
 

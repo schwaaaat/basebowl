@@ -96,6 +96,16 @@ export function plateZForReleaseOffset(offset: number, plate?: Plate): number {
   return Math.sign(releaseOffset)*z
 }
 
+/**
+ * Where the painted plate goes for this pitch, in metres. The paint was drawn for the house ball, which rolls 14 m in
+ * CONTACT ticks. A quicker ball covers more lane per tick, so its bands spread by the same amount and stay under it.
+ */
+export function platePaint(contactTick: number, plate?: Plate): { shift: number; scale: number } {
+  return plate
+    ? { shift: clamp(plate.shift * 14 / contactTick, -2.4, 2.4), scale: clamp(plate.scale * CONTACT / contactTick, .45, 1.6) }
+    : { shift: 0, scale: 1 }
+}
+
 /** The lock uses the current tick. Release takes effect on the next tick. */
 export function computeReleaseVisual(tick: number, contactTick?: number, plate?: Plate, crossingTick?: number): ReleaseVisual {
   const ct = contactTick ?? CONTACT
@@ -107,7 +117,10 @@ export function computeReleaseVisual(tick: number, contactTick?: number, plate?:
   const targetBase: Base | null =
     !inWindow || isHomerGap ? null : strip === 0 ? 3 : strip === 2 ? 2 : 1
   const plateZ = plateZForReleaseOffset(raw, plate)
-  const fanYaw = -(Math.PI / 4) * clamp(releaseOffset / RACK_SPACING, -1.34, 1.34)
+  // Off a real pitcher a whole band goes to its rack, so the arrow holds on that rack instead of sweeping past it.
+  const fanYaw = plate?.diamond && !(strip === 1 || strip === 3)
+    ? (strip === 0 ? 1 : strip === 2 ? 0 : -1) * Math.PI / 4
+    : -(Math.PI / 4) * clamp(releaseOffset / RACK_SPACING, -1.34, 1.34)
   const arrowTick = crossingTick ?? Math.round((ct * ARROW_BASE_TICK) / CONTACT)
   const arrowDelta = tick - arrowTick
   const arrowZ = ARROW_TARGET_Z + arrowDelta * (14 / CONTACT)
