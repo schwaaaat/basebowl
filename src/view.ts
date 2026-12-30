@@ -1,6 +1,7 @@
 import * as T from 'three'
 import {maplePass} from './maple'
 import {liveResin} from './shade/resin'
+import {broadcast} from './shade/broadcast'
 import {strike, closeRace} from './impact'
 import { center,CONTACT,type BallWeight,type Base,type BoardState,type Frame,type Inning,type Park,type PitchPreview } from './contracts'
 import { sampleLaneCurve } from './swipe'
@@ -20,12 +21,14 @@ export function createView(host:HTMLElement){
   const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches
   const resin=low?undefined:liveResin(park.scene,reduced)
   let previewWeight:BallWeight|undefined,boardWeight:BallWeight=12
-  const maple=low?undefined:maplePass(renderer,park.scene)
+  const grade=low?undefined:broadcast(renderer,park.scene,reduced)
+  const maple=low?undefined:maplePass(renderer,park.scene,grade?.sweep)
   window.addEventListener('pagehide',e=>{
     if(e.persisted)return
     window.removeEventListener('resize',resize)
     maple?.dispose()
     resin?.dispose()
+    grade?.dispose()
     park.dispose()
     renderer.dispose()
   })
@@ -81,6 +84,7 @@ export function createView(host:HTMLElement){
     },
     update(f:Frame){
       follow.update(f)
+      grade?.update(f)
       if(f.tick===0){force=0;jolt=0;sprintFov=0;lastTick=-1;aftermath=fovKick=push=0;loft=false}
       const contact=f.events.find(e=>e.kind==='contact')
       if(contact){
@@ -260,7 +264,8 @@ export function createView(host:HTMLElement){
       if(f.play)park.aftermath(f,aftermath+=dt)
       resin?.draw(f,previewWeight??f.weight??boardWeight)
       maple?.draw(f,camera)
-      renderer.render(park.scene,camera)
+      if(grade)grade.draw(camera,dt)
+      else renderer.render(park.scene,camera)
     }
   }
 }

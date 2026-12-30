@@ -4,7 +4,7 @@ import type {Frame} from './contracts'
 // Render just the moving objects reflected across the plane of the boards.
 // Same camera and projection (including mobile view offset), two unlit draws.
 // Blur predominantly along the boards so the reflection breaks up in the oil.
-export function maplePass(renderer:T.WebGLRenderer,scene:T.Scene){
+export function maplePass(renderer:T.WebGLRenderer,scene:T.Scene,sweep=new T.Vector2()){
   const lane=scene.getObjectByName('Pitch maple') as T.Mesh<T.BufferGeometry,T.MeshStandardMaterial>
   const decks=scene.getObjectByName('Rack maple') as T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>
   const pins=scene.getObjectByName('Live pins') as T.InstancedMesh<T.BufferGeometry,T.MeshStandardMaterial>
@@ -35,6 +35,7 @@ export function maplePass(renderer:T.WebGLRenderer,scene:T.Scene){
     material.onBeforeCompile=(shader,render)=>{
       compile(shader,render)
       Object.assign(shader.uniforms,{
+        impactSweep:{value:sweep},
         mirrorImage:{value:target.texture},drawingSize:{value:size},oilTrack:{value:track},pitchLine:{value:path},
       })
       shader.vertexShader='varying vec3 boardPosition;\n'+shader.vertexShader.replace('#include <project_vertex>',`
@@ -51,6 +52,7 @@ export function maplePass(renderer:T.WebGLRenderer,scene:T.Scene){
         uniform vec2 drawingSize;
         uniform vec3 oilTrack;
         uniform vec2 pitchLine;
+        uniform vec2 impactSweep;
       `+shader.fragmentShader.replace('#include <opaque_fragment>',`
         vec2 uvMirror=gl_FragCoord.xy/drawingSize;
         float crossGrain=boardPosition.x;
@@ -72,6 +74,8 @@ export function maplePass(renderer:T.WebGLRenderer,scene:T.Scene){
         float rail=1.-smoothstep(.0,.045,abs(skid-.13));
         outgoingLight+=wet*(.64+.17*fibre)*rail*vec3(.42,.31,.16);
         outgoingLight*=1.-wet*.18*(1.-smoothstep(.1,.16,skid));
+        float rake=abs(boardPosition.z+impactSweep.y+.26*crossGrain);
+        outgoingLight+=impactSweep.x*vec3(1.,.72,.32)*exp(-rake*.78)*(.64+.22*fibre);
         #include <opaque_fragment>
       `)
     }
