@@ -619,12 +619,13 @@ export type StadiumHandles = {
   caps: T.InstancedMesh
   pennants: T.Mesh[]
   scoreboardLampMesh: T.InstancedMesh
+  sbFace: T.Mesh
   gutterGlowLeft: T.MeshBasicMaterial
   gutterGlowRight: T.MeshBasicMaterial
   lights: FloodlightRig
   setDeadFans: (seats: ReadonlySet<number> | readonly number[]) => void
   hitFan: (seat:number,tick:number) => void
-  updateCrowd: (energy: number, tick: number) => void
+  updateCrowd: (energy: number, tick: number, tension?: number) => void
 }
 
 /**
@@ -1295,16 +1296,18 @@ export function buildStadium(
     joint.updateMatrix()
     mesh.setMatrixAt(i,joint.matrix.premultiply(dummy.matrix))
   }
-  const pose = (i:number,age:number,hop=0,duck=0) => {
+  const pose = (i:number,age:number,hop=0,duck=0,stand=0,clap=0) => {
     const s=seats[i], p=s.pos, dead=fallen[i]!==0
     const sign=i%3===1 ? -1 : 1
     const u=dead ? Math.min(1,Math.max(0,age)/.57) : 0
     const arc=4*u*(1-u)
     const rebound=dead && age>.57 && age<.79 ? Math.sin((age-.57)*Math.PI/.22) : 0
     const yaw=s.theta+Math.PI+sign*u*(.38+i%5*.19)
-    const roll=dead ? -u*(1.57+(i%4===1 && !reduced ? Math.PI*2 : 0))-.19*rebound : duck*.75
+    const standLift = dead ? 0 : stand * .46 * (1 - duck)
+    const standLean = dead ? 0 : stand * .13 * (1 - duck)
+    const roll=dead ? -u*(1.57+(i%4===1 && !reduced ? Math.PI*2 : 0))-.19*rebound : duck*.75 + standLean
     const offset=sign*(.21*u+.25*arc)
-    dummy.position.set(p.x+offset*Math.cos(s.theta),p.y+hop-.075*u+arc*(.76+i%4*.135)+.135*rebound-duck*.14,p.z-offset*Math.sin(s.theta))
+    dummy.position.set(p.x+offset*Math.cos(s.theta),p.y+standLift+hop-.075*u+arc*(.76+i%4*.135)+.135*rebound-duck*.14,p.z-offset*Math.sin(s.theta))
     dummy.rotation.set(roll,yaw,dead ? arc*sign*.95 : shove[i]*duck*.65,'YXZ')
     dummy.scale.setScalar(1)
     dummy.updateMatrix()
@@ -1313,7 +1316,7 @@ export function buildStadium(
     mount(features,i,0,0,0)
     if(dead)hats.setMatrixAt(i,hidden)
     else mount(hats,i,0,.409,0)
-    const reach=dead ? 1.1+arc*1.4+sign*.39 : .16+hop*5+duck*2.6
+    const reach=dead ? 1.1+arc*1.4+sign*.39 : .16+hop*5+duck*2.6+stand*(.92+.58*clap)*(1-duck)
     mount(arms,i*2,-.22,.175,0,-reach)
     mount(arms,i*2+1,.22,.175,0,reach+sign*.14)
     if(dead){
@@ -1325,15 +1328,17 @@ export function buildStadium(
     }else litter.setMatrixAt(i,hidden)
   }
   const hidden=new T.Matrix4().makeScale(0,0,0)
+  const standThresh=new Float32Array(crowdCount)
   const uploadFans = () => { for(const mesh of rig)mesh.instanceMatrix.needsUpdate=true }
   for (let i=0;i<crowdCount;i++) {
     crowd.setColorAt(i,tint.setHex(shirt[(Math.imul(i+17,2654435761)>>>12)%shirt.length]))
     heads.setColorAt(i,tint.setHex(skin[i%4]))
     hats.setColorAt(i,tint.setHex([0xd53436,0x1d3d70,0xf6cf53,0x263345,0xf7e4cc][(i*17+(i>>3))%5]))
+    standThresh[i]=.12+((Math.imul(i+7,2654435761)>>>16)/65536)*.72
     pose(i,0)
   }
   uploadFans()
-  let lastStep = -1, lastEnergy = -1, activeUntil = -1
+  let lastStep = -1, lastEnergy = -1, lastTension = -1, activeUntil = -1
   const hitFan = (i:number,tick:number) => {
     fallen[i]=1
     if(reduced){pose(i,1);uploadFans();return}
@@ -1360,22 +1365,27 @@ export function buildStadium(
     lastStep=-1
   }
 
-  const updateCrowd = (energy: number, tick: number) => {
+  const updateCrowd = (energy: number, tick: number, tension = 0) => {
     if(reduced)energy=0
-    const step=energy>0 || activeUntil>=0 ? tick : 0
-    if(step===lastStep && energy===lastEnergy)return
+    const clampedTension=Math.max(0,Math.min(1,tension))
+    const step=energy>0 || activeUntil>=0 || (!reduced && clampedTension>0.12) ? tick : 0
+    if(step===lastStep && energy===lastEnergy && Math.abs(clampedTension-lastTension)<0.004)return
     lastStep=step
     lastEnergy=energy
+    lastTension=clampedTension
     for(let i=0;i<crowdCount;i++){
       if(fallen[i]){
         if(Number.isFinite(struckAt[i]))pose(i,(tick-struckAt[i])/120)
         continue
       }
       const s=seats[i]
+      const stand=clampedTension>0.01 ? T.MathUtils.smoothstep(clampedTension,standThresh[i]-.14,standThresh[i]+.14) : 0
+      const clap=!reduced && stand>0 ? .5+.5*Math.sin(step*.16+i*1.3) : stand*.5
       const wave=Math.max(0,Math.sin(step*.098-s.theta*7+i%7*.29))
+      const tenseHop=!reduced && stand>0 ? stand*(.03+.05*Math.max(0,Math.sin(step*.14+i*.7))) : 0
       const t=(step-panicAt[i])/120
       const duck=t>0 && t<1.24 ? Math.min(1,t*12,(1.24-t)*2.4) : 0
-      pose(i,0,wave*wave*energy*.34*(1-duck),duck)
+      pose(i,0,(wave*wave*energy*.34+tenseHop)*(1-duck),duck,stand,clap)
     }
     if(tick>activeUntil)activeUntil=-1
     uploadFans()
@@ -1474,5 +1484,5 @@ export function buildStadium(
     scene.add(mastInst)
   }
 
-  return { hitFan, setDeadFans, lights, deckLights, caps, pennants, scoreboardLampMesh, gutterGlowLeft, gutterGlowRight, updateCrowd }
+  return { hitFan, setDeadFans, lights, deckLights, caps, pennants, scoreboardLampMesh, sbFace, gutterGlowLeft, gutterGlowRight, updateCrowd }
 }

@@ -15,8 +15,10 @@ import {
   type BoardState,
   type Frame,
   type Inning,
+  type LineScore,
   type Park,
   type Pin,
+  type Stakes,
   type Vec,
 } from './contracts'
 import {
@@ -99,6 +101,292 @@ const DIAMOND_PATH: readonly [number, number][] = [
 
 function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v
+}
+
+/** Draws a full multi-inning ballpark line score onto the jumbotron when BoardState.line is present. */
+function createLineScoreSurface(reg: ArtRegistry): {
+  texture?: T.CanvasTexture
+  draw: (board: BoardState, line: LineScore, standingMask: number) => void
+} {
+  if (typeof document === 'undefined') return { draw: () => {} }
+  const canvas = document.createElement('canvas')
+  canvas.width = 512
+  canvas.height = 256
+  const ctx = canvas.getContext('2d')
+  if (!ctx) return { draw: () => {} }
+  const texture = new T.CanvasTexture(canvas)
+  texture.colorSpace = T.SRGBColorSpace
+  texture.anisotropy = 4
+  reg.tex(texture)
+
+  const sum = (arr: readonly number[]) => {
+    let total = 0
+    for (let i = 0; i < arr.length; i++) total += arr[i] || 0
+    return total
+  }
+
+  const draw = (board: BoardState, line: LineScore, standingMask: number): void => {
+    ctx.fillStyle = '#08151d'
+    ctx.fillRect(0, 0, 512, 256)
+
+    // Matching antique-brass double bezel
+    ctx.strokeStyle = '#f2cc6c'
+    ctx.lineWidth = 6
+    ctx.strokeRect(8, 8, 496, 240)
+    ctx.strokeStyle = '#3c6e68'
+    ctx.lineWidth = 1.6
+    ctx.strokeRect(15, 15, 482, 226)
+
+    // Header bar: matchup + current half-inning indicator + batter number
+    const hdr = ctx.createLinearGradient(20, 20, 492, 60)
+    hdr.addColorStop(0, '#0f2f2b')
+    hdr.addColorStop(0.5, '#17443d')
+    hdr.addColorStop(1, '#0f2f2b')
+    ctx.fillStyle = hdr
+    ctx.fillRect(20, 20, 472, 40)
+
+    const halfMark = line.half === 'top' ? '▲ TOP' : '▼ BOT'
+    ctx.fillStyle = '#ffd54a'
+    ctx.fillRect(26, 26, 118, 28)
+    ctx.fillStyle = '#091820'
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = 'bold 17px Impact, "Arial Narrow", sans-serif'
+    ctx.fillText(`${halfMark} ${line.inning}`, 85, 41)
+
+    ctx.textAlign = 'left'
+    ctx.fillStyle = '#fff5d6'
+    ctx.font = 'bold 17px "Courier New", monospace'
+    const headerNote = board.headline?.trim()
+      ? board.headline.trim().toUpperCase()
+      : `${line.away.toUpperCase()} AT ${line.home.toUpperCase()}`
+    ctx.fillText(headerNote, 156, 41, 210)
+
+    const batterLabel = 'BATTER #' + String(Math.max(1, board.batter)).padStart(2, '0')
+    ctx.textAlign = 'right'
+    ctx.font = 'bold 16px "Courier New", monospace'
+    ctx.fillStyle = '#ffe58a'
+    ctx.fillText(batterLabel, 480, 41)
+
+    // Left wing: live 10-pin rack status LED matrix
+    ctx.fillStyle = '#050e14'
+    ctx.fillRect(22, 66, 90, 120)
+    ctx.strokeStyle = '#386360'
+    ctx.lineWidth = 2
+    ctx.strokeRect(22, 66, 90, 120)
+    let pinIdx = 0
+    for (let row = 0; row < 4; row++) {
+      for (let j = 0; j <= row; j++) {
+        const up = (standingMask & (1 << pinIdx)) !== 0
+        const px = 67 + (j - row / 2) * 18.5
+        const py = 158 - row * 21
+        ctx.beginPath()
+        ctx.arc(px, py, up ? 6.2 : 4.2, 0, Math.PI * 2)
+        ctx.fillStyle = up ? '#fff9e6' : '#223340'
+        ctx.fill()
+        if (up) {
+          ctx.strokeStyle = '#e62a38'
+          ctx.lineWidth = 1.8
+          ctx.stroke()
+        }
+        pinIdx++
+      }
+    }
+    ctx.fillStyle = '#9ec6be'
+    ctx.textAlign = 'center'
+    ctx.font = 'bold 11px system-ui, sans-serif'
+    ctx.fillText('PIN DECK', 67, 178)
+
+    // Main Line Score Grid (x = 120..490, y = 66..186)
+    const gx = 120
+    const gy = 66
+    const gw = 370
+    const gh = 120
+    ctx.fillStyle = '#050f16'
+    ctx.fillRect(gx, gy, gw, gh)
+    ctx.strokeStyle = '#4a7a74'
+    ctx.lineWidth = 2
+    ctx.strokeRect(gx, gy, gw, gh)
+
+    const totalCols = Math.max(1, line.innings, line.awayRuns.length, line.homeRuns.length, line.inning)
+    const maxVisibleCols = 9
+    const startInning = Math.max(1, totalCols - maxVisibleCols + 1)
+    const cols = Math.min(totalCols, maxVisibleCols)
+
+    const teamColW = 92
+    const runColW = 48
+    const innAreaW = gw - teamColW - runColW
+    const colW = innAreaW / cols
+    const hdrH = 28
+    const rowH = (gh - hdrH) / 2
+
+    // Column header strip
+    ctx.fillStyle = '#0f2834'
+    ctx.fillRect(gx + 1, gy + 1, gw - 2, hdrH - 1)
+    ctx.fillStyle = '#ffd54a'
+    ctx.fillRect(gx + teamColW + innAreaW, gy + 1, runColW - 1, hdrH - 1)
+
+    ctx.textAlign = 'center'
+    ctx.textBaseline = 'middle'
+    ctx.font = 'bold 13px system-ui, sans-serif'
+    ctx.fillStyle = '#9ec6be'
+    ctx.fillText('CLUB', gx + teamColW * 0.5, gy + hdrH * 0.52)
+
+    for (let c = 0; c < cols; c++) {
+      const innNum = startInning + c
+      const cx = gx + teamColW + c * colW
+      const isCurInn = innNum === line.inning
+      if (isCurInn) {
+        ctx.fillStyle = 'rgba(255, 213, 74, 0.22)'
+        ctx.fillRect(cx, gy + 1, colW, hdrH - 1)
+      }
+      ctx.fillStyle = isCurInn ? '#ffe875' : '#cfe5e8'
+      ctx.font = 'bold 15px "Courier New", monospace'
+      ctx.fillText(String(innNum), cx + colW * 0.5, gy + hdrH * 0.54)
+    }
+    ctx.fillStyle = '#091820'
+    ctx.font = 'bold 16px Impact, "Arial Narrow", sans-serif'
+    ctx.fillText('R', gx + teamColW + innAreaW + runColW * 0.5, gy + hdrH * 0.54)
+
+    // Two team rows (0 = away / top, 1 = home / bottom)
+    const teams: { name: string; runs: readonly number[]; active: boolean }[] = [
+      { name: line.away.toUpperCase(), runs: line.awayRuns, active: line.half === 'top' },
+      { name: line.home.toUpperCase(), runs: line.homeRuns, active: line.half === 'bottom' },
+    ]
+    for (let r = 0; r < 2; r++) {
+      const team = teams[r]
+      const ry = gy + hdrH + r * rowH
+
+      // Subtle alternating row tint & active-batting highlight
+      ctx.fillStyle = team.active ? '#102a36' : r === 0 ? '#071620' : '#091b26'
+      ctx.fillRect(gx + 1, ry, gw - 2, rowH - 1)
+
+      // Horizontal row divider
+      ctx.strokeStyle = '#254752'
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.moveTo(gx, ry)
+      ctx.lineTo(gx + gw, ry)
+      ctx.stroke()
+
+      // Active half-inning triangle indicator beside team name
+      if (team.active) {
+        ctx.fillStyle = '#ffd54a'
+        ctx.beginPath()
+        ctx.moveTo(gx + 8, ry + rowH * 0.5 - 7)
+        ctx.lineTo(gx + 19, ry + rowH * 0.5)
+        ctx.lineTo(gx + 8, ry + rowH * 0.5 + 7)
+        ctx.closePath()
+        ctx.fill()
+      }
+
+      ctx.textAlign = 'left'
+      ctx.font = 'bold 19px Impact, "Arial Narrow", sans-serif'
+      ctx.fillStyle = team.active ? '#ffe875' : '#e0f0f2'
+      ctx.fillText(team.name, gx + 23, ry + rowH * 0.54, teamColW - 26)
+
+      // Inning run cells
+      for (let c = 0; c < cols; c++) {
+        const innNum = startInning + c
+        const idx = innNum - 1
+        const cx = gx + teamColW + c * colW
+        const isCurrentCell = team.active && innNum === line.inning
+
+        // Vertical column divider
+        ctx.strokeStyle = '#1b3844'
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(cx, gy + hdrH)
+        ctx.lineTo(cx, gy + gh)
+        ctx.stroke()
+
+        if (isCurrentCell) {
+          ctx.fillStyle = 'rgba(255, 213, 74, 0.24)'
+          ctx.fillRect(cx + 1, ry + 1, colW - 2, rowH - 2)
+          ctx.strokeStyle = '#ffd54a'
+          ctx.lineWidth = 2.4
+          ctx.strokeRect(cx + 2, ry + 2, colW - 4, rowH - 4)
+        }
+
+        const hasVal = idx < team.runs.length
+        const val = hasVal ? team.runs[idx] : undefined
+        const label =
+          val !== undefined
+            ? String(val)
+            : isCurrentCell
+              ? String(board.runs)
+              : innNum < line.inning || (innNum === line.inning && r === 0 && line.half === 'bottom')
+                ? '0'
+                : '·'
+
+        ctx.textAlign = 'center'
+        ctx.font = cols > 6 ? 'bold 20px "Courier New", monospace' : 'bold 24px "Courier New", monospace'
+        ctx.fillStyle = isCurrentCell
+          ? '#fff8c4'
+          : val !== undefined && val > 0
+            ? '#8affbe'
+            : label === '·'
+              ? '#365460'
+              : '#c9e0e3'
+        ctx.fillText(label, cx + colW * 0.5, ry + rowH * 0.55, colW - 4)
+      }
+
+      // Total R column
+      const rx = gx + teamColW + innAreaW
+      ctx.fillStyle = team.active ? '#1d3524' : '#0a1f28'
+      ctx.fillRect(rx, ry + 1, runColW - 1, rowH - 2)
+      ctx.strokeStyle = '#f2cc6c'
+      ctx.lineWidth = 1.6
+      ctx.beginPath()
+      ctx.moveTo(rx, gy + hdrH)
+      ctx.lineTo(rx, gy + gh)
+      ctx.stroke()
+
+      const totalRuns = sum(team.runs)
+      ctx.textAlign = 'center'
+      ctx.font = 'bold 28px Impact, "Arial Narrow", sans-serif'
+      ctx.fillStyle = team.active ? '#ffe875' : '#fffce6'
+      ctx.fillText(String(totalRuns), rx + runColW * 0.5, ry + rowH * 0.55, runColW - 6)
+    }
+
+    // Bottom live status strip: OUTS | STRIKES | DEAD
+    ctx.fillStyle = '#0e222b'
+    ctx.fillRect(22, 194, 468, 42)
+    ctx.strokeStyle = '#335d60'
+    ctx.lineWidth = 1.5
+    ctx.strokeRect(22, 194, 468, 42)
+
+    const drawDots = (label: string, count: number, startX: number, litColor: string) => {
+      ctx.textAlign = 'left'
+      ctx.textBaseline = 'alphabetic'
+      ctx.fillStyle = '#d4eaeb'
+      ctx.font = 'bold 16px system-ui, sans-serif'
+      ctx.fillText(label, startX, 221)
+      const dotBase = startX + (label.length > 4 ? 76 : 54)
+      for (let i = 0; i < 3; i++) {
+        ctx.beginPath()
+        ctx.arc(dotBase + i * 24, 215, 7.6, 0, Math.PI * 2)
+        ctx.fillStyle = i < count ? litColor : '#243a46'
+        ctx.fill()
+      }
+    }
+    drawDots('OUTS', board.outs, 34, '#ff5242')
+    drawDots('STRIKES', board.strikes, 184, '#ffe04d')
+
+    ctx.textAlign = 'right'
+    ctx.textBaseline = 'alphabetic'
+    ctx.font = 'bold 17px "Courier New", monospace'
+    ctx.fillStyle = board.deaths > 0 ? '#ff8b78' : '#c0dada'
+    ctx.fillText(`DEAD ${board.deaths}/9`, 476, 221)
+
+    // Matching LED scanline micro-texture
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.14)'
+    for (let y = 20; y < 238; y += 4) ctx.fillRect(20, y, 472, 1)
+
+    texture.needsUpdate = true
+  }
+
+  return { texture, draw }
 }
 
 /**
@@ -430,6 +718,10 @@ export function createPark(low: boolean): Park {
 
   // --- Stadium Architecture ---
   const stadium = buildStadium(scene, reg, textures, low)
+  const lineScoreSurface = createLineScoreSurface(reg)
+  const sbFaceMat = stadium.sbFace.material as T.MeshBasicMaterial | T.MeshLambertMaterial
+  let stakesTension = 0
+  let stakesRage = 0
   const fieldIdentity = createFieldIdentity(scene, reg, textures, low)
   const effects = createParkEffects(scene, reg, textures, low)
   let brownoutAge = 99
@@ -1607,9 +1899,32 @@ export function createPark(low: boolean): Park {
     }
   }
 
+  const renderBoardSurface = () => {
+    if (lastBoard.line && lineScoreSurface.texture) {
+      if (sbFaceMat.map !== lineScoreSurface.texture) {
+        sbFaceMat.map = lineScoreSurface.texture
+        sbFaceMat.needsUpdate = true
+      }
+      lineScoreSurface.draw(lastBoard, lastBoard.line, lastStandingMask)
+    } else {
+      if (textures.scoreboard && sbFaceMat.map !== textures.scoreboard) {
+        sbFaceMat.map = textures.scoreboard
+        sbFaceMat.needsUpdate = true
+      }
+      textures.scoreboardSurface?.draw(lastBoard, lastStandingMask)
+    }
+  }
+
   const setBoard = (board: BoardState): void => {
     lastBoard = { ...board }
-    textures.scoreboardSurface?.draw(lastBoard, lastStandingMask)
+    renderBoardSurface()
+  }
+
+  const setStakes = (stakes: Stakes): void => {
+    stakesTension = clamp(stakes.tension, 0, 1)
+    stakesRage = clamp(stakes.rage, 0, 1)
+    pitcher.setStakesRage(stakesRage)
+    if (!isDead) stadium.updateCrowd(0, prevTick > 0 ? prevTick : 0, stakesTension)
   }
 
   const triggerFielderKo = (pos: Vec, dir: Vec | undefined, tick: number, animTick: number) => {
@@ -1807,7 +2122,7 @@ export function createPark(low: boolean): Park {
     dangerPlate.visible = false
     insideStreak.visible = false
     ballMesh.quaternion.identity()
-    stadium.updateCrowd(0, 0)
+    stadium.updateCrowd(0, 0, stakesTension)
     prevBallX = frame.ball.x
     prevBallZ = frame.ball.z
     prevRunnerX = frame.runner.x
@@ -2169,7 +2484,7 @@ export function createPark(low: boolean): Park {
     // Redraw 3D jumbotron ONLY when active standing-pin bitmask changes (never per-frame!)
     if (standingMask !== lastStandingMask) {
       lastStandingMask = standingMask
-      textures.scoreboardSurface?.draw(lastBoard, lastStandingMask)
+      renderBoardSurface()
     }
 
     // --- 2. Active Rack Perimeter Glow & Last-Pin Broadcast Beacons ---
@@ -2801,9 +3116,9 @@ export function createPark(low: boolean): Park {
       f.rotation.y = baseYaw + Math.sin(animTick * 0.055 + i * 1.1) * 0.22
     }
 
-    // Outfield crowd celebration wave. Freeze for the obituary.
+    // Outfield crowd celebration wave & late-game tension standing. Freeze for the obituary.
     const crowdEnergy = isDead ? 0 : celebrateAge < 3.0 ? clamp(1 - celebrateAge / 3.0, 0, 1) : 0
-    if(!frame.coastTick)stadium.updateCrowd(crowdEnergy, isDead ? 0 : animTick)
+    if(!frame.coastTick)stadium.updateCrowd(crowdEnergy, isDead ? 0 : animTick, isDead ? 0 : stakesTension)
 
     // Scoreboard 10-bulb marquee reactivity (1 instanced draw call)
     for (let i = 0; i < 10; i++) {
@@ -2814,6 +3129,9 @@ export function createPark(low: boolean): Park {
         tmpCol.setHex(chase ? 0xffe45e : 0x3ef28f)
       } else if (activeBase) {
         tmpCol.setHex(i < standing ? 0xffd24c : 0x26343c)
+      } else if (stakesTension >= 0.7) {
+        const hot = Math.floor(animTick / 10 + i) % 2 === 0
+        tmpCol.setHex(hot ? 0xff623b : 0xffe178)
       } else {
         tmpCol.setHex(0xffe184)
       }
@@ -2957,13 +3275,13 @@ export function createPark(low: boolean): Park {
       fallenCap.rotation.y = 2.7 - 5.3 * fall
       capShadow.visible = true
       capShadow.position.set(fallenCap.position.x,.016,fallenCap.position.z)
-      stadium.updateCrowd(0, 0)
+      stadium.updateCrowd(0, 0, 0)
       return
     }
     if (aftermathDt > 0) syncFieldLighting(aftermathDt)
     if (frame.play?.result === 'homer' || frame.play?.result === 'clear') {
       const energy = clamp(1 - safeSec / 2.8, 0, 1)
-      stadium.updateCrowd(energy, frame.coastTick ?? frame.tick + Math.floor(safeSec * 120))
+      stadium.updateCrowd(energy, frame.coastTick ?? frame.tick + Math.floor(safeSec * 120), stakesTension)
       if (frame.play?.result === 'homer' && (isCleanExit || frame.cleanExit)) {
         const volleyTimes = [0.05, 0.25, 0.55, 0.95, 1.45, 2.0, 2.6, 3.25]
         while (fireworkBurstIdx < volleyTimes.length && safeSec >= volleyTimes[fireworkBurstIdx]) {
@@ -2982,5 +3300,5 @@ export function createPark(low: boolean): Park {
     syncFieldLighting(0)
   }
 
-  return { scene, update, aftermath, setInning, setBoard, setPlayMode, setPitchPreview, setDeadFans:stadium.setDeadFans, setBrokenLights, setPitcher: pitcher.setLook, dispose }
+  return { scene, update, aftermath, setInning, setBoard, setPlayMode, setPitchPreview, setDeadFans:stadium.setDeadFans, setBrokenLights, setPitcher: pitcher.setLook, setStakes, dispose }
 }

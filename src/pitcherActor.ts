@@ -236,6 +236,7 @@ function buildProfile(level: Level, customLook: boolean) {
 export type PitcherActor = {
   root: T.Group
   setLook: (look: PitcherLook) => void
+  setStakesRage: (rage: number) => void
   onHit: (pos: Vec, dir: Vec | undefined, fatal: boolean, tick: number, animTick: number) => void
   reset: () => void
   update: (
@@ -596,6 +597,7 @@ export function createPitcherActor(
   let hasCustomLook = false
   let profile = buildProfile(currentLook.level, false)
   let lastPaintedRage = -1
+  let stakesRage = 0
 
   const applyColors = (look: PitcherLook, rageVal = look.rage) => {
     const rClamped = clamp(rageVal, 0, 1)
@@ -654,6 +656,10 @@ export function createPitcherActor(
       walkInActive = !reduced
       walkInAge = 0
     }
+  }
+
+  const setStakesRage = (rage: number) => {
+    stakesRage = clamp(rage, 0, 1)
   }
 
   const onHit: PitcherActor['onHit'] = (pos, dir, fatal, tick, animTick) => {
@@ -1125,7 +1131,7 @@ export function createPitcherActor(
     const plan = frame.plan
     const level: Level = plan?.level ?? currentLook.level
     const effectiveProfile = buildProfile(level, hasCustomLook || Boolean(plan))
-    const rage = clamp(currentLook.rage, 0, 1)
+    const rage = clamp(Math.max(currentLook.rage, stakesRage), 0, 1)
     const bean = Boolean(plan?.bean)
     const effRage = bean ? Math.max(rage, 0.92) : rage
 
@@ -1438,5 +1444,5 @@ export function createPitcherActor(
     }
   }
 
-  return { root, setLook, onHit, reset, update, aftermath }
+  return { root, setLook, setStakesRage, onHit, reset, update, aftermath }
 }
