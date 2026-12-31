@@ -316,3 +316,15 @@ This applies off real pitchers, in Bat and Full Game. Practice, Rack Rush, 2P Du
 - *Bodies.* A dead batter on the base is solid, so he is the one other thing drawn (`AimShot.body`, from the same `input.deadBases` the engine uses). It is rare: 6 of 1,265 pickups with a body on second.
 
 Resume: `dbl/lead` is merged into main and nothing is half done. `npm run build` makes the title, the game and the channel. Running `vite build` alone empties `dist`, so use the full script before browser tests.
+
+## The throw in slow motion
+
+Justin liked the line but not the full stop or the bare screen. Codex 2 built this on dbl/throw (team/sprint15.md).
+
+- [x] 1/15 speed for three seconds, blended between ticks, instead of a freeze
+- [x] Deck, bag, base path and runner in the picture, still with no HUD
+- [x] Time running out always throws along the line, on every level
+- [x] Waiting costs outs: 75 with a quick sensible throw against 62 at the deadline in 180 Pitch balls, 34 against 29 in Full Game
+- [x] Visitors score 0.6, 1.5, 1.8, 2.3 and 2.3 runs a half from Rookie to Legend, close to the last build
+- [x] Lead: leaving the page during a throw no longer spends the time
+- [ ] Real phones, Safari, a physical gamepad and people of different skill
