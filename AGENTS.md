@@ -11,7 +11,7 @@ Justin owns the design. Build an instantly replayable browser game with heavy co
 | Grok 4.7 xhigh | dbl/extra-sound | Sound and broadcast copy |
 
 A separate Codex session on the shared main checkout owns the Channel 07 shorts (channel, foley, bowlingScreen, backlot and the short films). Do not edit those files.
-The current brief is team/sprint14.md. It overrides older file ownership below.
+The current brief is team/sprint15.md for the fielder's throw, and team/sprint14.md for everything else. They override older file ownership below.
 
 Only the primary lead launches jobs and merges into main. Specialists use their own worktrees, install dependencies from the lockfile, and commit only their assigned files. Keep shared interfaces stable. Ask the lead for contract changes with an example of the missing input or event. No nested delegation, remote pushes or deployment. Never include credentials or private information in commits.
 
