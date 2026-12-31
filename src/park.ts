@@ -1594,6 +1594,7 @@ export function createPark(low: boolean): Park {
     { ...offensePalette, ringColor: 0x35e8ff, overheadMarker: true },
     low,
   )
+  runner.root.name = 'Active runner'
   runner.root.traverse(o => {if(o!==runner.ring)o.layers.enable(AIM_LAYER)})
   runner.marker?.traverse(o => o.layers.disable(AIM_LAYER))
   runner.root.visible = false
@@ -1715,6 +1716,7 @@ export function createPark(low: boolean): Park {
     living.root.position.set(restX, 0, restZ)
     living.root.rotation.y = facingYaw
     living.root.visible = false
+    living.root.userData.bag = spec.base
     scene.add(living.root)
 
     // Solemn deadpan fallen baseball cap resting inside a subtle crimson mourning ring

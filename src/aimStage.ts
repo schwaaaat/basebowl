@@ -90,7 +90,13 @@ export function aimStage(renderer:T.WebGLRenderer,scene:T.Scene,reduced:boolean)
   shadows.renderOrder=1
   root.add(floor,shadows,pins,line)
   root.traverse(o=>{o.layers.set(LAYER);o.frustumCulled=false})
-  scene.add(root)
+  // Borrow the actor roots without reparenting them. A layer alone still makes
+  // Three traverse and update every spectator and stadium object on each draw.
+  const stage=new T.Scene()
+  stage.add(root)
+  for(const child of scene.children){
+    if(child.layers.test(camera.layers) || child.userData.bag)stage.children.push(child)
+  }
 
   const target=new T.Vector3(),right=new T.Vector3(),up=new T.Vector3(),toward=new T.Vector3(),point=new T.Vector3()
   const place=new T.Matrix4(),turn=new T.Quaternion(),size=new T.Vector3(),tone=new T.Color(),lean=new T.Vector3()
@@ -149,17 +155,15 @@ export function aimStage(renderer:T.WebGLRenderer,scene:T.Scene,reduced:boolean)
     since=0
   }
   function render(){
-    const kept=lights.map(({light})=>light.intensity),background=scene.background,fog=scene.fog
+    const kept=lights.map(({light})=>light.intensity)
     const alpha=renderer.getClearAlpha()
     renderer.getClearColor(tone)
     // Smashed floodlights stay smashed out there. In here he can see what he is doing.
     for(const {light,full} of lights)light.intensity=full
-    scene.background=null;scene.fog=null
     renderer.setClearColor(NIGHT,1)
     renderer.setRenderTarget(null)
-    renderer.render(scene,camera)
+    renderer.render(stage,camera)
     renderer.setClearColor(tone,alpha)
-    scene.background=background;scene.fog=fog
     lights.forEach(({light},i)=>{light.intensity=kept[i]!})
   }
   return {
@@ -203,7 +207,11 @@ export function aimStage(renderer:T.WebGLRenderer,scene:T.Scene,reduced:boolean)
     prime(){
       pins.count=shadows.count=1
       pins.setColorAt(0,tone.setHex(0xffffff))
+      const actors=stage.children.filter(o=>o.name==='Active runner' || o.name==='Fielder')
+      const visible=actors.map(o=>o.visible)
+      actors.forEach(o=>{o.visible=true})
       render()
+      actors.forEach((o,i)=>{o.visible=visible[i]})
     },
     /** The grass under a point, with -1 to 1 across the screen and up it. */
     ground(x:number,y:number){

@@ -436,7 +436,7 @@ dialog select{font:700 18px/1 'Barlow Condensed',sans-serif;color:var(--paper);b
 .dbl-crt[data-bangs='1'] canvas{filter:saturate(.5) contrast(1.25)}
 .dbl-crt[data-bangs='2'] canvas{filter:grayscale(1) contrast(1.6) brightness(1.15)}
 
-/* The fielder has the ball and the world has stopped. Him, the pins and the line. Nothing else belongs on the screen. */
+/* During a throw the line on the field carries the clock. */
 #throw{position:absolute;inset:0;z-index:50;cursor:grab;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 #throw:active{cursor:grabbing}
 #game[data-aim]>:not(#field):not(#throw),#game[data-aim]>:not(#field):not(#throw) *{visibility:hidden!important}

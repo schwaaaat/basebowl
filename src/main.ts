@@ -97,9 +97,6 @@ function light(direction:number){
   flash.style.setProperty('--edge-x',direction<0?'0%':direction>0?'100%':'50%')
   flash.animate([{opacity:1},{opacity:0}],{duration:290,easing:'ease-out'})
 }
-/** The last ball a fielder picked up, kept so the player can be offered the throw. */
-let picked:Pickup|undefined
-const decisions:Decisions={decide:p=>{picked=p;return decide(p)},resolve}
 const names=['Home','First','Second','Third']
 const headlines:Record<Result,string>={
   whiff:'Swing & miss',taken:'Called strike',foul:'Foul ball',miss:'Fair ball • Out',
@@ -281,6 +278,13 @@ async function start(){
   /** Fixed puzzles keep the house ball. Everybody else has to face a pitcher. */
   const facing=()=>!pitching && !challenge && !replay && !dailyMode && !arcade()
   if(facing())plan=callPitch(arm(),seed,{strikes:0,rage:0,rattled:false,pitch:0})
+  let picked:Pickup|undefined
+  // The house planner tries many lines. None of them will be used on a player's pickup.
+  const decisions:Decisions={resolve,decide(p){
+    if(!pitching || p.seed<=1000 || (replaying && !input.relay))return decide(p)
+    picked=p
+    return {releaseTick:p.tick+AIM_TICKS+RELAY_DRAW,velocity:{x:0,y:0,z:0}}
+  }}
   if(pitching || match)primeThrow()
   let sim=createSimulation(seed,decisions,plan?{plan}:{})
   let input:Swing={seed,holdTick:0,releaseTick:null}, lastInput:Swing|null=null
@@ -1892,7 +1896,7 @@ async function start(){
             advance()
             if(replayCoasting)break
           }
-          feedback(sim.frame)
+          if(!throwCall.aiming)feedback(sim.frame)
         }
       }else if(mode==='result' && review.active){
         const shot=review.sample(dt)
