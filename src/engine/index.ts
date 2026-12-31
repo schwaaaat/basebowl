@@ -726,20 +726,28 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       }
       return true
     }
-    const waiting = new Set(up), copy = R.World.restoreSnapshot(world.takeSnapshot())
-    for(let i=0;i<RELAY_DRAW;i++){copy.step();fell(copy,waiting)}
-    const field = copy.takeSnapshot(), contacts = new R.EventQueue(true)
-    copy.free()
-    // The rack is down before anybody can let go of the ball.
-    if(!waiting.size){contacts.free();return null}
+    const start=world.takeSnapshot(),contacts=new R.EventQueue(true)
+    let field:Uint8Array|undefined, waiting:Set<number>|undefined
     /** The umpire's test for whether a throw still had anything to do. */
     const upright = (on:R.World,standing:Set<number>)=>[...standing].some(handle=>{
       const {x,z} = on.getRigidBody(handle).rotation()
       return 1-2*(x*x+z*z)>.82
     })
     function* roll(angle:number,speed=RELAY_SPEED):Generator<undefined,number,void>{
-      const trial = R.World.restoreSnapshot(field), standing = new Set(waiting), thrown = trial.getRigidBody(ball.handle)
+      const trial = R.World.restoreSnapshot(field??start), standing = new Set(waiting??up), thrown = trial.getRigidBody(ball.handle)
       try{
+        // Share the actual release pose between speeds. Include the arm swing in
+        // the time budget and tolerate abandoning a trial halfway through it.
+        if(!field){
+          for(let i=0;i<RELAY_DRAW;i++){
+            trial.step()
+            fell(trial,standing)
+            yield
+          }
+          field=trial.takeSnapshot()
+          waiting=new Set(standing)
+        }
+        if(!standing.size)return 1
         // Whatever an abandoned throw left behind is not this one's.
         contacts.clear()
         thrown.setEnabled(true)

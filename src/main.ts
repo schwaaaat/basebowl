@@ -285,7 +285,7 @@ async function start(){
     picked=p
     return {releaseTick:p.tick+AIM_TICKS+RELAY_DRAW,velocity:{x:0,y:0,z:0}}
   }}
-  if(pitching || match)primeThrow()
+  let throwReady=false
   let sim=createSimulation(seed,decisions,plan?{plan}:{})
   let input:Swing={seed,holdTick:0,releaseTick:null}, lastInput:Swing|null=null
   let mode:'ready'|'pitch'|'flight'|'result'='ready', replaying=false, replayCoasting=false, replayCoastElapsed=0
@@ -932,6 +932,7 @@ async function start(){
     if(challenge)mission.textContent=challenge.title+' · '+challenge.brief
   }
   function setRole(){
+    if(pitching && !throwReady){primeThrow();throwReady=true}
     const role=match?'game':duel?'duel':rush?'rush':practice?'practice':pitching?'pitch':challenge?'challenges':'bat'
     game.dataset.role=role
     game.dataset.side=pitching?'pitch':'bat'
@@ -1573,6 +1574,7 @@ async function start(){
       $('#hint').textContent=challenge?.id==='team-player'?'Hold through impact':challenge?.id==='first-alive'?'Skip the lock · Tap late':plan?'Dodge late for a ball · Early is a strike · ↑ / Esc / swipe up':state.strikes===2?'Last strike · Release before the ball hits you':'Release early or bail • Swipe up / Esc'
     }
   }
+  let poseAtDraw=false
   function advance(){
     const f=sim.step(input)
     if(!replaying && !reduced.matches && returnTick)review.record(f)
@@ -1635,7 +1637,10 @@ async function start(){
       }
     }
     audio.sync?.(f)
-    view.update(f)
+    // The chase can run several ticks per picture. Keep every event, but avoid
+    // rebuilding the park for intermediate poses on the way into the close-up.
+    poseAtDraw=pitching && !replaying && seed>1000 && !!f.base && !f.windup && !returnTick && !f.play && !f.events.length
+    if(!poseAtDraw)view.update(f)
     if(challenge && !splitSeen && (returnTick || f.windup))splitSeen=isSplit(f.pins.filter(p=>p.base===f.base && !p.down))
     if(f.play){
       if(replaying && shouldCoastReplay(f)){
@@ -1896,6 +1901,7 @@ async function start(){
             advance()
             if(replayCoasting)break
           }
+          if(poseAtDraw){view.update(sim.frame);poseAtDraw=false}
           if(!throwCall.aiming)feedback(sim.frame)
         }
       }else if(mode==='result' && review.active){

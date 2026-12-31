@@ -192,7 +192,16 @@ export function overhead(canvas:HTMLCanvasElement){
     disk(0,0,.36,'#42d7e6');disk(0,.08,.22,'#18394c')
     g.restore()
     const mine=f.pins.filter(p=>p.base===a.base)
-    for(const p of mine)if(p.down)disk(p.pos.x,p.pos.z,.24,'#4c5b68')
+    // Project the cap and foot from the same blended rotation as the 3D pin.
+    const ends=mine.map(p=>{
+      const {x,y,z,w}=p.rot
+      return {p,dx:.78*(x*y-z*w),dz:.78*(y*z+x*w)}
+    })
+    for(const {p,dx,dz} of ends)if(p.down){
+      disk(p.pos.x-dx,p.pos.z-dz,.2,'#4c5b68')
+      disk(p.pos.x+dx,p.pos.z+dz,.13,'#4c5b68')
+      disk(p.pos.x,p.pos.z,.21,'#4c5b68')
+    }
     if(a.body){
       const {pos,yaw,halfExtents:{x,z}}=deadBodyPose(a.base)
       g.save();g.translate(pos.x,pos.z);g.rotate(-yaw)
@@ -212,8 +221,9 @@ export function overhead(canvas:HTMLCanvasElement){
       strip(.08,far,color+'b0')
       strip(.08,(shot.reach+.8)*a.left,'#ffffb2')
     }
-    for(const p of mine)if(!p.down){
-      disk(p.pos.x,p.pos.z,.3,'#0a1826');disk(p.pos.x,p.pos.z,.25,'#fff7e6');disk(p.pos.x,p.pos.z,.14,'#ed4735');disk(p.pos.x,p.pos.z,.08,'#fff')
+    for(const {p,dx,dz} of ends)if(!p.down){
+      disk(p.pos.x,p.pos.z,.3,'#0a1826');disk(p.pos.x,p.pos.z,.25,'#fff7e6')
+      disk(p.pos.x+dx,p.pos.z+dz,.14,'#ed4735');disk(p.pos.x+dx,p.pos.z+dz,.08,'#fff')
     }
     const draw=.76+.12*a.left
     const x=a.from.x-sin*draw,z=a.from.z-cos*draw
