@@ -1,12 +1,10 @@
+import {deck,landmarks} from './throwDeck'
 import * as T from 'three'
 import {AIM_LAYER as LAYER,BALL_RADIUS,deadBodyPose,type AimShot,type Frame} from './contracts'
 
-const NIGHT=0x081420,POOL=0x24536b
+const NIGHT=0x081420
 
-/**
- * The stopped moment before a throw, on its own bare floor. It borrows the park's fielder, ball and pins, so nothing changes shape
- * when the world comes back, and it leaves everything else in the park alone.
- */
+/** A quiet cut of the diamond, reusing the park's actors, physical ball and pins. */
 export function aimStage(renderer:T.WebGLRenderer,scene:T.Scene,reduced:boolean){
   const camera=new T.PerspectiveCamera(40,1,.2,120)
   camera.layers.set(LAYER)
@@ -25,14 +23,47 @@ export function aimStage(renderer:T.WebGLRenderer,scene:T.Scene,reduced:boolean)
   pins.castShadow=livePins.castShadow;pins.receiveShadow=livePins.receiveShadow
   const shadows=new T.InstancedMesh(liveShadows.geometry,liveShadows.material,10)
 
-  // A pool of light that fades to nothing well before the edge.
-  const floorGeo=new T.RingGeometry(0,46,48,12).rotateX(-Math.PI/2)
-  const spots=floorGeo.attributes.position,shade=new Float32Array(spots.count*3),pool=new T.Color(POOL),night=new T.Color(NIGHT),mix=new T.Color()
-  for(let i=0;i<spots.count;i++){
-    mix.lerpColors(pool,night,T.MathUtils.smoothstep(Math.hypot(spots.getX(i),spots.getZ(i)),1,19)).toArray(shade,i*3)
-  }
-  floorGeo.setAttribute('color',new T.BufferAttribute(shade,3))
-  const floor=new T.Mesh(floorGeo,new T.MeshBasicMaterial({vertexColors:true}))
+  // One unlit surface for the turf, chalk, timber and bag. All coordinates in metres.
+  const ground={bag:{value:new T.Vector2()},forward:{value:new T.Vector2()},lane:{value:new T.Vector2()}}
+  const floorGeo=new T.PlaneGeometry(100,100).rotateX(-Math.PI/2)
+  const floor=new T.Mesh(floorGeo,new T.ShaderMaterial({
+    uniforms:ground,
+    vertexShader:`varying vec2 world;
+      void main(){
+        world=(modelMatrix*vec4(position,1.)).xz;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`varying vec2 world;uniform vec2 bag,forward,lane;
+      vec2 local(vec2 p,vec2 axis){return vec2(dot(p,vec2(axis.y,-axis.x)),dot(p,axis));}
+      float box(vec2 p,vec2 size){
+        vec2 d=abs(p)-size;
+        float e=max(d.x,d.y),w=max(.002,fwidth(e));
+        return 1.-smoothstep(-w,w,e);
+      }
+      void main(){
+        vec2 d=world-bag,p=local(d,forward),path=local(d,lane);
+        vec2 board=p+vec2(0.,2.33);
+        float stripe=smoothstep(-.08,.08,sin((world.x-world.y)*1.55));
+        vec3 turf=mix(vec3(.012,.065,.078),vec3(.017,.084,.092),stripe);
+        float run=box(path+vec2(0.,12.),vec2(.83,12.));
+        turf=mix(turf,vec3(.104,.09,.084),run);
+        float chalk=box(vec2(abs(path.x)-.79,path.y+12.),vec2(.025,12.));
+        turf=mix(turf,vec3(.24,.31,.30),chalk);
+        float panel=box(board,vec2(2.32,2.47));
+        float plank=floor(p.x*2.5);
+        float grain=.87+.13*sin(plank*35.)+.025*sin(96.*p.x+sin(3.*p.y+plank));
+        vec3 wood=vec3(.175,.106,.064)*grain;
+        wood*=.8+.2*smoothstep(0.,.035,abs(fract(p.x*2.5)-.5));
+        vec3 color=mix(turf,vec3(.022,.034,.042),box(board,vec2(2.43,2.58)));
+        color=mix(color,vec3(.36,.23,.115),panel);
+        color=mix(color,wood,box(board,vec2(2.265,2.415)));
+        color=mix(color,vec3(.046,.055,.06),box(p,vec2(.49)));
+        color=mix(color,vec3(.61,.65,.59),box(p,vec2(.42)));
+        color=mix(color,vec3(.83,.82,.73),box(p,vec2(.35)));
+        gl_FragColor=vec4(mix(color,vec3(.002,.007,.015),smoothstep(4.,17.,length(board))),1.);
+        #include <colorspace_fragment>
+      }`
+  }))
   floor.position.y=-.02
 
   // One strip, as wide as the ball. The bright core burns back to the player as his time runs out.
@@ -44,14 +75,14 @@ export function aimStage(renderer:T.WebGLRenderer,scene:T.Scene,reduced:boolean)
     fragmentShader:`varying vec2 at;uniform float length,left,show,near;uniform vec3 color;
       void main(){
         float across=abs(at.x),soft=fwidth(at.x)*1.2;
-        float core=1.-smoothstep(.15-soft,.15+soft,across);
-        float lit=1.-smoothstep(left*length-.12,left*length+.12,at.y);
+        float core=1.-smoothstep(.19-soft,.19+soft,across);
+        float lit=1.-smoothstep(left-.07,left+.07,at.y);
         float band=(1.-smoothstep(1.-soft*2.,1.,across))*.2;
         float edge=smoothstep(.93-soft,.93,across)*(1.-smoothstep(1.-soft,1.,across))*.45;
         float ends=smoothstep(near,near+.12,at.y)*(1.-smoothstep(length*.72,length,at.y));
-        float a=max(max(band,edge),core*mix(.32,1.,lit))*ends*show;
+        float a=max(max(band,edge),core*mix(.43,1.,lit))*ends*show;
         if(a<.004)discard;
-        gl_FragColor=vec4(mix(color,vec3(1.),core*lit*.12),a);
+        gl_FragColor=vec4(mix(color,vec3(1.),core*lit*.6),a);
         #include <colorspace_fragment>
       }`
   }))
@@ -76,6 +107,14 @@ export function aimStage(renderer:T.WebGLRenderer,scene:T.Scene,reduced:boolean)
     // He walks round the ball as the line turns, so leave him room to.
     const see:T.Vector3[]=[]
     for(const [x,z] of [[-1,0],[1,0],[0,-1],[0,1]] as const)for(const y of [0,1.75])see.push(new T.Vector3(aim.from.x+x,y,aim.from.z+z))
+    const {x,z,yaw,heading}=deck(aim.base)
+    ground.bag.value.set(x,z)
+    ground.forward.value.set(Math.sin(yaw),Math.cos(yaw))
+    ground.lane.value.set(Math.sin(heading),Math.cos(heading))
+    for(const [i,p] of landmarks(f,aim.base).entries()){
+      see.push(new T.Vector3(p.x,0,p.z))
+      if(!i)see.push(new T.Vector3(p.x,1.9,p.z))
+    }
     reach=0
     for(const p of f.pins)if(p.base===aim.base && !p.down){
       reach=Math.max(reach,Math.hypot(p.pos.x-aim.from.x,p.pos.z-aim.from.z))
@@ -151,7 +190,8 @@ export function aimStage(renderer:T.WebGLRenderer,scene:T.Scene,reduced:boolean)
       line.position.set(aim.from.x,.02,aim.from.z)
       line.rotation.y=aim.angle
       line.scale.set(BALL_RADIUS*2,1,uniforms.length.value)
-      uniforms.left.value=aim.left*.86
+      uniforms.left.value=aim.left*(reach+.8)
+      uniforms.color.value.setHex(aim.left<.3?0xff6536:0xffca22)
       // Let go and it gets out of the way of the ball.
       if(aim.thrown)since+=dt
       uniforms.show.value=aim.thrown?Math.max(0,1-since/.14):1

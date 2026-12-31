@@ -1,5 +1,7 @@
+import {approach} from './throwDeck'
 import * as T from 'three'
 import {
+  RELAY_DRAW,
   BALL_RADIUS,
   FENCE,
   BASES,
@@ -1592,6 +1594,7 @@ export function createPark(low: boolean): Park {
     { ...offensePalette, ringColor: 0x35e8ff, overheadMarker: true },
     low,
   )
+  runner.root.traverse(o => {if(o!==runner.marker && o!==runner.ring)o.layers.enable(AIM_LAYER)})
   runner.root.visible = false
   scene.add(runner.root)
 
@@ -2313,7 +2316,7 @@ export function createPark(low: boolean): Park {
     fielder.rightArm.localToWorld(tmpUp)
   }
   /** Where in the windup he waits while the player points. Ball behind him, or out in front when there are pins at his back to see. */
-  const drawnBack = (aim: AimShot) => aim.half > 1.1 || aim.near < 1.3 ? .93 : .63
+  const drawnBack = (aim: AimShot) => (aim.half > 1.1 || aim.near < 1.3 ? .93 : .63) - .1*aim.left
   /** Feet either side of the line, so the ball leaves his hand from where it really is. */
   const standBehind = ({from, angle}: AimShot) => {
     const sin = Math.sin(angle), cos = Math.cos(angle)
@@ -2326,11 +2329,18 @@ export function createPark(low: boolean): Park {
       else o.layers.disable(AIM_LAYER)
     })
   }
-  const setAim = (aim: AimShot | null) => {
+  const setAim = (aim: AimShot | null, picture?:Frame) => {
     if (aim && !aimShot) showBody(aim)
     aimShot = aim
-    // Once it is thrown the clock runs again and `update` has him.
-    if (!aim || aim.thrown) return
+    if (!aim || !picture) return
+    const {x,z,heading}=approach(picture,aim.base)
+    runner.root.position.set(x,0,z)
+    runner.root.rotation.y=heading
+    if (aim.thrown) return
+    const stride=Math.hypot(picture.runner.x-prevRunnerX,picture.runner.z-prevRunnerZ)
+    runnerMotion.move(picture,stride,-1,false)
+    prevRunnerX=picture.runner.x
+    prevRunnerZ=picture.runner.z
     fielderYaw = aim.angle
     standBehind(aim)
     bowlingPose(drawnBack(aim))
@@ -2761,7 +2771,7 @@ export function createPark(low: boolean): Park {
         1,
       )
       // A throw the player lined up starts from the top of the backswing.
-      const wProgress = aimShot ? T.MathUtils.lerp(drawnBack(aimShot),1,drawn) : drawn
+      const wProgress = aimShot ? T.MathUtils.lerp(drawnBack(aimShot),1,(frame.tick-(aimShot.drawTick??frame.tick))/RELAY_DRAW) : drawn
       const aimDx = windup.target.x - frame.fielder.x
       const aimDz = windup.target.z - frame.fielder.z
       const aimDist = Math.hypot(aimDx, aimDz)
@@ -3131,7 +3141,7 @@ export function createPark(low: boolean): Park {
         if (perfect) spawnBurst(drawX,.31,drawZ,low ? 4 : 8,5.6,0x35e8ff,0xffe46b)
         spawnShockwave(drawX,drawZ,perfect ? 0x35e8ff : 0xd89f6a,perfect ? 2.75 : 2.15,.36)
       }
-      const reach = runnerMotion.move(frame,rSpeed,diveAge,perfect)
+      const reach = aimShot && !aimShot.thrown ? 0 : runnerMotion.move(frame,rSpeed,diveAge,perfect)
       if (runner.marker) {
         runner.marker.position.y = (2.68-1.36*reach) + Math.sin(animTick * .12)*.12
         runner.marker.scale.setScalar(.74-.32*reach)
@@ -3202,8 +3212,10 @@ export function createPark(low: boolean): Park {
       runnerWakeMesh.visible = false
       effects.updateRunnerChevrons(false, 0, 0, 0, 0, 0, animTick, false, false)
     }
-    prevRunnerX = frame.runner.x
-    prevRunnerZ = frame.runner.z
+    if (!aimShot || aimShot.thrown) {
+      prevRunnerX = frame.runner.x
+      prevRunnerZ = frame.runner.z
+    }
 
     // --- 8. Living and posthumous base occupants ---
     for (let i = 0; i < baseSlots.length; i++) {

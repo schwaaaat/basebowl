@@ -1,3 +1,4 @@
+import {approach,deck,landmarks} from './throwDeck'
 import {BALL_RADIUS,BASES,CONTACT,FENCE,center,deadBodyPose,hittable,type AimShot,type BoardState,type Frame,type Inning,type PitcherLook,type PitchPreview,type Stakes} from './contracts'
 import {deadGapColor,timingColors} from '../art/textures'
 import {BAND_STOPS,computeReleaseVisual,platePaint,ARROW_PLATEAU_TICKS} from './laneTiming'
@@ -140,12 +141,19 @@ export function overhead(canvas:HTMLCanvasElement){
   window.addEventListener('resize',resize)
   let aim:AimShot|null=null
   /** Where the throwing picture sits: the point in the middle, and pixels to the metre. The pins are always up the screen. */
-  const shot={x:0,z:0,zoom:40,angle:0}
+  const shot={x:0,z:0,zoom:40,angle:0,reach:0}
+  let framed:AimShot|null=null,frameW=0,frameH=0
   function frameUp(f:Frame,a:AimShot){
     const sin=Math.sin(a.middle),cos=Math.cos(a.middle)
+    framed=a;frameW=w;frameH=h;shot.reach=0
     let l=-1.3,r=1.3,b=-1.5,t=1.3
+    for(const p of landmarks(f,a.base)){
+      const x=p.x-a.from.x,z=p.z-a.from.z,across=z*sin-x*cos,ahead=x*sin+z*cos
+      l=Math.min(l,across-.5);r=Math.max(r,across+.5);b=Math.min(b,ahead-.5);t=Math.max(t,ahead+.5)
+    }
     for(const p of f.pins)if(p.base===a.base && !p.down){
       const x=p.pos.x-a.from.x,z=p.pos.z-a.from.z,across=z*sin-x*cos,ahead=x*sin+z*cos
+      shot.reach=Math.max(shot.reach,Math.hypot(x,z))
       l=Math.min(l,across-.6);r=Math.max(r,across+.6);b=Math.min(b,ahead-.6);t=Math.max(t,ahead+.6)
     }
     if(a.body){
@@ -157,17 +165,32 @@ export function overhead(canvas:HTMLCanvasElement){
     shot.x=a.from.x+ahead*sin-across*cos;shot.z=a.from.z+ahead*cos+across*sin
     shot.zoom=Math.min(110,w*.84/(r-l),h*.8/(t-b))
   }
-  /** The fielder, the pins and the line. Nothing else gets drawn while there is a throw to make. */
   function paintAim(f:Frame,a:AimShot){
-    if(!a.thrown)frameUp(f,a)
+    if(framed!==a || frameW!==w || frameH!==h)frameUp(f,a)
     const {zoom}=shot,glow=g.createRadialGradient(w/2,h/2,0,w/2,h/2,Math.max(w,h)*.7)
-    glow.addColorStop(0,'#24536b');glow.addColorStop(1,'#081420')
+    glow.addColorStop(0,'#205153');glow.addColorStop(1,'#081420')
     g.fillStyle=glow;g.fillRect(0,0,w,h)
     g.save()
     g.translate(w/2,h/2);g.scale(zoom,zoom)
     // Turn the field until the way to the pins is up.
     g.rotate(shot.angle+Math.PI);g.translate(-shot.x,-shot.z)
     const disk=(x:number,z:number,r:number,color:string)=>{g.fillStyle=color;g.beginPath();g.arc(x,z,r,0,Math.PI*2);g.fill()}
+    const bag=deck(a.base),run=approach(f,a.base)
+    g.save();g.translate(bag.x,bag.z);g.rotate(-bag.heading)
+    g.fillStyle='#526057';g.fillRect(-.8,-24,1.6,24)
+    g.fillStyle='#93aa9e';for(const x of [-.8,.75])g.fillRect(x,-24,.05,24)
+    g.restore()
+    g.save();g.translate(bag.x,bag.z);g.rotate(-bag.yaw)
+    g.fillStyle='#a47a52';g.fillRect(-2.32,-4.8,4.64,4.94)
+    g.fillStyle='#664c39';g.fillRect(-2.26,-4.74,4.52,4.82)
+    g.fillStyle='#71543d';for(let i=-2;i<2;i++)g.fillRect(i+.1,-4.74,.5,4.82)
+    g.fillStyle='#cfd8cf';g.fillRect(-.42,-.42,.84,.84)
+    g.restore()
+    g.save();g.translate(run.x,run.z);g.rotate(-run.heading)
+    const step=Math.sin(f.tick*.106)*.34
+    disk(-.32,step,.13,'#eebd8c');disk(.32,-step,.13,'#eebd8c')
+    disk(0,0,.36,'#42d7e6');disk(0,.08,.22,'#18394c')
+    g.restore()
     const mine=f.pins.filter(p=>p.base===a.base)
     for(const p of mine)if(p.down)disk(p.pos.x,p.pos.z,.24,'#4c5b68')
     if(a.body){
@@ -177,21 +200,23 @@ export function overhead(canvas:HTMLCanvasElement){
       g.fillStyle='#ffc88c';g.beginPath();g.arc(0,z+.1,.2,0,Math.PI*2);g.fill()
       g.restore()
     }
-    const sin=Math.sin(a.angle),cos=Math.cos(a.angle),far=3.2+Math.max(0,...mine.filter(p=>!p.down).map(p=>Math.hypot(p.pos.x-a.from.x,p.pos.z-a.from.z)))
+    const sin=Math.sin(a.angle),cos=Math.cos(a.angle),far=3.2+shot.reach
     if(!a.thrown){
       const strip=(half:number,to:number,color:string)=>{
         g.fillStyle=color;g.beginPath()
         for(const [ahead,side] of [[0,-half],[to,-half],[to,half],[0,half]] as const)g.lineTo(a.from.x+ahead*sin+side*cos,a.from.z+ahead*cos-side*sin)
         g.closePath();g.fill()
       }
-      strip(BALL_RADIUS,far,'#ffdb4133')
-      strip(.06,far,'#ffdb4166')
-      strip(.06,far*a.left,'#ffdb41')
+      const color=a.left<.3?'#ff6536':'#ffca22'
+      strip(BALL_RADIUS,far,color+'55')
+      strip(.08,far,color+'b0')
+      strip(.08,(shot.reach+.8)*a.left,'#ffffb2')
     }
     for(const p of mine)if(!p.down){
       disk(p.pos.x,p.pos.z,.3,'#0a1826');disk(p.pos.x,p.pos.z,.25,'#fff7e6');disk(p.pos.x,p.pos.z,.14,'#ed4735');disk(p.pos.x,p.pos.z,.08,'#fff')
     }
-    const x=a.from.x-sin*.85,z=a.from.z-cos*.85
+    const draw=.76+.12*a.left
+    const x=a.from.x-sin*draw,z=a.from.z-cos*draw
     disk(x,z,.62,'#ff6550');disk(x,z,.5,'#0c2841')
     const ball=a.thrown && f.ballVel?f.ball:a.from
     disk(ball.x,ball.z,BALL_RADIUS+.04,'#fff9e5');disk(ball.x,ball.z,BALL_RADIUS,'#231946')

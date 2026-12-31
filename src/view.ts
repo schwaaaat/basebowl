@@ -150,6 +150,7 @@ export function createView(host:HTMLElement){
       if(host.clientWidth!==lastW || host.clientHeight!==lastH)resize()
       if(aim && !review){
         canvas.style.filter=''
+        park.setAim?.(aim,f)
         stage.draw(f,aim,dt,camera.aspect)
         return
       }
