@@ -233,7 +233,7 @@ dialog b,h2{color:var(--sun)}
 /* The two controls stay unmistakably separate; eyes stay on the 3D maple lane. */
 #controls,#weights,#mode-picker{display:flex;gap:8px;align-items:stretch}
 #controls{min-height:46px}
-#pitch-btn,#weights button,#mode-picker button,#highlight,#clear-stands,#challenges button{
+#pitch-btn,#weights button,#mode-picker button,#to-title,#highlight,#clear-stands,#challenges button{
   border:1px solid #45617d;border-radius:6px;background:#1d354d;color:#e2f3ff;
   font:700 16px/1.1 'Barlow Condensed',sans-serif;text-transform:uppercase;letter-spacing:.04em
 }
@@ -272,8 +272,10 @@ nav #modes{display:flex;align-items:center}
 #weights button,#mode-picker button{flex:1;min-height:46px}
 #weights button span{display:block;font-size:13px;color:inherit}
 #weights button[aria-pressed=true],#mode-picker button[aria-pressed=true]{background:var(--green);color:var(--ink)}
-#weights button:not(:disabled):hover,#mode-picker button:hover,#challenges button:hover,#highlight:hover,#clear-stands:hover{border-color:var(--sun)}
+#weights button:not(:disabled):hover,#mode-picker button:hover,#to-title:hover,#challenges button:hover,#highlight:hover,#clear-stands:hover{border-color:var(--sun)}
 #mode-picker{margin-top:14px}
+#to-title{width:100%;min-height:46px;margin-top:8px}
+#to-title.sure{background:var(--sun);color:var(--ink)}
 #mode-note{font-size:14px;color:#bdd0dd;margin:8px 0 18px}
 #clear-stands{padding:8px 12px;margin-bottom:15px;font-size:14px}
 #challenges{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:20px}

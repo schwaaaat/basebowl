@@ -1087,6 +1087,20 @@ async function start(){
       switchMode(role)
     }
   }
+  const toTitle=$('#to-title')
+  function askTitle(sure=false){
+    toTitle.classList.toggle('sure',sure)
+    toTitle.textContent=sure?'Leave this game? Press again':'Title screen'
+  }
+  toTitle.onclick=()=>{
+    // A Full Game is the only thing that cannot be picked up again.
+    const playing=!!match && !match.over && (match.half==='bottom' || match.inning>1 || box.pitches>0 || mode!=='ready')
+    if(playing && !toTitle.classList.contains('sure')){askTitle(true);return}
+    motor.stop();audio.pause?.(true)
+    save('seen',1)
+    // Without the query, which would come straight back here.
+    location.replace(location.href.split(/[?#]/)[0]!)
+  }
   clearStands.onclick=()=>{
     deadFans.clear()
     arcadeSeats.clear()
@@ -1107,6 +1121,7 @@ async function start(){
     if(challenge)showChallenges()
     else challenges.hidden=true
     gameSetup.hidden=!match
+    askTitle()
     showPicks()
     for(const b of document.querySelectorAll<HTMLButtonElement>('#mode-picker button'))
       b.setAttribute('aria-pressed',String(b.dataset.mode===game.dataset.role))

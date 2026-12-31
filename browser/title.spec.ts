@@ -46,3 +46,32 @@ test('mobile menu supports reduced motion, touch and controller navigation',asyn
  await expect(page.locator('#settings')).toBeVisible()
  await page.close()
 })
+
+test('every mode has a way back to the title, and a game under way asks first',async({page})=>{
+ const errors:string[]=[]
+ page.on('pageerror',e=>errors.push(e.message))
+ await page.goto(url+'?mode=pitch')
+ await expect(page.locator('#swing')).toBeEnabled({timeout:15000})
+ await page.locator('#modes').click()
+ await page.locator('#to-title').click()
+ await expect(page.locator('#play')).toBeVisible({timeout:15000})
+ expect(page.url()).toBe(url)
+ // Straight to the menu, and the menu still starts a game.
+ await expect(page.locator('#skip')).toBeHidden()
+ await page.locator('#play-game').click()
+ await expect(page.locator('#pitch-btn')).toBeEnabled({timeout:15000})
+ await page.keyboard.press('Space')
+ await expect(page.locator('#game')).not.toHaveAttribute('data-mode','ready')
+ await page.locator('#help').click()
+ const leave=page.locator('#to-title')
+ await leave.click()
+ await expect(leave).toHaveText('Leave this game? Press again')
+ // Thinking better of it puts the question away.
+ await page.keyboard.press('Escape')
+ await page.locator('#help').click()
+ await expect(leave).toHaveText('Title screen')
+ await leave.focus()
+ await page.keyboard.press('Enter');await page.keyboard.press('Enter')
+ await expect(page.locator('#play')).toBeVisible({timeout:15000})
+ expect(errors).toEqual([])
+})
