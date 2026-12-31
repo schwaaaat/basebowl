@@ -335,7 +335,7 @@ async function start(){
   /** The arm swing is short. He may keep the ball at the top of it for a tenth of a second while the last speeds are tried. */
   function weighThrow(dt:number){
     if(throwCall.shot?.drawTick===undefined || returnTick)return
-    const speed=hunt.work(8)?.speed
+    const speed=hunt.work(stuck()?13:8)?.speed
     if(speed)input.relay!.speed=speed
     if(stuck())held+=dt
   }
