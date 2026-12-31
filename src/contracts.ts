@@ -135,6 +135,7 @@ export const RELAY_DRAW = 8, RELAY_SPEED = 60
 /** Throws tried on a copy of the field. `left` is how many pins would still stand when the runner is in. */
 export type Scout = {left:(angle:number,speed?:number)=>number,
   /** The same throw a few ticks at a time, for a phone with a finger on it. Drop one half way with `return`. */roll:(angle:number,speed?:number)=>Generator<undefined,number,void>,
+  /** Whether the rack falls down by itself in this many ticks. */doomed:(ticks:number)=>boolean,
   dispose:()=>void}
 /** The slow-motion moment in which the player lines up a throw. The ball goes from `from` along `angle`, exactly as drawn. */
 export type AimShot = {

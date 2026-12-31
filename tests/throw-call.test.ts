@@ -187,7 +187,7 @@ test('the speed worked out while lining up is tried first, and is the one thrown
   const tried:number[]=[];let open=0,clears=70
   const scout=():Scout=>{
     open++
-    return {left:()=>1,dispose(){open--},*roll(_,speed=60){
+    return {left:()=>1,doomed:()=>false,dispose(){open--},*roll(_,speed=60){
       tried.push(speed)
       for(let i=0;i<3;i++)yield
       return speed===clears?0:1
@@ -220,6 +220,27 @@ test('the speed worked out while lining up is tried first, and is the one thrown
   assert.equal(hunt.release(.4,9),60,'what was learned about another line is forgotten')
   hunt.stop()
   assert.equal(open,0,'every copy of the field is given back')
+})
+
+test('a rack said to fall by itself does, and any other is still there to throw at',()=>{
+  let falls=0,stands=0
+  for(let k=0;k<160;k++){
+    const roll=(n:number)=>{const x=Math.sin((k*17+n)*91.7)*43758.5453;return x-Math.floor(x)}
+    const pitch:PitchDelivery={aimX:(roll(1)-.5)*.5,spin:(roll(2)-.5)*1.2,speed:.85+.35*roll(3),weight:([8,12,16] as const)[k%3]}
+    const input=decideAiSwing(pitch,7000+k*53,fresh(),k%2?undefined:2),sim=createSimulation(input.seed,{decide,resolve})
+    try{
+      while(!sim.frame.play && !sim.frame.windup)sim.step(input)
+      const field=!sim.frame.play && sim.scout!()
+      if(!field)continue
+      const start=sim.frame.tick,doomed=field.doomed(RELAY_DRAW)
+      field.dispose()
+      const held={...input,relay:{tick:start+AIM_TICKS+RELAY_DRAW,angle:0}}
+      while(!sim.frame.play && sim.frame.tick<start+RELAY_DRAW)sim.step(held)
+      assert.equal(sim.frame.play?.result==='clear',doomed,`pitch ${k}`)
+      doomed?falls++:stands++
+    }finally{sim.dispose()}
+  }
+  assert.ok(falls && stands>=20,`${falls} fell, ${stands} stood`)
 })
 
 test('a distant runner is drawn closer, keeps an even pace and still arrives on time',()=>{

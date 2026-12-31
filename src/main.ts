@@ -305,11 +305,15 @@ async function start(){
   let held=0
   function lookForThrow(){
     if(!pitching || replaying || seed<=1000 || !picked)return
+    // Reserve the ball until the deadline, even if the house would have thrown already.
+    input.relay={tick:picked.tick+AIM_TICKS+RELAY_DRAW,angle:0}
+    // Do not cut to a rack that is flat before anybody could point at it.
+    const field=sim.scout?.(),doomed=field?.doomed(RELAY_DRAW)
+    field?.dispose()
+    if(doomed)return
     audio.fanfare?.('shift')
     throwCall.open(picked,input.deadBases?.includes(picked.base))
     pictures=throwFrames(sim.frame)
-    // Reserve the ball until the deadline, even if the house would have thrown already.
-    input.relay={tick:picked.tick+AIM_TICKS+RELAY_DRAW,angle:throwCall.shot!.angle}
     game.dataset.aim=''
     view.setAim(throwCall.shot)
     remaining=0;pointer=null;push=0
@@ -323,7 +327,12 @@ async function start(){
       pictures!.push(sim.frame)
     }
     // The runner can beat the release, or the last pin fall on its own.
-    if(sim.frame.play){endAim();return}
+    // Leave the line alone and stay to see it.
+    if(sim.frame.play){
+      hunt.stop()
+      throwCall.press();throwCall.commit(sim.frame.tick)
+      return
+    }
     const {angle,thrown}=throwCall.shot!
     if(!thrown){hunt.aim(angle,sim.frame.tick,seconds,4);return}
     throwCall.commit(sim.frame.tick)

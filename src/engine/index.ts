@@ -776,6 +776,12 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
         const throwing = roll(angle,speed)
         for(;;){const {done,value} = throwing.next(); if(done) return value as number}
       },
+      doomed(ticks){
+        const trial = R.World.restoreSnapshot(start), standing = new Set(up)
+        for(let i=0;i<ticks && standing.size;i++){trial.step();fell(trial,standing)}
+        trial.free()
+        return !standing.size
+      },
       dispose(){contacts.free()},
     }
   }
