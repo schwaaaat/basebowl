@@ -337,10 +337,11 @@ Justin called 1.375 a solid reference build, so it is tagged `reference-1.375`. 
 
 - [x] A way back to the title screen from every mode. A Full Game under way asks first
 - [x] Throwing at every batter won 100% of simulated Full Games by forfeit in under two innings. Now it wins 40 to 50%, and none by forfeit
-- [x] Two dodges in an at-bat is a walk, for either club
+- [x] Two dodges in an at-bat is a walk. It is mostly a cost to the pitcher who throws at people: the simulated player walked 10 times in 96 games, from 532 dodges. For a batter the honest next pitch is the real reward
 - [x] Clubs remember their dead, and tell the reliever. The visitors throw at the player one to three times a game; before it was about one game in ten
 - [x] Visitors learn a diet of curves, remember the last half, and aim away from a base with a body on it
-- [x] No pitching plan beats mixing pitches (runs allowed a half at Amateur, Pro and Legend, 16 to 20 games each): mix 1.9, 2.5, 4.1 · nothing but curves 2.9, 4.4, 6.6 · one hard curve 3.0, 4.9, 8.6 · down the middle 3.0, 3.1, 5.5 · throwing at batters with first open 3.2, 4.4, 5.6
+- [x] None of the pitching plans tried beats mixing pitches (runs allowed a half at Amateur, Pro and Legend, 16 to 20 games each): mix 1.9, 2.5, 4.1 · nothing but curves 2.9, 4.4, 6.6 · one hard curve 3.0, 4.9, 8.6 · down the middle 3.0, 3.1, 5.5 · throwing at batters with first open 3.2, 4.4, 5.6
+- [x] Casual pitching costs more than it did: one ball with a small wobble allowed 5.0 runs a half at Amateur in 1.375 and 6.0 now, 5.7 and 6.6 at Pro (60 halves each)
 - [ ] The simulated player still wins nearly every Full Game at every level, with a 45 ms spread on the swing. Whether that is true of people is Justin's to say
 - [ ] Real phones, Safari, a physical gamepad and people of different skill
 
