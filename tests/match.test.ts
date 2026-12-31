@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { armFor, callPitch, handOver, noGrudge, rageAt, relief, remember } from '../src/bullpen'
+import { armFor, callPitch, forADeath, handOver, noGrudge, rageAt, relief, remember } from '../src/bullpen'
 import { afterPitch, batting, finishGame, mercy, newMatch, nextHalf, openHalf, playerBats, readRecord, record, settle, spared, tension, total, type Match } from '../src/match'
 import { apply, fresh, WALK } from '../src/rules'
 import type { Inning, Level, Play } from '../src/contracts'
@@ -95,6 +95,8 @@ test('a club remembers its dead, answers with one pitch each, and tells the reli
   const worn=remember({...noGrudge(),owed:2},4,{homer:true,runs:3,killed:false,dodgedBean:true}),next=handOver(worn)
   assert.deepEqual([next.owed,next.homers[4],next.runs,next.dodged,next.total],[2,1,0,0,0])
   assert.equal(rageAt(m.away.arm,noGrudge(),4),0)
+  // Enough home runs make him furious with everybody. That is not the same as being owed a body.
+  assert.deepEqual([forADeath(worn,5),forADeath({...worn,owed:0},5),forADeath({...worn,homers:{4:2}},4)],[true,false,false])
 })
 
 test('dodging twice in one at-bat is a walk, and a walk forces runners along',()=>{

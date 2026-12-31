@@ -55,6 +55,8 @@ export function rageAt(arm:Arm,g:Grudge,batter:number){
   // A dead team-mate is answered whatever his temper. Three of them and he stops pretending.
   return Math.min(1,Math.max(homers,g.owed ? .4+.15*g.owed : 0))
 }
+/** Is this one about a dead team-mate, rather than this batter's own home runs? */
+export const forADeath=(g:Grudge,batter:number)=>g.owed>0 && (g.homers[batter]??0)<2
 export function remember(g:Grudge,batter:number,play:{homer:boolean,runs:number,killed:boolean,dodgedBean:boolean,/** He threw at somebody, whatever came of it. */bean?:boolean}):Grudge{
   const homers={...g.homers}
   if(play.homer)homers[batter]=(homers[batter]??0)+1

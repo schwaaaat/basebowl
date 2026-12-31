@@ -6,7 +6,7 @@ import { decideAiSwing,familiarity } from './aiBatter'
 import { COURSE, freshDuel, freshRush, multiplier, rounds, scoreShot, scoreTurn, targetName, winner } from './rush'
 import { CAMPAIGN } from './campaign'
 import { nextChallenge } from './challenges'
-import { armFor,callPitch,clampLevel,handOver,lookOf,mph,noGrudge,rageAt,relief,remember,scoutingReport,STUFF_NAME,VISITORS } from './bullpen'
+import { armFor,callPitch,clampLevel,forADeath,handOver,lookOf,mph,noGrudge,rageAt,relief,remember,scoutingReport,STUFF_NAME,VISITORS } from './bullpen'
 import { afterPitch,batting,fielding,finishGame,lineScore,mercy,newMatch,nextHalf,openHalf,playerBats,readRecord,record as recordHalf,settle,spared,staffLevel,tension,total,type Change,type Length,type Match } from './match'
 import { controller,feedbackMotor,stick } from './pad'
 import { strike,closeRace,finishCamera } from './impact'
@@ -401,7 +401,7 @@ async function start(){
     view.setStakes?.(stakes);audio.setStakes?.(stakes)
     const angry=!pitching && (facing()||!!match) && stakes.rage>=.3
     grudgeEl.hidden=!angry
-    if(angry)grudgeEl.textContent=arm().name+(stakes.rage<.5?' remembers you':((match?fielding(match).grudge:pen.grudge).homers[state.batter]??0)>1?' is throwing at you':' owes you one')
+    if(angry)grudgeEl.textContent=arm().name+(stakes.rage<.5?' remembers you':forADeath(match?fielding(match).grudge:pen.grudge,state.batter)?' owes you one':' is throwing at you')
   }
   const currentWeight=():BallWeight|undefined=>pitching?delivery.weight:seed>1000?sim.frame.weight??weightForSeed(seed):undefined
   function syncJumbotron(headline?:string,detail?:string){
@@ -826,7 +826,7 @@ async function start(){
       else if(play.result==='out' && outMargin<=.15)line=closeFinishCall(false,outMargin,seed)
     }
     const beaned=!pitching && play.result==='death' && plan?.bean
-    if(beaned)line=(grudgeBefore.homers[beforeState.batter]??0)>1?beanKill(swap?.out.name??arm().name,beforeState.batter,seed):paybackKill(swap?.out.name??arm().name,beforeState.batter,seed)
+    if(beaned)line=(forADeath(grudgeBefore,beforeState.batter)?paybackKill:beanKill)(swap?.out.name??arm().name,beforeState.batter,seed)
     if(pitching && match && play.result==='death')line=paybackOwed(match.away.grudge.owed,seed)
     if(play.dodged)line=walked?walkCall(seed):dodgeCall(true,seed)
     if(play.caught)line=popupCall(seed)

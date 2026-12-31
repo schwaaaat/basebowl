@@ -330,3 +330,18 @@ Justin liked the line but not the full stop or the bare screen. Codex 2 built th
 - [x] Lead: the throwing speed is worked out while the player lines up. Before, the live game ran out of time for it: 9 of 19 searches at full speed and 13 of 13 on a processor slowed to a quarter. Now none in 65 at full speed. A quick flick on a slow phone can still miss one
 - [x] Lead: a distant runner keeps an even pace, and a rack that falls by itself is shown for half a second or left out of the close-up
 - [ ] Real phones, Safari, a physical gamepad and people of different skill
+
+## Something to lose on both sides · 2026-12-31
+
+Justin called 1.375 a solid reference build, so it is tagged `reference-1.375`. This pass makes the other strong moves cost something, the way a body on a base already does. Bodies themselves, the swing windows and the CPU fielders are untouched.
+
+- [x] A way back to the title screen from every mode. A Full Game under way asks first
+- [x] Throwing at every batter won 100% of simulated Full Games by forfeit in under two innings. Now it wins 40 to 50%, and none by forfeit
+- [x] Two dodges in an at-bat is a walk, for either club
+- [x] Clubs remember their dead, and tell the reliever. The visitors throw at the player one to three times a game; before it was about one game in ten
+- [x] Visitors learn a diet of curves, remember the last half, and aim away from a base with a body on it
+- [x] No pitching plan beats mixing pitches (runs allowed a half at Amateur, Pro and Legend, 16 to 20 games each): mix 1.9, 2.5, 4.1 · nothing but curves 2.9, 4.4, 6.6 · one hard curve 3.0, 4.9, 8.6 · down the middle 3.0, 3.1, 5.5 · throwing at batters with first open 3.2, 4.4, 5.6
+- [ ] The simulated player still wins nearly every Full Game at every level, with a 45 ms spread on the swing. Whether that is true of people is Justin's to say
+- [ ] Real phones, Safari, a physical gamepad and people of different skill
+
+Resume: helpers are in `.local/loop` (not committed). `game.ts` plays whole games on the match rules, `page.mjs` plays the built page.

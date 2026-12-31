@@ -1572,7 +1572,7 @@ export function paybackOwed(owed: number, seed: number): string {
       `Their dugout holds up ${owed} fingers and looks at yours.`,
     ], seed)
     : pick([
-      'Their dugout has gone quiet. They bat second to nobody at this.',
+      'Their dugout has gone quiet and appears to be counting.',
       'The visitors have asked for the name of your leadoff man.',
       'Their pitcher has started warming up early.',
       'Expect one back. The league does not take sides.',
@@ -1584,13 +1584,13 @@ export function dodgeCall(brave: boolean, seed: number): string {
     return pick([
       'The batter held and the pitch went by for a ball.',
       'A late lean off the ball charges no strike.',
-      'The offering missed the body and the count does not move.',
+      'The offering missed the body and is entered as a ball.',
       'Brave and still standing, the batter takes a ball.',
       'The batter stayed while the ball did not, so no strike.',
       'The brave bail meets empty air and is entered as a ball.',
       'The pitch passed, the batter remains, and a ball is entered.',
       'The box was held, the pitch was lost, and the call is ball.',
-      'A close miss of the uniform leaves the count unchanged.',
+      'A close miss of the uniform charges no strike.',
       'The ball went by the ear and is called a ball.',
       'A brave lean and empty air put a ball on the board.',
       'The batter did not leave and the pitch did, for a ball.',
