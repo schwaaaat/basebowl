@@ -147,7 +147,7 @@ export function overhead(canvas:HTMLCanvasElement){
     const sin=Math.sin(a.middle),cos=Math.cos(a.middle)
     framed=a;frameW=w;frameH=h;shot.reach=0
     let l=-1.3,r=1.3,b=-1.5,t=1.3
-    for(const p of landmarks(f,a.base)){
+    for(const p of landmarks(f,a.base,a.run)){
       const x=p.x-a.from.x,z=p.z-a.from.z,across=z*sin-x*cos,ahead=x*sin+z*cos
       l=Math.min(l,across-.5);r=Math.max(r,across+.5);b=Math.min(b,ahead-.5);t=Math.max(t,ahead+.5)
     }
@@ -175,7 +175,7 @@ export function overhead(canvas:HTMLCanvasElement){
     // Turn the field until the way to the pins is up.
     g.rotate(shot.angle+Math.PI);g.translate(-shot.x,-shot.z)
     const disk=(x:number,z:number,r:number,color:string)=>{g.fillStyle=color;g.beginPath();g.arc(x,z,r,0,Math.PI*2);g.fill()}
-    const bag=deck(a.base),run=approach(f,a.base)
+    const bag=deck(a.base),run=approach(f,a.base,a.run)
     g.save();g.translate(bag.x,bag.z);g.rotate(-bag.heading)
     g.fillStyle='#526057';g.fillRect(-.8,-24,1.6,24)
     g.fillStyle='#93aa9e';for(const x of [-.8,.75])g.fillRect(x,-24,.05,24)

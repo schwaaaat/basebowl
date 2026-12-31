@@ -117,7 +117,7 @@ export function aimStage(renderer:T.WebGLRenderer,scene:T.Scene,reduced:boolean)
     ground.bag.value.set(x,z)
     ground.forward.value.set(Math.sin(yaw),Math.cos(yaw))
     ground.lane.value.set(Math.sin(heading),Math.cos(heading))
-    for(const [i,p] of landmarks(f,aim.base).entries()){
+    for(const [i,p] of landmarks(f,aim.base,aim.run).entries()){
       see.push(new T.Vector3(p.x,0,p.z))
       if(!i)see.push(new T.Vector3(p.x,1.9,p.z))
     }

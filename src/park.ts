@@ -2337,7 +2337,7 @@ export function createPark(low: boolean): Park {
     if (!aim && aimShot) renderBoardSurface()
     aimShot = aim
     if (!aim || !picture) return
-    const {x,z,heading}=approach(picture,aim.base)
+    const {x,z,heading}=approach(picture,aim.base,aim.run)
     runner.root.position.set(x,0,z)
     runner.root.rotation.y=heading
     runner.root.visible=true

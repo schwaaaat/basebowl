@@ -1,13 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { AIM_TICKS, RELAY_DRAW, type Level, type Pickup, type PitchDelivery, type Swing } from '../src/contracts'
+import { AIM_TICKS, RELAY_DRAW, type Frame, type Scout, type Level, type Pickup, type PitchDelivery, type Swing } from '../src/contracts'
 import { createSimulation, initEngine } from '../src/engine'
 import { decideAiSwing } from '../src/aiBatter'
 import { decide } from '../src/defense'
 import { fresh, resolve } from '../src/rules'
-import { angleTo, inTheWay, leaveView, openingAngle, SPEEDS, type Line } from '../src/throwCall'
+import { angleTo, createSpeedHunt, inTheWay, leaveView, openingAngle, SPEEDS, type Line } from '../src/throwCall'
 
 import { throwFrames } from '../src/throwFrames'
+import { approach, deck, runScale } from '../src/throwDeck'
 
 await initEngine()
 const turn = (a:number)=>Math.atan2(Math.sin(a),Math.cos(a))
@@ -180,4 +181,54 @@ test('the display follows every fraction of a slow tick without changing either 
     }
     assert.deepEqual(sim.frame,b)
   }finally{sim.dispose()}
+})
+
+test('the speed worked out while lining up is tried first, and is the one thrown if the search is cut off',()=>{
+  const tried:number[]=[];let open=0,clears=70
+  const scout=():Scout=>{
+    open++
+    return {left:()=>1,dispose(){open--},*roll(_,speed=60){
+      tried.push(speed)
+      for(let i=0;i<3;i++)yield
+      return speed===clears?0:1
+    }}
+  }
+  const hunt=createSpeedHunt(scout)
+  const wait=(angle:number,tick:number,n=40)=>{for(let i=0;i<n;i++)hunt.aim(angle,tick,.017,0)}
+  // A line on the move is not worth a look.
+  for(let i=0;i<20;i++)hunt.aim(i*.05,1,.017,0)
+  assert.equal(tried.length,0)
+  assert.equal(hunt.release(.95,1),60,'nothing known yet')
+  hunt.stop()
+  wait(.4,2)
+  assert.deepEqual(tried,[60,80,50,70])
+  assert.equal(hunt.busy,false,'one answer will do for a while')
+  tried.length=0
+  assert.equal(hunt.release(.405,3),70)
+  hunt.work(0)
+  assert.deepEqual(tried,[70])
+  hunt.stop()
+  // The pins moved in between, and something else clears them now.
+  wait(.4,2)
+  clears=100;tried.length=0
+  hunt.release(.4,3)
+  let found
+  while(hunt.busy)found=hunt.work(0)
+  assert.equal(found?.speed,100)
+  assert.equal(tried[0],70)
+  wait(.4,9);wait(1.2,9)
+  assert.equal(hunt.release(.4,9),60,'what was learned about another line is forgotten')
+  hunt.stop()
+  assert.equal(open,0,'every copy of the field is given back')
+})
+
+test('a distant runner is drawn closer, keeps an even pace and still arrives on time',()=>{
+  for(const left of [1,3,8,30]){
+    const f={tick:100,arrivalTick:100+left*24} as Frame,run=runScale({tick:100,arrivalTick:f.arrivalTick!})
+    const bag=deck(1),from=(tick:number)=>{const {x,z}=approach({...f,tick},1,run);return Math.hypot(x-bag.x,z-bag.z)}
+    assert.ok(from(100)<=7 && from(100)<=left+1e-9)
+    if(left<=3)assert.ok(Math.abs(from(100)-left)<1e-9)
+    const [a,b,c]=[0,1,2].map(i=>from(100+i*left*12)) as [number,number,number]
+    assert.ok(Math.abs(a-b-(b-c))<1e-9 && c<1e-9)
+  }
 })

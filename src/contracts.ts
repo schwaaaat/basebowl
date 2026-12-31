@@ -141,6 +141,7 @@ export type AimShot = {
   from:Vec,base:Base,/** From +z towards +x. */angle:number,/** Time left, 1 to 0. */left:number,
   /** The line is committed. The arm and ball move at full speed. */thrown:boolean,drawTick?:number,
   /** The pins reach `half` radians either side of `middle`. The closest is `near` metres off. */middle:number,half:number,near:number,
+  /** How much of his real distance from the bag the runner is drawn at. 1 unless he is a long way off. */run:number,
   /** A dead batter lies on this base. He is solid, so he has to be seen. */body:boolean
 }
 /** The render layer for a throw: the active deck, race, line and playable pieces. */

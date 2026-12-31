@@ -17,7 +17,7 @@ import { formatReelSummary,freshReel,recordHighlight } from './highlights'
 import { CHALLENGES,challengeSeed,checkChallenge,createChallengeInning,loadCompletedChallenges,markChallengeComplete,type Challenge,type ChallengeProgress } from './challenges'
 import { arrowTickFor,createSimulation,primeThrow,dodgeWindow,DIVE_MAX,DIVE_MIN,SIDE,WINDOW,initEngine,powerAtTick,weightForSeed } from './engine'
 import { chooseShift,decide } from './defense'
-import { chooseSpeed,createThrowCall } from './throwCall'
+import { createSpeedHunt,createThrowCall } from './throwCall'
 import { throwFrames } from './throwFrames'
 import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
@@ -301,7 +301,8 @@ async function start(){
     onCross:()=>motor.pulse(0,.22,12),
   })
   let pictures:ReturnType<typeof throwFrames>|undefined
-  let trials:ReturnType<typeof chooseSpeed>|undefined
+  const hunt=createSpeedHunt(()=>sim.scout?.())
+  let held=0
   function lookForThrow(){
     if(!pitching || replaying || seed<=1000 || !picked)return
     audio.fanfare?.('shift')
@@ -323,33 +324,27 @@ async function start(){
     }
     // The runner can beat the release, or the last pin fall on its own.
     if(sim.frame.play){endAim();return}
-    if(!throwCall.shot!.thrown)return
-    const {angle}=throwCall.shot!
+    const {angle,thrown}=throwCall.shot!
+    if(!thrown){hunt.aim(angle,sim.frame.tick,seconds,4);return}
     throwCall.commit(sim.frame.tick)
-    input.relay={tick:sim.frame.tick+RELAY_DRAW,angle,speed:RELAY_SPEED}
-    const scout=sim.scout?.()
-    if(scout)trials=chooseSpeed(scout,angle)
-    smoothFlightRate=1;remaining=0
+    input.relay={tick:sim.frame.tick+RELAY_DRAW,angle,speed:hunt.release(angle,sim.frame.tick)}
+    smoothFlightRate=1;remaining=held=0
     audio.fanfare?.('swipe')
     if(!reduced.matches)motor.pulse(.7,.3,70,true)
   }
-  function weighThrow(){
-    if(!trials)return
-    const until=performance.now()+3
-    do{
-      const step=trials.next()
-      if(step.done){
-        input.relay!.speed=step.value
-        trials=undefined
-        return
-      }
-    }while(performance.now()<until)
+  /** The arm swing is short. He may keep the ball at the top of it for a tenth of a second while the last speeds are tried. */
+  function weighThrow(dt:number){
+    if(throwCall.shot?.drawTick===undefined || returnTick)return
+    const speed=hunt.work(8)?.speed
+    if(speed)input.relay!.speed=speed
+    if(stuck())held+=dt
   }
+  const stuck=()=>hunt.busy && !!throwCall.shot?.thrown && !returnTick && sim.frame.tick+1>=input.relay!.tick && held<.1
   /** Seconds the pins get the screen to themselves once the play is over. */
   let aimTail=0
   function endAim(){
     if(!throwCall.shot)return
-    trials?.return(RELAY_SPEED);trials=undefined; pictures=undefined
+    hunt.stop();pictures=undefined
     throwCall.close()
     view.setAim(null)
     view.update(sim.frame)
@@ -1629,7 +1624,7 @@ async function start(){
       }
       if(e.kind==='pickup')lookForThrow()
       if(e.kind==='return'){
-        trials?.return(RELAY_SPEED);trials=undefined
+        hunt.stop()
         returnTick=e.tick
         if(throwCall.shot)$('#detail').textContent='Spare attempt'
         leaveAtThrow=f.pins.filter(p=>p.base===f.base && !p.down).map(p=>p.id)
@@ -1857,7 +1852,7 @@ async function start(){
     previous=now
     if(throwCall.shot && !away() && !document.hidden){
       if(throwCall.shot.drawTick===undefined)aimThrow(seconds)
-      weighThrow()
+      weighThrow(dt)
       watchThrow(dt)
     }
     if(field.clientWidth!==lastW || field.clientHeight!==lastH){
@@ -1897,8 +1892,8 @@ async function start(){
         }else{
           if(!throwCall.aiming)remaining+=dt
           // A frame that comes late holds the ball back. It must never swallow the throw.
-          if(throwCall.shot)remaining=Math.min(remaining,4/HZ)
-          while(!sim.frame.play && !throwCall.aiming){
+          if(throwCall.shot)remaining=stuck()?0:Math.min(remaining,4/HZ)
+          while(!sim.frame.play && !throwCall.aiming && !stuck()){
             const t=sim.frame.tick
             const targetRate=playbackRate(t)
             // Keep pitch timing tick-exact; glide flight playback-rate transitions smoothly.
@@ -1909,6 +1904,7 @@ async function start(){
             freeze=0
             advance()
             if(replayCoasting)break
+            if(stuck()){remaining=0;break}
           }
           if(poseAtDraw){view.update(sim.frame);poseAtDraw=false}
           if(!throwCall.aiming)feedback(sim.frame)

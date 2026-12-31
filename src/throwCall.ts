@@ -1,3 +1,4 @@
+import {runScale} from './throwDeck'
 import {AIM_HZ,AIM_TICKS,BALL_RADIUS,RELAY_SPEED,type AimShot,type Pickup,type Scout,type Vec} from './contracts'
 
 // The fielder has the ball, time crawls and there is one thing to do: point the line and let go.
@@ -54,12 +55,69 @@ export const secondsToThrow=AIM_TICKS/AIM_HZ
 /** How hard he throws. Harder is not always better, so he picks whichever of these clears that line. The line itself is never touched. */
 export const SPEEDS=[RELAY_SPEED,80,50,70,100] as const
 
-/** Work within the real arm swing. If time runs out the ordinary fastball is already booked. */
-export function* chooseSpeed(field:Scout,angle:number){
-  try{
-    for(const speed of SPEEDS)if((yield* field.roll(angle,speed))===0)return speed
-    return RELAY_SPEED
-  }finally{field.dispose()}
+type Found={angle:number,tick:number,/** Undefined when nothing clears that line. */speed?:number}
+/**
+ * Finds that speed a few milliseconds a picture. A whole search is far too slow for the arm swing, above all on a phone, so it starts
+ * while the player is still lining up. What it learns then is only a guess, because the pins have moved by the time he lets go,
+ * but a guess tried first is nearly always right, and it is what he throws if the time runs out.
+ */
+export function createSpeedHunt(scout:()=>Scout|null|undefined){
+  let field:Scout|null|undefined,search:Generator<undefined,number|undefined>|undefined
+  let on:Found={angle:0,tick:0},known:Found|undefined,anchor=NaN,rest=0
+  const same=(a:number,b:number)=>Math.abs(turn(a-b))<.012
+  const guess=(angle:number)=>known && same(known.angle,angle)?known.speed:undefined
+  function drop(){
+    search?.return(undefined);field?.dispose()
+    search=undefined;field=undefined
+  }
+  function* tryAll(on:Scout,angle:number,first?:number){
+    for(const speed of first?[first,...SPEEDS.filter(v=>v!==first)]:SPEEDS)if((yield* on.roll(angle,speed))===0)return speed
+    return undefined
+  }
+  function begin(angle:number,tick:number){
+    drop()
+    field=scout()
+    if(!field)return
+    search=tryAll(field,angle,guess(angle))
+    on={angle,tick}
+  }
+  /** Returns the answer on the picture that finds it. */
+  function work(ms:number){
+    const until=performance.now()+ms
+    while(search){
+      const step=search.next()
+      if(step.done){
+        known={...on,speed:step.value}
+        drop()
+        return known
+      }
+      if(performance.now()>=until)return
+    }
+  }
+  return {
+    get busy(){return !!search},
+    work,
+    /** Look ahead along a line that has stopped moving, and look again now and then as the pins go on falling. */
+    aim(angle:number,tick:number,dt:number,ms:number){
+      if(!same(angle,anchor)){
+        anchor=angle;rest=0
+        drop()
+        return
+      }
+      if((rest+=dt)<.05)return
+      if(!search && !(known && same(known.angle,angle) && tick-known.tick<4))begin(angle,tick)
+      work(ms)
+    },
+    /** The line is settled. Try it on the field as it really is, and say what to throw until that is done. */
+    release(angle:number,tick:number){
+      begin(angle,tick)
+      return guess(angle)??RELAY_SPEED
+    },
+    stop(){
+      drop()
+      known=undefined;anchor=NaN;rest=0
+    },
+  }
 }
 
 type Hooks={
@@ -111,7 +169,7 @@ export function createThrowCall(root:HTMLElement,{ground,onCross}:Hooks){
       held=null;steer=steered=0
       const from:Vec={...p.ball}
       const home=openingAngle(leave,from,p.seed&1?1:-1)
-      shot={from,base:p.base,angle:home,left:1,thrown:false,middle:leave.middle,half:leave.half,near:leave.near,body}
+      shot={from,base:p.base,angle:home,left:1,thrown:false,middle:leave.middle,half:leave.half,near:leave.near,body,run:runScale(p)}
       crossing=0
       root.hidden=false
     },
