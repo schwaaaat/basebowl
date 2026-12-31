@@ -1128,6 +1128,8 @@ async function start(){
   })
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)motor.stop()
+    // Nobody is aiming while the page is away. Without this the throw clock would count all of it.
+    else previous=performance.now()
     audio.pause?.(document.hidden || away())
   })
   /** Rack a fresh pitch after a ruling. False when that opened something else instead. */

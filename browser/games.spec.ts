@@ -14,7 +14,7 @@ const test=base.extend<{errors:string[]}>({
 })
 test.describe.configure({mode:'parallel'})
 
-type Hand=Window&{framesBy:(ms:number)=>void}
+type Hand=Window&{framesBy:(ms:number)=>void,sleep:(ms:number)=>void}
 async function open(page:Page,query:string,stored:Record<string,string>={},random=.37){
   await page.addInitScript(({stored,random})=>{
     for(const [k,v] of Object.entries(stored))if(localStorage.getItem(k)===null)localStorage.setItem(k,v)
@@ -30,6 +30,7 @@ async function open(page:Page,query:string,stored:Record<string,string>={},rando
     // This clock shows every tick the moment it happens, so there is no picture delay to forgive.
     try{localStorage.setItem('dbl.lag','0')}catch{}
     window.requestAnimationFrame=cb=>callbacks.push(cb)
+    ;(window as unknown as Hand).sleep=ms=>{now+=ms}
     ;(window as unknown as Hand).framesBy=ms=>{
       while(ms>0){
         const step=Math.min(ms,80);ms-=step;now+=step
@@ -472,6 +473,23 @@ test('a drag the phone takes away does not throw the ball',async({page})=>{
   expect(await racing(page)).toBe(false)
   await send('pointerdown',600);await send('pointerup',600)
   await advance(page,200)
+  expect(await racing(page)).toBe(true)
+})
+test('answering the phone in the middle of a throw does not use up the time',async({page})=>{
+  await open(page,'?mode=pitch')
+  await offered(page)
+  await advance(page,300)
+  await page.evaluate(()=>{
+    let hidden=true
+    Object.defineProperty(document,'hidden',{configurable:true,get:()=>hidden})
+    const tell=()=>document.dispatchEvent(new Event('visibilitychange'))
+    tell();(window as unknown as Hand).sleep(60000)
+    hidden=false;tell()
+  })
+  await advance(page,300)
+  await expect(game(page)).toHaveAttribute('data-aim','')
+  expect(await racing(page)).toBe(false)
+  await advance(page,2600)
   expect(await racing(page)).toBe(true)
 })
 test('a Legend can be sent for at once, and is still there next time',async({page})=>{
