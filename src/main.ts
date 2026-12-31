@@ -15,7 +15,7 @@ import { dashWindow } from './engine'
 import { decodeSwipe,type SwipeSample } from './swipe'
 import { formatReelSummary,freshReel,recordHighlight } from './highlights'
 import { CHALLENGES,challengeSeed,checkChallenge,createChallengeInning,loadCompletedChallenges,markChallengeComplete,type Challenge,type ChallengeProgress } from './challenges'
-import { arrowTickFor,createSimulation,dodgeWindow,DIVE_MAX,DIVE_MIN,SIDE,WINDOW,initEngine,powerAtTick,weightForSeed } from './engine'
+import { arrowTickFor,createSimulation,primeThrow,dodgeWindow,DIVE_MAX,DIVE_MIN,SIDE,WINDOW,initEngine,powerAtTick,weightForSeed } from './engine'
 import { chooseShift,decide } from './defense'
 import { chooseSpeed,createThrowCall } from './throwCall'
 import { throwFrames } from './throwFrames'
@@ -281,6 +281,7 @@ async function start(){
   /** Fixed puzzles keep the house ball. Everybody else has to face a pitcher. */
   const facing=()=>!pitching && !challenge && !replay && !dailyMode && !arcade()
   if(facing())plan=callPitch(arm(),seed,{strikes:0,rage:0,rattled:false,pitch:0})
+  if(pitching || match)primeThrow()
   let sim=createSimulation(seed,decisions,plan?{plan}:{})
   let input:Swing={seed,holdTick:0,releaseTick:null}, lastInput:Swing|null=null
   let mode:'ready'|'pitch'|'flight'|'result'='ready', replaying=false, replayCoasting=false, replayCoastElapsed=0
@@ -347,6 +348,7 @@ async function start(){
     trials?.return(RELAY_SPEED);trials=undefined; pictures=undefined
     throwCall.close()
     view.setAim(null)
+    view.update(sim.frame)
     delete game.dataset.aim
   }
   /** Stay for the hit, then give everything back at once. */

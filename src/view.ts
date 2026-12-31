@@ -144,7 +144,8 @@ export function createView(host:HTMLElement){
           else if(e.kind==='lightHit'){jolt=1.25;fovKick=-4.8}
         }
       }
-      park.update(f)
+      // During the close-up, pose only the visible actors once per display frame.
+      if(!aim)park.update(f)
     },
     draw(f:Frame,dt:number,review=false){
       if(host.clientWidth!==lastW || host.clientHeight!==lastH)resize()

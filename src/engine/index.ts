@@ -13,6 +13,18 @@ export async function initEngine(){
   await (ready ??= R.init())
 }
 
+/** Pay Rapier's first snapshot/restore cost at load, never on the first release. */
+export function primeThrow(){
+  const field=new R.World({x:0,y:-9.81,z:0})
+  const body=field.createRigidBody(R.RigidBodyDesc.dynamic())
+  field.createCollider(R.ColliderDesc.ball(radius),body)
+  field.step()
+  const copy=R.World.restoreSnapshot(field.takeSnapshot())
+  copy.step()
+  copy.free()
+  field.free()
+}
+
 export const WINDOW = 24
 export const ARROW_TICK = 115
 export const ARROW_WINDOW = 32

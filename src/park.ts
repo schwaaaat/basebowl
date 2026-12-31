@@ -2337,15 +2337,30 @@ export function createPark(low: boolean): Park {
     const {x,z,heading}=approach(picture,aim.base)
     runner.root.position.set(x,0,z)
     runner.root.rotation.y=heading
-    if (aim.thrown) return
+    runner.root.visible=true
     const stride=Math.hypot(picture.runner.x-prevRunnerX,picture.runner.z-prevRunnerZ)
     runnerMotion.move(picture,stride,-1,false)
     prevRunnerX=picture.runner.x
     prevRunnerZ=picture.runner.z
     fielderYaw = aim.angle
     standBehind(aim)
-    bowlingPose(drawnBack(aim))
-    ballMesh.position.set(tmpUp.x, Math.max(BALL_RADIUS,tmpUp.y), tmpUp.z)
+    const age=aim.drawTick===undefined?0:(picture.coastTick??picture.tick)-aim.drawTick
+    const progress=Math.min(1,age/RELAY_DRAW)
+    bowlingPose(T.MathUtils.lerp(drawnBack(aim),1,progress))
+    if(age<RELAY_DRAW){
+      ballMesh.position.set(tmpUp.x,Math.max(BALL_RADIUS,tmpUp.y),tmpUp.z)
+    }else{
+      returnAge=(age-RELAY_DRAW)/HZ
+      const follow=clamp(returnAge/.38,0,1)
+      fielder.body.rotation.x*=1-.64*follow
+      fielder.rightArm.rotation.x-=.52*Math.sin(follow*Math.PI)
+      const {x,y,z}=picture.ball
+      const dx=x-prevBallX,dz=z-prevBallZ,d=Math.hypot(dx,dz)
+      if(d>.0001)ballMesh.quaternion.premultiply(tmpStepQuat.setFromAxisAngle(tmpAxis.set(dz/d,0,-dx/d),d/BALL_RADIUS))
+      ballMesh.position.set(x,y,z)
+    }
+    prevBallX=picture.ball.x
+    prevBallZ=picture.ball.z
   }
 
   const update = (frame: Frame): void => {
@@ -2724,8 +2739,7 @@ export function createPark(low: boolean): Park {
     const fdz = frame.fielder.z - prevFielderZ
     const fSpeed = Math.hypot(fdx, fdz)
     if (!fielderKoActive) {
-      if (aimShot) standBehind(aimShot)
-      else fielder.root.position.set(frame.fielder.x, frame.fielder.y, frame.fielder.z)
+      fielder.root.position.set(frame.fielder.x, frame.fielder.y, frame.fielder.z)
       fielder.root.visible = frame.tick > 42 || !!frame.shift
       effects.updateFielderStars(false, 0, 0, 0, 0)
     } else {
@@ -2771,13 +2785,12 @@ export function createPark(low: boolean): Park {
         0,
         1,
       )
-      // A throw the player lined up starts from the top of the backswing.
-      const wProgress = aimShot ? T.MathUtils.lerp(drawnBack(aimShot),1,(frame.tick-(aimShot.drawTick??frame.tick))/RELAY_DRAW) : drawn
+      const wProgress = drawn
       const aimDx = windup.target.x - frame.fielder.x
       const aimDz = windup.target.z - frame.fielder.z
       const aimDist = Math.hypot(aimDx, aimDz)
       const aimYaw = aimDist > 0.05 ? Math.atan2(aimDx, aimDz) : fielderYaw
-      fielderYaw = aimShot ? aimShot.angle : lerpAngle(fielderYaw, aimYaw, 0.45)
+      fielderYaw = lerpAngle(fielderYaw, aimYaw, 0.45)
 
       bowlingPose(wProgress)
       holdBallX = tmpUp.x
@@ -3142,7 +3155,7 @@ export function createPark(low: boolean): Park {
         if (perfect) spawnBurst(drawX,.31,drawZ,low ? 4 : 8,5.6,0x35e8ff,0xffe46b)
         spawnShockwave(drawX,drawZ,perfect ? 0x35e8ff : 0xd89f6a,perfect ? 2.75 : 2.15,.36)
       }
-      const reach = aimShot && !aimShot.thrown ? 0 : runnerMotion.move(frame,rSpeed,diveAge,perfect)
+      const reach = runnerMotion.move(frame,rSpeed,diveAge,perfect)
       if (runner.marker) {
         runner.marker.position.y = (2.68-1.36*reach) + Math.sin(animTick * .12)*.12
         runner.marker.scale.setScalar(.74-.32*reach)
@@ -3213,10 +3226,8 @@ export function createPark(low: boolean): Park {
       runnerWakeMesh.visible = false
       effects.updateRunnerChevrons(false, 0, 0, 0, 0, 0, animTick, false, false)
     }
-    if (!aimShot || aimShot.thrown) {
-      prevRunnerX = frame.runner.x
-      prevRunnerZ = frame.runner.z
-    }
+    prevRunnerX = frame.runner.x
+    prevRunnerZ = frame.runner.z
 
     // --- 8. Living and posthumous base occupants ---
     for (let i = 0; i < baseSlots.length; i++) {

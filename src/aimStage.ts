@@ -95,7 +95,7 @@ export function aimStage(renderer:T.WebGLRenderer,scene:T.Scene,reduced:boolean)
   const target=new T.Vector3(),right=new T.Vector3(),up=new T.Vector3(),toward=new T.Vector3(),point=new T.Vector3()
   const place=new T.Matrix4(),turn=new T.Quaternion(),size=new T.Vector3(),tone=new T.Color(),lean=new T.Vector3()
   const ray=new T.Raycaster(),grass=new T.Plane(new T.Vector3(0,1,0),0),pointer=new T.Vector2()
-  let framed:string='',range=10,reach=10,since=0
+  let framed:AimShot|undefined,range=10,reach=10,since=0
 
   /** Behind his shoulder, looking at the pins, with him and all of them in the picture. Steeper the closer they are. */
   function frameUp(f:Frame,aim:AimShot){
@@ -164,9 +164,8 @@ export function aimStage(renderer:T.WebGLRenderer,scene:T.Scene,reduced:boolean)
   }
   return {
     draw(f:Frame,aim:AimShot,dt:number,aspect:number){
-      const shape=[aspect.toFixed(3),f.contactTick,aim.from.x,aim.from.z,aim.middle].join()
-      if(shape!==framed){
-        framed=shape
+      if(aim!==framed || aspect!==camera.aspect){
+        framed=aim
         camera.aspect=aspect
         camera.updateProjectionMatrix()
         frameUp(f,aim)
