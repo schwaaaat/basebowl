@@ -22,10 +22,13 @@ const SIGMA = [1.7,1.3,1.27,1.24,1.2] as const
 const GREED = [.08,.14,.2,.25,.3] as const
 /** How much of a hard pitch still fools him. Better bats have seen a curve before. */
 const FOOLED = [.9,.6,.4,.2,.05] as const
+/** How often he looks before he swings, and leaves a base with a body on it alone. */
+const LOOKS = [.2,.45,.7,.85,.95] as const
 
 /**
  * How well the batter knows what is coming, 0..1, from the pitches already thrown this half, latest last.
- * One pitch thrown over and over is a batting practice machine. Two that take turns are not much better.
+ * One pitch thrown over and over is a batting practice machine. Two that take turns are not much better,
+ * and somebody who sees nothing but breaking balls stops looking for anything else.
  */
 export function familiarity(delivery: PitchDelivery, thrown: readonly PitchDelivery[]): number {
   const like = (p: PitchDelivery) => (p.weight === delivery.weight ? .25 : 0)
@@ -33,7 +36,9 @@ export function familiarity(delivery: PitchDelivery, thrown: readonly PitchDeliv
     + .3 * clamp(1 - Math.abs(p.spin - delivery.spin) / .5, 0, 1)
     + .15 * clamp(1 - Math.abs(p.speed - delivery.speed) / .15, 0, 1)
   // The last pitch counts for the most.
-  return thrown.slice(-4).reverse().reduce((sum, p, i) => sum + clamp((like(p) - .45) / .55, 0, 1) * [.4,.3,.2,.1][i]!, 0)
+  const weigh = (of: (p: PitchDelivery) => number) => thrown.slice(-4).reverse().reduce((sum, p, i) => sum + of(p) * [.4,.3,.2,.1][i]!, 0)
+  const bends = (p: PitchDelivery) => clamp((Math.abs(p.spin) - .3) / .3, 0, 1)
+  return Math.max(weigh(p => clamp((like(p) - .45) / .55, 0, 1)), .85 * bends(delivery) * weigh(bends))
 }
 
 /**
@@ -66,8 +71,10 @@ export function decideAiSwing(delivery: PitchDelivery, seed: number, inning: Inn
     // Speed gives no time to read it. A hook that starts over the plate looks like a strike until it is not.
     const surprise = clamp(0.55 * clamp((speed - 0.82) / 0.4, 0, 1) + 0.6 * clamp((aimX - finalX) / 0.5, 0, 1), 0, 1)
     const protect = inning.strikes >= 2 ? 0.2 : 0
-    const bail = 0.68 - 0.42 * surprise - protect + .09*skill
-    const freeze = 0.1 + 0.38 * surprise
+    // He has watched where the last few went, and what became of the others.
+    const wary = plan ? .5*seen + .07*Math.min(5,inning.deaths.length) : 0
+    const bail = 0.68 - 0.42 * surprise - protect + .09*skill + wary
+    const freeze = (0.1 + 0.38 * surprise) * Math.max(.15,1-wary)
     const r = roll(1)
     if (r < bail) return { ...base, releaseTick: null, bailTick: plan ? contactTick-14 : Math.round(contactTick * 0.58) }
     // Leaning in with no swing. The engine does the rest.
@@ -78,14 +85,16 @@ export function decideAiSwing(delivery: PitchDelivery, seed: number, inning: Inn
   const breaking = clamp((Math.abs(spin) - 0.2) / 0.8, 0, 1)
   if (plan) {
     const pace = clamp((speed - 1) / 0.22, -1, 1), corner = clamp((Math.abs(finalX) - 0.18) / 0.4, 0, 1)
-    // Everything that makes a pitch hard widens the miss. Seeing it again takes most of that back.
-    const hard = (.6 * breaking + .22 * Math.abs(pace) + .22 * corner + (weight === 16 ? .08 : 0)) * (1 - .7 * seen) * FOOLED[plan.level]
+    // Everything that makes a pitch hard widens the miss. Seeing it again takes nearly all of that back.
+    const hard = (.6 * breaking + .22 * Math.abs(pace) + .22 * corner + (weight === 16 ? .08 : 0)) * (1 - .9 * seen) * FOOLED[plan.level]
     if (breaking > .4 && roll(4) < breaking * (.2 - .03 * plan.level) * (1 - seen)) return { ...base, releaseTick: null, bailTick: contactTick - 20 }
-    const error = (roll(7) + roll(8) + roll(10) - 1.5) * 2 * SIGMA[plan.level] * (1 + hard) * (1 - .15 * seen)
+    const error = (roll(7) + roll(8) + roll(10) - 1.5) * 2 * SIGMA[plan.level] * (1 + hard) * (1 - .3 * seen)
       + pace * (1 - seen) * 1.2 * FOOLED[plan.level]
     const fence = roll(5) < GREED[plan.level] * (1 + seen) * (1 - Math.min(.8, hard))
-    const target = fence ? (roll(6) < .5 ? -9 : 9) : [-18, 0, 18][Math.floor(roll(6) * 3)]!
-    const power = fence ? .92 + roll(9) * .08 : .95 - .2 * breaking - .08 * corner - roll(9) * .2 + .015 * skill
+    const open = [-18, 0, 18].filter((_, i) => {const id = inning.bases[2 - i]; return id == null || !inning.deaths.includes(id)})
+    const lanes = open.length && open.length < 3 && roll(12) < LOOKS[plan.level] ? open : [-18, 0, 18]
+    const target = fence ? (roll(6) < .5 ? -9 : 9) : lanes[Math.floor(roll(6) * lanes.length)]!
+    const power = fence ? .92 + roll(9) * .08 : .95 - (.2 * breaking + .08 * corner) * (1 - .8 * seen) - roll(9) * .2 + .015 * skill
     return { ...base, releaseTick: releaseTickFor(contactTick, Math.max(-31, Math.min(25, target + error)), plate), power: clamp(power, .25, 1) }
   }
   // A big hook is sometimes admired all the way in.

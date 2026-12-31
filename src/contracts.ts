@@ -163,7 +163,7 @@ export type Frame = {
   play?:Play,events:GameEvent[]
 }
 export type Simulation = {frame:Frame,step:(input:Swing)=>Frame,coast?:()=>Frame,/** Only while a fielder has the ball. */scout?:()=>Scout|null,dispose:()=>void}
-export type Inning = {runs:number,outs:number,strikes:number,deaths:number[],batter:number,bases:(number|null)[],over:boolean}
+export type Inning = {runs:number,outs:number,strikes:number,/** Pitches at his body he has got out of the way of this time up. Two and he walks. */balls?:number,deaths:number[],batter:number,bases:(number|null)[],over:boolean}
 export type Park = {
   scene:import('three').Scene
   update:(frame:Frame)=>void

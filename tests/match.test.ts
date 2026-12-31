@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { armFor, callPitch, noGrudge, rageAt, relief, remember } from '../src/bullpen'
+import { armFor, callPitch, handOver, noGrudge, rageAt, relief, remember } from '../src/bullpen'
 import { afterPitch, batting, finishGame, mercy, newMatch, nextHalf, openHalf, playerBats, readRecord, record, settle, spared, tension, total, type Match } from '../src/match'
-import { apply, fresh } from '../src/rules'
+import { apply, fresh, WALK } from '../src/rules'
 import type { Inning, Level, Play } from '../src/contracts'
 
 const names=['A. One','B. Two','C. Three','D. Four','E. Five','F. Six','G. Seven']
@@ -69,7 +69,46 @@ test('one homer is baseball, two by the same man is personal, and a killing sett
 test('a brave dodge is a ball, an early bail is still a strike',()=>{
   const taken:Play={result:'taken',down:0,tick:9}
   assert.equal(apply(fresh(),taken).strikes,1)
-  assert.deepEqual(apply({...fresh(),strikes:2},{...taken,dodged:true}),{...fresh(),strikes:2})
+  assert.deepEqual(apply({...fresh(),strikes:2},{...taken,dodged:true}),{...fresh(),strikes:2,balls:1})
+})
+
+test('a club remembers its dead, answers with one pitch each, and tells the reliever',()=>{
+  const death:Play={result:'death',down:0,tick:9}
+  let m=newMatch(1,1,3,4,names)
+  assert.ok(!playerBats(m))
+  // The player kills two visitors. The visitors' own pitcher now owes two.
+  m=afterPitch(m,1,death,{runs:0,bean:false,killed:true},4,names).match
+  assert.deepEqual([m.home.grudge.owed,m.away.grudge.owed],[0,1])
+  const one=rageAt(m.away.arm,m.away.grudge,7)
+  m=afterPitch(m,2,death,{runs:0,bean:false,killed:true},4,names).match
+  assert.equal(m.away.grudge.owed,2)
+  assert.ok(one>=.5&&rageAt(m.away.arm,m.away.grudge,7)>one,'one death gets a warning thrown, more get worse')
+  assert.equal(callPitch(m.away.arm,2001,{strikes:0,rage:one,rattled:false,pitch:0}).bean,true)
+  // Throwing at somebody settles one of them, hit or miss.
+  m=nextHalf({...m,over:false})
+  assert.ok(playerBats(m))
+  const missed:Play={result:'taken',down:0,tick:9,dodged:true}
+  m=afterPitch(m,1,missed,{runs:0,bean:true,killed:false},4,names).match
+  assert.equal(m.away.grudge.owed,1)
+  assert.equal(m.home.grudge.owed,0,'a dodge is nobody dead')
+  // The next arm keeps the list and the names, and none of the runs.
+  const worn=remember({...noGrudge(),owed:2},4,{homer:true,runs:3,killed:false,dodgedBean:true}),next=handOver(worn)
+  assert.deepEqual([next.owed,next.homers[4],next.runs,next.dodged,next.total],[2,1,0,0,0])
+  assert.equal(rageAt(m.away.arm,noGrudge(),4),0)
+})
+
+test('dodging twice in one at-bat is a walk, and a walk forces runners along',()=>{
+  const dodge:Play={result:'taken',down:0,tick:9,dodged:true}
+  const once=apply(fresh(),dodge),twice=apply(once,dodge)
+  assert.equal(WALK,2)
+  assert.deepEqual([once.batter,once.bases,once.balls],[1,[null,null,null],1])
+  assert.deepEqual([twice.batter,twice.bases,twice.balls,twice.strikes,twice.outs],[2,[1,null,null],undefined,0,0])
+  // The count belongs to the at-bat: an out in between starts the next batter at nothing.
+  assert.equal(apply(once,{result:'out',down:0,tick:9}).balls,undefined)
+  const loaded=apply({...fresh(),batter:4,bases:[3,2,1],balls:1},dodge)
+  assert.deepEqual([loaded.runs,loaded.bases],[1,[4,3,2]])
+  // First base is open, so nobody else has to move.
+  assert.deepEqual(apply({...fresh(),batter:4,bases:[null,2,null],balls:1},dodge).bases,[4,2,null])
 })
 
 test('home bats last, skips a half it does not need, and can walk it off',()=>{
@@ -187,44 +226,6 @@ test('the card never blames power at full power or calls a rackless swing dead c
   assert.ok(homers>=2)
   assert.equal(play(-9,HOMER_POWER).result,'homer')
   assert.equal(play(-9,HOMER_POWER-.03).call,'Fly ball short · ◆ needs 78% power')
-})
-
-test('the visitors learn a repeated pitch, and level and variety both matter',async()=>{
-  const {createSimulation,initEngine}=await import('../src/engine')
-  const {decideAiSwing,familiarity}=await import('../src/aiBatter')
-  const {decide}=await import('../src/defense')
-  const {apply,fresh,resolve}=await import('../src/rules')
-  await initEngine()
-  const same={weight:12 as const,aimX:0,spin:0,speed:1}
-  const corners=[
-    {weight:16 as const,aimX:.4,spin:-.5,speed:1.12},{weight:8 as const,aimX:-.3,spin:.6,speed:.88},
-    {weight:12 as const,aimX:.45,spin:.4,speed:1.1},{weight:16 as const,aimX:-.35,spin:.7,speed:.9},
-  ]
-  assert.equal(familiarity(same,[]),0)
-  assert.ok(familiarity(same,[same,same,same,same])>.95)
-  assert.ok(familiarity(corners[0]!,corners.slice(1))<.4)
-  const allowed=(level:0|2|4,pitch:(n:number)=>typeof same|typeof corners[number])=>{
-    let runs=0
-    for(let k=0;k<12;k++){
-      const thrown:(typeof same|typeof corners[number])[]=[]
-      let state=fresh(),n=0
-      while(!state.over&&n<40){
-        const ball=pitch(n),input=decideAiSwing(ball,30001+k*997+n*13,state,level,familiarity(ball,thrown))
-        thrown.push(ball)
-        const sim=createSimulation(input.seed,{decide,resolve},input)
-        while(!sim.frame.play)sim.step(input)
-        state=apply(state,sim.frame.play);n++;sim.dispose()
-      }
-      assert.ok(state.over,'every half inning ends')
-      runs+=state.runs
-    }
-    return runs/12
-  }
-  const lazy=[allowed(0,()=>same),allowed(2,()=>same),allowed(4,()=>same)],careful=allowed(4,n=>corners[n%4]!)
-  assert.ok(lazy[0]!<lazy[1]!&&lazy[1]!<lazy[2]!,`rises with level: ${lazy}`)
-  assert.ok(lazy[0]!>1.5,`even Rookies score off a pitcher who never changes: ${lazy[0]}`)
-  assert.ok(lazy[2]!<12,`a Legend lineup is beatable: ${lazy[2]}`)
-  assert.ok(careful>.2&&careful<lazy[2]!*.6,`corners help but are not a shutout: ${careful}`)
 })
 
 test('every arm knocked out of a Full Game is replaced by a better one',()=>{

@@ -1537,6 +1537,48 @@ export function beanKill(pitcher: string, batter: number, seed: number): string 
   ], seed)
 }
 
+/** The second one he got out of the way of. */
+export function walkCall(seed: number): string {
+  return pick([
+    'Twice is a pattern. The batter is awarded first base.',
+    'The league rules two attempts as intent and gives him first.',
+    'He has been missed twice and takes his base in good health.',
+    'A second near miss. The batter walks, which is more than was planned.',
+    'First base is awarded for still being here.',
+    'The umpire has now seen it twice. Take your base.',
+    'Two dodged, one base. The paperwork is shorter this way.',
+    'The batter is sent to first, alive, which is unusual for the award.',
+  ], seed)
+}
+
+/** The other club answers for one of its own. Nothing to do with home runs. */
+export function paybackKill(pitcher: string, batter: number, seed: number): string {
+  const id = pad(batter)
+  return pick([
+    `${pitcher} has returned the favor. Batter #${id} is the favor.`,
+    `One of theirs, one of yours. #${id} balances the page.`,
+    `${pitcher} was asked about the earlier pitch and answered with #${id}.`,
+    `The clubs are even at #${id}. The league thanks both for the symmetry.`,
+    `#${id} did not throw the first one. It was not discussed.`,
+    `${pitcher} had been keeping that pitch for whoever came up. It was #${id}.`,
+  ], seed)
+}
+/** The player has just killed a visitor, and the visitors can count. */
+export function paybackOwed(owed: number, seed: number): string {
+  return owed > 1
+    ? pick([
+      `The visitors are owed ${owed} now, and have written it down.`,
+      `That makes ${owed}. Their bullpen has stopped sitting down.`,
+      `Their dugout holds up ${owed} fingers and looks at yours.`,
+    ], seed)
+    : pick([
+      'Their dugout has gone quiet. They bat second to nobody at this.',
+      'The visitors have asked for the name of your leadoff man.',
+      'Their pitcher has started warming up early.',
+      'Expect one back. The league does not take sides.',
+    ], seed)
+}
+
 export function dodgeCall(brave: boolean, seed: number): string {
   if (brave) {
     return pick([
@@ -1582,6 +1624,20 @@ export function popupCall(seed: number): string {
     'High, short, and harmless to every pin, the play is an out.',
     'The drive never arrived at a rack and is an out.',
     'The ball was popped into the lights and is an out.',
+    'It went up with ambition and came down with a fielder for an out.',
+    'A tall ball with no plans is an out.',
+    'The pins watched it go over and a glove did not, for an out.',
+    'That was high, short and an out.',
+    'The ball visited the lights and returned to a glove for an out.',
+    'It had plenty of altitude, no destination, and is an out.',
+    'The fielder waited underneath, which was the whole job, for an out.',
+    'It left the bat well and the plan badly, and is an out.',
+    'Between the bags there is only grass, a glove and an out.',
+    'One ball enjoyed a fine view of the park and is an out.',
+    'The gap was open, and the gap is always an out.',
+    'It hung there long enough to be reconsidered and is an out.',
+    'No rack was consulted, disturbed or insulted by that out.',
+    'The sky returned it without comment for an out.',
   ], seed)
 }
 

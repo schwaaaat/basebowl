@@ -6,7 +6,7 @@ import { decideAiSwing,familiarity } from './aiBatter'
 import { COURSE, freshDuel, freshRush, multiplier, rounds, scoreShot, scoreTurn, targetName, winner } from './rush'
 import { CAMPAIGN } from './campaign'
 import { nextChallenge } from './challenges'
-import { armFor,callPitch,clampLevel,lookOf,mph,noGrudge,rageAt,relief,remember,scoutingReport,STUFF_NAME,VISITORS } from './bullpen'
+import { armFor,callPitch,clampLevel,handOver,lookOf,mph,noGrudge,rageAt,relief,remember,scoutingReport,STUFF_NAME,VISITORS } from './bullpen'
 import { afterPitch,batting,fielding,finishGame,lineScore,mercy,newMatch,nextHalf,openHalf,playerBats,readRecord,record as recordHalf,settle,spared,staffLevel,tension,total,type Change,type Length,type Match } from './match'
 import { controller,feedbackMotor,stick } from './pad'
 import { strike,closeRace,finishCamera } from './impact'
@@ -19,7 +19,7 @@ import { arrowTickFor,createSimulation,primeThrow,dodgeWindow,DIVE_MAX,DIVE_MIN,
 import { chooseShift,decide } from './defense'
 import { createSpeedHunt,createThrowCall } from './throwCall'
 import { throwFrames } from './throwFrames'
-import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
+import { apply,fresh,freshBox,recordPlay,resolve,WALK } from './rules'
 import { createView } from './view'
 import { createAudio } from './audio'
 import raidTrack from './raid.mp3?inline'
@@ -29,7 +29,7 @@ import { screeningRoom, signal } from './screening'
 import { createBowlingScreen, sideBySide, type BowlingClip } from './bowlingScreen'
 import { schedule, type Cue } from './channel'
 import { BUILD_VERSION } from './version'
-import { battingCall,beanKill,dodgeCall,extraInnings,gameOver,pitcherAngry,pitcherDownCall,pitchCall,pitcherIntro,pitcherObituary,pitchingChange,PITCHER_NAMES,popupCall,sideChange,mercyCall,walkoffCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,lightShatterCall,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
+import { battingCall,beanKill,dodgeCall,paybackKill,paybackOwed,walkCall,extraInnings,gameOver,pitcherAngry,pitcherDownCall,pitchCall,pitcherIntro,pitcherObituary,pitchingChange,PITCHER_NAMES,popupCall,sideChange,mercyCall,walkoffCall,cleanExitCall,closeFinishCall,corpseBounceCall,diveCall,dragCall,fielderDownCall,highlightCall,inningSummary,lightShatterCall,obituary,pachinkoCall,pitchModeCall,ruling,splitCall,streakCall,weightCall } from './copy'
 import { dailySeed,loadCareer,recordInning,saveCareer } from './stats'
 import { escapeHtml,formatCareerLedger,formatPlayChip,formatSwingTelemetry,plainRead,plannedCall,formatWeightBadge } from './hud'
 
@@ -239,7 +239,7 @@ async function start(){
   let firstLevel=clampLevel(setting('firstPitcher',1))
   const freshPen=()=>{const seed=1+Math.floor(Math.random()*999999);return {seed,index:0,arm:armFor(seed,0,staffLevel(firstLevel,0,cap),PITCHER_NAMES),grudge:noGrudge()}}
   /** What the visitors have seen from you this half, and how well they know the pitch on its way. */
-  let thrown:PitchDelivery[]=[], seen=0
+  let thrown:PitchDelivery[]=[], seen=0, grudgeBefore=noGrudge()
   let lastPitched=lookOf(armFor(1,0,0,PITCHER_NAMES),0)
   let pen=freshPen(),plan:PitchPlan|undefined,rattled=false,atBat={batter:0,pitch:0},swap:Change|undefined,lastLook=lookOf(pen.arm,0)
   const arm=()=>match?fielding(match).arm:pen.arm
@@ -401,7 +401,7 @@ async function start(){
     view.setStakes?.(stakes);audio.setStakes?.(stakes)
     const angry=!pitching && (facing()||!!match) && stakes.rage>=.3
     grudgeEl.hidden=!angry
-    if(angry)grudgeEl.textContent=arm().name+(stakes.rage>=.5?' is throwing at you':' remembers you')
+    if(angry)grudgeEl.textContent=arm().name+(stakes.rage<.5?' remembers you':((match?fielding(match).grudge:pen.grudge).homers[state.batter]??0)>1?' is throwing at you':' owes you one')
   }
   const currentWeight=():BallWeight|undefined=>pitching?delivery.weight:seed>1000?sim.frame.weight??weightForSeed(seed):undefined
   function syncJumbotron(headline?:string,detail?:string){
@@ -673,6 +673,7 @@ async function start(){
   }
   /** What the pitcher made of that, and whether he is still the pitcher. */
   function judgePitcher(play:Play){
+    grudgeBefore=match?fielding(match).grudge:pen.grudge
     swap=undefined
     const down=sim.frame.pitcherDown
     const facts={runs:state.runs-beforeState.runs,bean:!!plan?.bean,killed:!!down?.fatal}
@@ -680,16 +681,16 @@ async function start(){
       const next=afterPitch(match,beforeState.batter,play,facts,cap,PITCHER_NAMES)
       match=next.match;swap=next.change
     }else if(facing()){
-      const grudge=remember(pen.grudge,beforeState.batter,{homer:play.result==='homer',runs:facts.runs,killed:play.result==='death',dodgedBean:facts.bean&&!!play.dodged})
+      const grudge=remember(pen.grudge,beforeState.batter,{homer:play.result==='homer',runs:facts.runs,killed:play.result==='death',dodgedBean:facts.bean&&!!play.dodged,bean:facts.bean})
       const kind=relief(pen.arm,grudge,facts.killed)
       pen={...pen,grudge}
       if(kind){
         const index=pen.index+1,next=armFor(pen.seed,index,staffLevel(firstLevel,index,cap),PITCHER_NAMES)
         swap={kind,out:pen.arm,in:next}
-        pen={...pen,index,arm:next,grudge:noGrudge()}
+        pen={...pen,index,arm:next,grudge:handOver(grudge)}
       }
     }
-    rattled=!!play.dodged && !swap
+    rattled=!!play.dodged && !swap && state.batter===beforeState.batter
     atBat={batter:state.batter,pitch:state.batter===beforeState.batter && state.strikes+Number(!!play.dodged)>0?atBat.pitch+1:0}
   }
   function finish(play:Play){
@@ -798,8 +799,9 @@ async function start(){
       :play.result==='clear' && seed%2===1?'flight'
       :play.result==='taken'?undefined:play.result
     const runs=state.runs-beforeState.runs
+    const walked=!!play.dodged && (beforeState.balls??0)+1>=WALK
     const title=state.outs>beforeState.outs && beforeState.strikes===2 && ['whiff','taken','foul'].includes(play.result)
-      ? 'Strikeout' : play.dodged ? 'Ball. Dodged!' : play.caught ? 'Popped up' : play.result==='homer' && sim.frame.cleanExit ? 'Out of the park!' : headlines[play.result]
+      ? 'Strikeout' : walked ? 'Walked!' : play.dodged ? 'Ball. Dodged!' : play.caught ? 'Popped up' : play.result==='homer' && sim.frame.cleanExit ? 'Out of the park!' : headlines[play.result]
     change('result')
     game.dataset.tone=play.result==='death'?'death':state.outs>beforeState.outs?(pitching?'win':'out'):['safe','clear','homer'].includes(play.result)?(pitching?'out':'win'):'neutral'
     $('#headline').textContent=match?.over?gameHeadline(match):match&&state.over?(spared(match,state)?'Mercy rule':'Side retired'):state.over?'Inning over • '+state.runs+(state.runs===1?' run':' runs'):title+(runs?' +'+runs:'')
@@ -824,8 +826,9 @@ async function start(){
       else if(play.result==='out' && outMargin<=.15)line=closeFinishCall(false,outMargin,seed)
     }
     const beaned=!pitching && play.result==='death' && plan?.bean
-    if(beaned)line=beanKill(swap?.out.name??arm().name,beforeState.batter,seed)
-    if(play.dodged)line=dodgeCall(true,seed)
+    if(beaned)line=(grudgeBefore.homers[beforeState.batter]??0)>1?beanKill(swap?.out.name??arm().name,beforeState.batter,seed):paybackKill(swap?.out.name??arm().name,beforeState.batter,seed)
+    if(pitching && match && play.result==='death')line=paybackOwed(match.away.grudge.owed,seed)
+    if(play.dodged)line=walked?walkCall(seed):dodgeCall(true,seed)
     if(play.caught)line=popupCall(seed)
     const hurt=sim.frame.pitcherDown
     if(hurt && !hurt.fatal)line=pitcherDownCall(swap?.out.name??arm().name,false,seed)
@@ -858,7 +861,7 @@ async function start(){
     if(plan){
       const pitched=STUFF_NAME[plan.stuff]+' · '+mph(sim.frame.contactTick??CONTACT,plan)+' mph'
       if(!play.dodged)$('#coaching').textContent+=($('#coaching').textContent?' · ':'')+pitched
-      else $('#coaching').textContent='No strike · He owes you a straight one'
+      else $('#coaching').textContent=walked?'Dodged twice · Take first base':'The next one is over the plate · Dodge twice and you walk'
       if(play.result==='taken' && !play.dodged && sim.frame.inside)$('#coaching').textContent='Bailed early · Strike · Wait for the last moment'
     }
     if(hurt)$('#coaching').textContent=hurt.fatal?'Comebacker · Pitcher killed':'Comebacker · Pitcher down'
@@ -969,7 +972,9 @@ async function start(){
     progress='continue';attemptPitch=0;reel=freshReel();diehardBonus=0
     inningFanKills=0;inningBestCombo=0;inningFanBonus=0;inningLightsBroken=0;inningPitchK=0;inningPitchOuts=0
     state=challenge?createChallengeInning(challenge):match?openHalf(match):fresh()
-    thrown=[];seen=0
+    // The visitors' scouts do not forget between innings.
+    if(!match || match.inning===1 && match.half==='top')thrown=[]
+    seen=0
     if(!match)pen=freshPen()
     rattled=false;swap=undefined;atBat={batter:0,pitch:0}
     beforeState=state;box=freshBox();bestBeforeInning=best;recordChimed=false
@@ -1242,7 +1247,8 @@ async function start(){
     }
     splitSeen=false;liveCoast=false
     view.setPitchPreview(null)
-    seen=bowl&&match?familiarity(bowl,thrown):0
+    // Get out of the way of one and he knows the next will be over the plate.
+    seen=bowl&&match?Math.max(familiarity(bowl,thrown),rattled?.8:0):0
     if(bowl)thrown.push(bowl)
     input=bowl?decideAiSwing(bowl,seed,state,match?.level,seen):{seed,holdTick:deliverOnly?Infinity:0,releaseTick:null,weight:currentWeight()}
     if(plan&&!bowl){input.plan=plan;delete input.weight}

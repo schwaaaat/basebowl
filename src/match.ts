@@ -1,5 +1,5 @@
 import type { Arm, Inning, Level, LineScore, Play } from './contracts'
-import { armFor, clampLevel, hash, noGrudge, remember, relief, type Colors, type Grudge, type Relief } from './bullpen'
+import { armFor, clampLevel, hash, handOver, noGrudge, remember, relief, type Colors, type Grudge, type Relief } from './bullpen'
 
 export type Length=3|6|9
 export type Half='top'|'bottom'
@@ -63,13 +63,15 @@ export function record(m:Match,s:Inning,hits:number):Match{
 /** The pitcher's side of the same play. Returns a change when somebody has to come in. */
 export function afterPitch(m:Match,batter:number,play:Play,facts:{runs:number,bean:boolean,killed:boolean},cap:Level,names:readonly string[]):{match:Match,change?:Change}{
   const key=m.half==='top'?'home':'away', t=m[key]
-  const grudge=remember(t.grudge,batter,{homer:play.result==='homer',runs:facts.runs,killed:play.result==='death',dodgedBean:facts.bean && !!play.dodged})
+  const grudge=remember(t.grudge,batter,{homer:play.result==='homer',runs:facts.runs,killed:play.result==='death',dodgedBean:facts.bean && !!play.dodged,bean:facts.bean})
+  // The other dugout keeps count of its dead.
+  if(play.result==='death'){const other=key==='home'?'away':'home',o=m[other];m={...m,[other]:{...o,grudge:{...o.grudge,owed:o.grudge.owed+1}}}}
   const kind=relief(t.arm,grudge,facts.killed)
   // The player's own starter only leaves on a stretcher. Nobody wants to be managed.
   if(!kind || (key==='home' && kind!=='killed'))return {match:{...m,[key]:{...t,grudge}}}
   const armIndex=t.armIndex+1
   const arm=armFor(m.seed+(key==='home'?5000:0),armIndex,key==='home'?2:staffLevel(m.level,armIndex,cap),names)
-  return {match:{...m,[key]:{...t,arm,armIndex,grudge:noGrudge(),lost:t.lost+Number(kind==='killed')}},change:{kind,out:t.arm,in:arm}}
+  return {match:{...m,[key]:{...t,arm,armIndex,grudge:handOver(grudge),lost:t.lost+Number(kind==='killed')}},change:{kind,out:t.arm,in:arm}}
 }
 
 export const MERCY=10

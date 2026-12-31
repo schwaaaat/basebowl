@@ -43,20 +43,24 @@ export function armFor(seed:number,n:number,level:Level,names:readonly string[])
 }
 
 /** What a pitcher remembers. Homers by batter number, and everything he has given up. */
-export type Grudge={homers:Record<number,number>,total:number,runs:number,dodged:number}
-export const noGrudge=():Grudge=>({homers:{},total:0,runs:0,dodged:0})
+export type Grudge={homers:Record<number,number>,total:number,runs:number,dodged:number,/** Batters the other club has killed and not yet answered for. */owed:number}
+export const noGrudge=():Grudge=>({homers:{},total:0,runs:0,dodged:0,owed:0})
+/** A reliever has given up nothing himself, but the dugout has told him who and what to remember. */
+export const handOver=(g:Grudge):Grudge=>({...noGrudge(),homers:g.homers,owed:g.owed})
 
 /** 0 calm, 1 throwing at him. One homer is baseball. Two by the same man is personal. */
 export function rageAt(arm:Arm,g:Grudge,batter:number){
   const personal=g.homers[batter]??0
-  return Math.min(1,(personal*.42+g.total*.12)*(.65+.7*arm.temper))
+  const homers=(personal*.42+g.total*.12)*(.65+.7*arm.temper)
+  // A dead team-mate is answered whatever his temper. Three of them and he stops pretending.
+  return Math.min(1,Math.max(homers,g.owed ? .4+.15*g.owed : 0))
 }
-export function remember(g:Grudge,batter:number,play:{homer:boolean,runs:number,killed:boolean,dodgedBean:boolean}):Grudge{
+export function remember(g:Grudge,batter:number,play:{homer:boolean,runs:number,killed:boolean,dodgedBean:boolean,/** He threw at somebody, whatever came of it. */bean?:boolean}):Grudge{
   const homers={...g.homers}
   if(play.homer)homers[batter]=(homers[batter]??0)+1
   // Satisfied.
   if(play.killed)delete homers[batter]
-  return {homers,total:play.killed?0:g.total+Number(play.homer),runs:g.runs+play.runs,dodged:g.dodged+Number(play.dodgedBean)}
+  return {homers,total:play.killed?0:g.total+Number(play.homer),runs:g.runs+play.runs,dodged:g.dodged+Number(play.dodgedBean),owed:Math.max(0,g.owed-Number(!!play.bean))}
 }
 export type Relief='killed'|'ejected'|'tired'
 export function relief(arm:Arm,g:Grudge,killed:boolean):Relief|undefined{
