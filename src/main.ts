@@ -861,12 +861,12 @@ async function start(){
     if(plan){
       const pitched=STUFF_NAME[plan.stuff]+' · '+mph(sim.frame.contactTick??CONTACT,plan)+' mph'
       if(!play.dodged)$('#coaching').textContent+=($('#coaching').textContent?' · ':'')+pitched
-      else $('#coaching').textContent=walked?'Dodged twice · Take first base':'The next one is over the plate · Dodge twice and you walk'
+      else $('#coaching').textContent=walked?'Dodged twice · Take first base':rattled?'No strike · The next one is over the plate':'No strike'
       if(play.result==='taken' && !play.dodged && sim.frame.inside)$('#coaching').textContent='Bailed early · Strike · Wait for the last moment'
     }
     if(hurt)$('#coaching').textContent=hurt.fatal?'Comebacker · Pitcher killed':'Comebacker · Pitcher down'
     if(swap)$('#coaching').textContent+=' · Now pitching '+swap.in.name+', '+LEVELS[swap.in.level]
-    if(pitching)$('#coaching').textContent=title+' · '+(state.runs-beforeState.runs)+(state.runs-beforeState.runs===1?' run':' runs')+' allowed'+(match&&seen>=.6&&contactTick?' · They have seen that pitch':'')
+    if(pitching)$('#coaching').textContent=play.dodged && !walked?'No strike · One more and he walks':title+' · '+(state.runs-beforeState.runs)+(state.runs-beforeState.runs===1?' run':' runs')+' allowed'+(match&&seen>=.6&&contactTick?' · They have seen that pitch':'')
     if(shot){
       $('#headline').textContent=shot.done?'Rack Rush · '+shot.next.points+' pts':title+' · +'+shot.points
       if(duel&&shot.done)$('#headline').textContent=winner(duel)+' · '+duel.players.map(p=>p.points).join('–')
