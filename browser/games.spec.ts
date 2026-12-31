@@ -374,21 +374,39 @@ async function offered(page:Page){
 /** Everything on the page besides the field that a player could see. */
 const clutter=(page:Page)=>page.evaluate(()=>[...document.querySelectorAll<HTMLElement>('#game *')].filter(e=>
   !e.closest('#field,#throw') && e.getClientRects().length && getComputedStyle(e).visibility==='visible').map(e=>e.id||e.tagName))
-/** How far the runner has got. It moves with the simulation and nothing else. */
-const runner=(page:Page)=>page.locator('#race i').evaluate(e=>(e as HTMLElement).style.width)
+// Read the rendered runner, including fractional ticks, from the flat field's canvas.
+const strides=(page:Page)=>page.evaluate(()=>{
+  const context=document.querySelector<HTMLCanvasElement>('#field canvas')!.getContext('2d')!
+  const fill=context.fill,poses:{x:number,y:number}[]=[]
+  context.fill=function(...args:unknown[]){
+    if(this.fillStyle==='#42d7e6'){
+      const {e:x,f:y}=this.getTransform()
+      poses.push({x,y})
+    }
+    Reflect.apply(fill,this,args)
+  }
+  try{
+    for(let i=0;i<32;i++)(window as unknown as Hand).framesBy(16)
+  }finally{context.fill=fill}
+  return poses.slice(1).map(({x,y},i)=>Math.hypot(x-poses[i].x,y-poses[i].y))
+})
+const racing=(page:Page)=>page.locator('#detail').evaluate(e=>e.textContent==='Spare attempt')
 /** Is the line drawn under this point? */
 const onLine=(page:Page,x:number,y:number)=>page.evaluate(([x,y])=>{
   const c=document.querySelector<HTMLCanvasElement>('#field canvas')!,k=c.width/c.clientWidth
-  const [r,,b]=c.getContext('2d')!.getImageData(Math.round(x!*k),Math.round(y!*k),1,1).data
-  return r!>b!+25
+  const [r,g,b]=c.getContext('2d')!.getImageData(Math.round(x!*k),Math.round(y!*k),1,1).data
+  return r!>145 && g!>105 && r!>b!+25
 },[x,y])
 const settle=(page:Page)=>page.evaluate(()=>{for(let i=0;i<900 && document.querySelector<HTMLElement>('#game')!.dataset.mode!=='result';i++)(window as unknown as Hand).framesBy(16)})
-test('a throw stops the world and clears the screen, and the line follows the drag',async({page})=>{
+test('the runner advances on every display frame as the line follows the drag',async({page})=>{
   await open(page,'?mode=pitch')
   await offered(page)
   expect(await clutter(page)).toEqual([])
-  const at=await runner(page),{width,height}=page.viewportSize()!
-  await advance(page,250)
+  const {width,height}=page.viewportSize()!
+  const steps=await strides(page)
+  expect(steps).toHaveLength(31)
+  expect(Math.min(...steps)).toBeGreaterThan(0)
+  expect(Math.max(...steps)).toBeLessThan(Math.min(...steps)*1.5)
   await page.mouse.move(width*.5,height*.4)
   await page.mouse.down()
   for(const u of [.42,.55,.48,.51]){
@@ -397,7 +415,7 @@ test('a throw stops the world and clears the screen, and the line follows the dr
     expect(await onLine(page,width*u,height*.4),'under the finger at '+u).toBe(true)
     expect(await onLine(page,width*(u-.2),height*.4)).toBe(false)
   }
-  expect(await runner(page),'nobody moves').toBe(at)
+  expect(await racing(page)).toBe(false)
   await expect(game(page)).toHaveAttribute('data-aim','')
   await page.mouse.up()
   // An excited second tap in the same place.
@@ -422,20 +440,20 @@ test('a throw stops the world and clears the screen, and the line follows the dr
 test('the arrows and one key can make the throw, and time runs out on a player who does nothing',async({page})=>{
   await open(page,'?mode=pitch',{},.52)
   await offered(page)
-  const at=await runner(page)
   await advance(page,300)
   await page.keyboard.down('ArrowRight');await advance(page,400);await page.keyboard.up('ArrowRight')
-  expect(await runner(page)).toBe(at)
+  expect(await racing(page)).toBe(false)
   await page.keyboard.press('Space')
   await advance(page,200)
-  expect(await runner(page)).not.toBe(at)
+  expect(await racing(page)).toBe(true)
   await settle(page)
   await offered(page)
-  const still=await runner(page)
-  await advance(page,2700)
-  expect(await runner(page)).toBe(still)
-  await advance(page,700)
-  expect(await runner(page)).not.toBe(still)
+  await advance(page,2990)
+  await expect(game(page)).toHaveAttribute('data-aim','')
+  expect(await racing(page)).toBe(false)
+  // Cross the deadline, then allow eight ticks for the throwing arm at normal frame intervals.
+  for(let i=0;i<5;i++)await advance(page,16)
+  expect(await racing(page)).toBe(true)
   await settle(page)
   await advance(page,700)
   expect((await clutter(page)).length).toBeGreaterThan(5)
@@ -444,18 +462,17 @@ test('a drag the phone takes away does not throw the ball',async({page})=>{
   await open(page,'?mode=pitch')
   await offered(page)
   await advance(page,300)
-  const at=await runner(page)
   const send=(type:string,x:number)=>page.locator('#throw').dispatchEvent(type,{pointerId:7,pointerType:'touch',isPrimary:true,button:0,clientX:x,clientY:200,bubbles:true,cancelable:true})
-  // A finger that was already down when the world stopped was busy with something else.
+  // A finger that was already down at pickup was busy with something else.
   await send('pointermove',300);await send('pointerup',300)
   await advance(page,100)
-  expect(await runner(page)).toBe(at)
+  expect(await racing(page)).toBe(false)
   await send('pointerdown',500);await send('pointermove',560);await send('pointercancel',560);await send('pointerup',560)
   await advance(page,200)
-  expect(await runner(page)).toBe(at)
+  expect(await racing(page)).toBe(false)
   await send('pointerdown',600);await send('pointerup',600)
   await advance(page,200)
-  expect(await runner(page)).not.toBe(at)
+  expect(await racing(page)).toBe(true)
 })
 test('a Legend can be sent for at once, and is still there next time',async({page})=>{
   await open(page,'?mode=bat')

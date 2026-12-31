@@ -1594,7 +1594,8 @@ export function createPark(low: boolean): Park {
     { ...offensePalette, ringColor: 0x35e8ff, overheadMarker: true },
     low,
   )
-  runner.root.traverse(o => {if(o!==runner.marker && o!==runner.ring)o.layers.enable(AIM_LAYER)})
+  runner.root.traverse(o => {if(o!==runner.ring)o.layers.enable(AIM_LAYER)})
+  runner.marker?.traverse(o => o.layers.disable(AIM_LAYER))
   runner.root.visible = false
   scene.add(runner.root)
 
