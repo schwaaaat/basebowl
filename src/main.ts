@@ -1629,6 +1629,7 @@ async function start(){
       if(e.kind==='return'){
         trials?.return(RELAY_SPEED);trials=undefined
         returnTick=e.tick
+        if(throwCall.shot)$('#detail').textContent='Spare attempt'
         leaveAtThrow=f.pins.filter(p=>p.base===f.base && !p.down).map(p=>p.id)
       }
       if(e.kind==='dive'){
@@ -1656,6 +1657,12 @@ async function start(){
     if(!pitching && mode==='pitch' && input.releaseTick===null)meter(f)
     if(mode==='flight' && f.base){
       const up=f.pins.filter(p=>p.base===f.base && !p.down)
+      // Save a changing split for the ruling. The close-up has no HUD or
+      // stadium screen, so avoid rebuilding either while the ball is in flight.
+      if(throwCall.shot){
+        if(returnTick && !f.dive && isSplit(up))splitLabel=up.map(p=>p.id).join('–')+' SPLIT'
+        return
+      }
       for(const el of leave.children)el.className='down'
       for(const p of up)leave.children[p.id-1].className=''
       const split=isSplit(up)

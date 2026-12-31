@@ -2059,7 +2059,7 @@ export function createPark(low: boolean): Park {
 
   const setBoard = (board: BoardState): void => {
     lastBoard = { ...board }
-    renderBoardSurface()
+    if(!aimShot)renderBoardSurface()
   }
 
   const setStakes = (stakes: Stakes): void => {
@@ -2334,6 +2334,7 @@ export function createPark(low: boolean): Park {
   }
   const setAim = (aim: AimShot | null, picture?:Frame) => {
     if (aim && !aimShot) showBody(aim)
+    if (!aim && aimShot) renderBoardSurface()
     aimShot = aim
     if (!aim || !picture) return
     const {x,z,heading}=approach(picture,aim.base)
