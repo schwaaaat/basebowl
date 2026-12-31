@@ -324,7 +324,9 @@ Justin liked the line but not the full stop or the bare screen. Codex 2 built th
 - [x] 1/15 speed for three seconds, blended between ticks, instead of a freeze
 - [x] Deck, bag, base path and runner in the picture, still with no HUD
 - [x] Time running out always throws along the line, on every level
-- [x] Waiting costs outs: 75 with a quick sensible throw against 62 at the deadline in 180 Pitch balls, 34 against 29 in Full Game
-- [x] Visitors score 0.6, 1.5, 1.8, 2.3 and 2.3 runs a half from Rookie to Legend, close to the last build
+- [x] Waiting costs outs (Codex's count): 75 with a quick sensible throw against 62 at the deadline in 180 Pitch balls, 34 against 29 in Full Game
+- [x] Visitors (Codex's count) score 0.6, 1.5, 1.8, 2.3 and 2.3 runs a half from Rookie to Legend, close to the last build
 - [x] Lead: leaving the page during a throw no longer spends the time
+- [x] Lead: the throwing speed is worked out while the player lines up. Before, the live game ran out of time for it: 9 of 19 searches at full speed and 13 of 13 on a processor slowed to a quarter. Now none in 65 at full speed. A quick flick on a slow phone can still miss one
+- [x] Lead: a distant runner keeps an even pace, and a rack that falls by itself is shown for half a second or left out of the close-up
 - [ ] Real phones, Safari, a physical gamepad and people of different skill
