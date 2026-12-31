@@ -1,7 +1,7 @@
 import {groundsCrew} from './crew'
 import css from './style.css?inline'
 document.head.appendChild(document.createElement('style')).textContent=css
-import { CONTACT,HZ,LEVELS,PITCH_RATE,hittable,pitchRate,type Decisions,type Pickup,STADIUM_LIGHTS,type Level,type PitchPlan,type Arm,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
+import { AIM_TICKS,RELAY_DRAW,RELAY_SPEED,CONTACT,HZ,LEVELS,PITCH_RATE,hittable,pitchRate,type Decisions,type Pickup,STADIUM_LIGHTS,type Level,type PitchPlan,type Arm,type Base,type Frame,type Play,type Swing,type Result,type Shift,type Pin,type PitchDelivery,type BallWeight } from './contracts'
 import { decideAiSwing,familiarity } from './aiBatter'
 import { COURSE, freshDuel, freshRush, multiplier, rounds, scoreShot, scoreTurn, targetName, winner } from './rush'
 import { CAMPAIGN } from './campaign'
@@ -17,7 +17,8 @@ import { formatReelSummary,freshReel,recordHighlight } from './highlights'
 import { CHALLENGES,challengeSeed,checkChallenge,createChallengeInning,loadCompletedChallenges,markChallengeComplete,type Challenge,type ChallengeProgress } from './challenges'
 import { arrowTickFor,createSimulation,dodgeWindow,DIVE_MAX,DIVE_MIN,SIDE,WINDOW,initEngine,powerAtTick,weightForSeed } from './engine'
 import { chooseShift,decide } from './defense'
-import { createThrowCall } from './throwCall'
+import { chooseSpeed,createThrowCall } from './throwCall'
+import { throwFrames } from './throwFrames'
 import { apply,fresh,freshBox,recordPlay,resolve } from './rules'
 import { createView } from './view'
 import { createAudio } from './audio'
@@ -290,34 +291,60 @@ async function start(){
   let smoothFlightRate=1
   /** How far the pitcher is through his windup. The ball is live once this reaches 1. */
   let windup=1
-  /** A throw to line up. The world stops for it, and everything but the player, the pins and the line leaves the screen. */
   const throwCall=createThrowCall($('#throw'),{
     ground:(x,y)=>view.ground(x,y),
     onCross:()=>motor.pulse(0,.22,12),
-    still:reduced.matches,
-    onThrow({angle,speed}){
-      input.relay={tick:sim.frame.tick+1,angle,speed}
-      // Straight back to full speed, with nothing saved up from while the world stood still.
-      smoothFlightRate=1;remaining=0
-      audio.fanfare?.('swipe')
-      if(!reduced.matches)motor.pulse(.7,.3,70,true)
-    }
   })
-  const fieldLevel=():Level=>match?.level??1
-  /** Every ball a fielder picks up is the player's to throw. Only a rack that is flat before he can let go is left alone. */
+  let pictures:ReturnType<typeof throwFrames>|undefined
+  let trials:ReturnType<typeof chooseSpeed>|undefined
   function lookForThrow(){
-    const scout=pitching && !replaying && seed>1000 && picked && sim.scout?.()
-    if(!scout)return
+    if(!pitching || replaying || seed<=1000 || !picked)return
     audio.fanfare?.('shift')
-    throwCall.open(picked!,scout,fieldLevel(),input.deadBases?.includes(picked!.base))
+    throwCall.open(picked,input.deadBases?.includes(picked.base))
+    pictures=throwFrames(sim.frame)
+    // Reserve the ball until the deadline, even if the house would have thrown already.
+    input.relay={tick:picked.tick+AIM_TICKS+RELAY_DRAW,angle:throwCall.shot!.angle}
     game.dataset.aim=''
     view.setAim(throwCall.shot)
-    pointer=null
+    remaining=0;pointer=null;push=0
+  }
+  function aimThrow(seconds:number){
+    throwCall.steer(push||stick())
+    throwCall.update(seconds)
+    const tick=picked!.tick+throwCall.ticks
+    while(!sim.frame.play && sim.frame.tick<tick){
+      advance()
+      pictures!.push(sim.frame)
+    }
+    // The runner can beat the release, or the last pin fall on its own.
+    if(sim.frame.play){endAim();return}
+    if(!throwCall.shot!.thrown)return
+    const {angle}=throwCall.shot!
+    throwCall.commit(sim.frame.tick)
+    input.relay={tick:sim.frame.tick+RELAY_DRAW,angle,speed:RELAY_SPEED}
+    const scout=sim.scout?.()
+    if(scout)trials=chooseSpeed(scout,angle)
+    smoothFlightRate=1;remaining=0
+    audio.fanfare?.('swipe')
+    if(!reduced.matches)motor.pulse(.7,.3,70,true)
+  }
+  function weighThrow(){
+    if(!trials)return
+    const until=performance.now()+3
+    do{
+      const step=trials.next()
+      if(step.done){
+        input.relay!.speed=step.value
+        trials=undefined
+        return
+      }
+    }while(performance.now()<until)
   }
   /** Seconds the pins get the screen to themselves once the play is over. */
   let aimTail=0
   function endAim(){
     if(!throwCall.shot)return
+    trials?.return(RELAY_SPEED);trials=undefined; pictures=undefined
     throwCall.close()
     view.setAim(null)
     delete game.dataset.aim
@@ -1377,7 +1404,7 @@ async function start(){
   const pushes:Record<string,number>={ArrowLeft:-1,KeyA:-1,ArrowRight:1,KeyD:1}
   window.onkeydown=e=>{
     if(away())return
-    if(throwCall.frozen && pushes[e.code])push=pushes[e.code]!
+    if(throwCall.aiming && pushes[e.code])push=pushes[e.code]!
     if(!e.repeat||['ArrowLeft','ArrowRight','KeyQ','KeyE'].includes(e.code))keyAction(e.code,()=>e.preventDefault())
   }
   function keyAction(code:string,prevent=()=>{}){
@@ -1592,6 +1619,7 @@ async function start(){
       }
       if(e.kind==='pickup')lookForThrow()
       if(e.kind==='return'){
+        trials?.return(RELAY_SPEED);trials=undefined
         returnTick=e.tick
         leaveAtThrow=f.pins.filter(p=>p.base===f.base && !p.down).map(p=>p.id)
       }
@@ -1805,12 +1833,11 @@ async function start(){
   let rest=0,lastW=0,lastH=0
   function render(now:number){
     if(!document.hidden)playPad()
-    const dt=Math.max(0,Math.min(.1,(now-previous)/1000))
+    const seconds=Math.max(0,(now-previous)/1000),dt=Math.min(.1,seconds)
     previous=now
     if(throwCall.shot && !away() && !document.hidden){
-      throwCall.steer(push||stick())
-      throwCall.update(dt)
-      view.setAim(throwCall.shot)
+      if(throwCall.shot.drawTick===undefined)aimThrow(seconds)
+      weighThrow()
       watchThrow(dt)
     }
     if(field.clientWidth!==lastW || field.clientHeight!==lastH){
@@ -1848,10 +1875,10 @@ async function start(){
           view.setDelivery(windup)
           view.update(sim.frame)
         }else{
-          if(!throwCall.frozen)remaining+=dt
+          if(!throwCall.aiming)remaining+=dt
           // A frame that comes late holds the ball back. It must never swallow the throw.
           if(throwCall.shot)remaining=Math.min(remaining,4/HZ)
-          while(!sim.frame.play && !throwCall.frozen){
+          while(!sim.frame.play && !throwCall.aiming){
             const t=sim.frame.tick
             const targetRate=playbackRate(t)
             // Keep pitch timing tick-exact; glide flight playback-rate transitions smoothly.
@@ -1895,7 +1922,10 @@ async function start(){
         }
       }
       if(mode==='result' && !review.active)cueClip(dt)
-      if(rest<restLimit() || swipe.length)view.draw(sim.frame,dt)
+      if(rest<restLimit() || swipe.length){
+        const picture=throwCall.aiming?pictures!.sample(picked!.tick+throwCall.ticks):sim.frame
+        view.draw(picture,dt)
+      }
       if(mode==='result'||mode==='ready')rest+=dt
     }
     requestAnimationFrame(render)

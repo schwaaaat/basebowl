@@ -1,6 +1,6 @@
-import {BALL_RADIUS,RELAY_SPEED,type AimShot,type Level,type Pickup,type Scout,type Vec} from './contracts'
+import {AIM_HZ,AIM_TICKS,BALL_RADIUS,RELAY_SPEED,type AimShot,type Pickup,type Scout,type Vec} from './contracts'
 
-// The fielder has the ball, the world has stopped and there is one thing to do: point the line and let go.
+// The fielder has the ball, time crawls and there is one thing to do: point the line and let go.
 
 export type Line={angle:number,speed:number}
 type Spot={x:number,z:number}
@@ -48,67 +48,42 @@ export function angleTo(l:Leave,from:Spot,to:Spot):number|undefined{
   return turn(l.middle+Math.atan2(across,ahead<REACH?2*REACH-ahead:ahead))
 }
 
-/** Seconds to point it. Better opposition does not hang about. */
-export const secondsToThrow=(level:Level)=>3.4-.3*level
+/** Three seconds on every field. The runner gains a metre if you spend them all. */
+export const secondsToThrow=AIM_TICKS/AIM_HZ
 
 /** How hard he throws. Harder is not always better, so he picks whichever of these clears that line. The line itself is never touched. */
 export const SPEEDS=[RELAY_SPEED,80,50,70,100] as const
 
-type Hooks={
-  /** The grass under a point on the screen. */ground(x:number,y:number):Spot|undefined,
-  onThrow(call:Line):void,
-  /** The line has come on to, or off, a pin. */onCross?():void,
-  still?:boolean
+/** Work within the real arm swing. If time runs out the ordinary fastball is already booked. */
+export function* chooseSpeed(field:Scout,angle:number){
+  try{
+    for(const speed of SPEEDS)if((yield* field.roll(angle,speed))===0)return speed
+    return RELAY_SPEED
+  }finally{field.dispose()}
 }
-/** The finger, the keys and the clock. Everything the player sees of it is drawn by the view, from `shot`. */
-export function createThrowCall(root:HTMLElement,{ground,onThrow,onCross,still}:Hooks){
-  let shot:AimShot|null=null,leave:Leave,scout:Scout|undefined,limit=1,elapsed=0,home=0
-  let touched=false,held:number|null=null,steer=0,steered=0,crossing=0
-  /** He is going to throw, as soon as he has settled how hard. */
-  let going=false
-  /** How far that has got for the line as it stands, and how long it has stood there. */
-  let tried=0,speed:number|undefined,rested=0,late=0
-  let trial:ReturnType<Scout['roll']>|undefined
+
+type Hooks={
+  ground(x:number,y:number):Spot|undefined,
+  onCross?():void
+}
+export function createThrowCall(root:HTMLElement,{ground,onCross}:Hooks){
+  let shot:AimShot|null=null,leave:Leave,elapsed=0
+  let held:number|null=null,steer=0,steered=0,crossing=0
   function point(angle:number){
     if(!shot)return
     if(turn(angle)===shot.angle)return
     shot.angle=turn(angle)
-    forget()
     const now=inTheWay(leave,shot.from,shot.angle)
-    if(now!==crossing && touched)onCross?.()
+    if(now!==crossing)onCross?.()
     crossing=now
   }
   function follow(e:PointerEvent){
     const to=ground(e.clientX,e.clientY),angle=to && angleTo(leave,shot!.from,to)
     if(angle===undefined)return
-    touched=true
     point(angle)
   }
-  const aiming=()=>!!shot && !shot.thrown && !going
-  function letGo(){if(aiming())going=true}
-  const settled=()=>speed!==undefined || tried>=SPEEDS.length
-  function forget(){
-    trial?.return(1);trial=undefined
-    tried=rested=0;speed=undefined
-  }
-  /** Try him on this line for a few milliseconds. The picture must not wait for it. */
-  function weigh(budget:number){
-    const from=performance.now()
-    while(!settled()){
-      trial??=scout!.roll(shot!.angle,SPEEDS[tried])
-      const {done,value}=trial.next()
-      if(done){
-        if(value===0)speed=SPEEDS[tried]
-        tried++
-        trial=undefined
-      }
-      if(performance.now()-from>budget)return
-    }
-  }
-  function drop(){
-    forget()
-    scout?.dispose();scout=undefined
-  }
+  const aiming=()=>!!shot && !shot.thrown
+  function letGo(){if(shot)shot.thrown=true}
   root.onpointerdown=e=>{
     e.stopPropagation();e.preventDefault()
     if(!aiming() || e.button || !e.isPrimary)return
@@ -124,55 +99,38 @@ export function createThrowCall(root:HTMLElement,{ground,onThrow,onCross,still}:
     e.stopPropagation()
     if(e.pointerId!==held)return
     held=null
-    // Nobody reads the pins this quickly. It was meant for whatever was here before.
-    if(elapsed>=.2)letGo()
+    letGo()
   }
   root.onpointercancel=root.onlostpointercapture=e=>{if(e.pointerId===held)held=null}
   return {
-    /** What to draw, from the moment the world stops until the pins have been hit. */
     get shot(){return shot as Readonly<AimShot>|null},
-    /** The world is standing still. */
-    get frozen(){return !!shot && !shot.thrown},
-    open(p:Pickup,field:Scout,level:Level,body=false){
-      drop()
-      leave=leaveView(p);scout=field;limit=secondsToThrow(level);elapsed=0
-      touched=going=false;held=null;steer=steered=late=0
+    get aiming(){return aiming()},
+    get ticks(){return elapsed*AIM_HZ},
+    open(p:Pickup,body=false){
+      leave=leaveView(p);elapsed=0
+      held=null;steer=steered=0
       const from:Vec={...p.ball}
-      home=openingAngle(leave,from,p.seed&1?1:-1)
+      const home=openingAngle(leave,from,p.seed&1?1:-1)
       shot={from,base:p.base,angle:home,left:1,thrown:false,middle:leave.middle,half:leave.half,near:leave.near,body}
       crossing=0
       root.hidden=false
     },
-    press(){if(elapsed>=.2)letGo()},
+    press:letGo,
     /** -1 to 1, positive for the right of the screen. */
     steer(to:number){steer=to},
     update(dt:number){
       if(!shot || shot.thrown)return
-      if(!going){
-        elapsed+=dt;rested+=dt
-        if(steer){
-          touched=true;steered+=dt
-          // Gentle at first, for nudging it from one pin to the next.
-          point(shot.angle-steer*Math.min(1.5,.35+2.4*steered)*dt)
-        }else steered=0
-        // It rocks a little until somebody takes hold of it.
-        if(!touched && !still)point(home+.05*Math.sin(elapsed*6))
-        shot.left=Math.max(0,1-elapsed/limit)
-        // Get it worked out while the finger rests, never while it moves. Then the ball goes the moment he is told.
-        if(rested>.06)weigh(5)
-        if(shot.left)return
-        going=true
-      }
-      weigh(9)
-      // A slow phone gets a tenth of a second to make up its mind. Letting go has to feel like letting go.
-      if(!settled() && (late+=dt)<.1)return
-      const pace=speed??RELAY_SPEED
-      drop()
-      shot.thrown=true
-      onThrow({angle:shot.angle,speed:pace})
+      elapsed=Math.min(secondsToThrow,elapsed+dt)
+      if(steer){
+        steered+=dt
+        // A nudge for distant pins, then enough turn to get around a surrounding rack.
+        point(shot.angle-steer*Math.min(2.6,.36+2.8*steered)*dt)
+      }else steered=0
+      shot.left=1-elapsed/secondsToThrow
+      if(!shot.left)letGo()
     },
+    commit(tick:number){if(shot)shot.drawTick=tick},
     close(){
-      drop()
       shot=null;held=null;steer=0
       root.hidden=true
     },

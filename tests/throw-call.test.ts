@@ -1,11 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { RELAY_DRAW, type Level, type Pickup, type PitchDelivery, type Swing } from '../src/contracts'
+import { AIM_TICKS, RELAY_DRAW, type Level, type Pickup, type PitchDelivery, type Swing } from '../src/contracts'
 import { createSimulation, initEngine } from '../src/engine'
 import { decideAiSwing } from '../src/aiBatter'
 import { decide } from '../src/defense'
 import { fresh, resolve } from '../src/rules'
 import { angleTo, inTheWay, leaveView, openingAngle, SPEEDS, type Line } from '../src/throwCall'
+
+import { throwFrames } from '../src/throwFrames'
 
 await initEngine()
 const turn = (a:number)=>Math.atan2(Math.sin(a),Math.cos(a))
@@ -129,4 +131,53 @@ test('the line runs under the finger, and a thumb below the player still steers 
   const round = {middle:0,half:3,near:.6,pins:[]}
   assert.ok(Math.abs(angleTo(round,from,{x:from.x-1,z:from.z-1})!+Math.PI*.75)<1e-9)
   assert.equal(angleTo(round,from,{x:from.x+.1,z:from.z}),undefined)
+})
+
+test('a late call reserves the ball, trials start at commitment and a replay needs no live input',()=>{
+  let wins=0
+  for(const {input,pick} of chances){
+    const tick=pick.tick+AIM_TICKS+RELAY_DRAW
+    const call={...input,relay:{tick,angle:leaveView(pick).middle,speed:60}}
+    const sim=createSimulation(input.seed,{decide,resolve})
+    try{
+      while(!sim.frame.play && sim.frame.tick<tick-RELAY_DRAW){
+        sim.step(call)
+        assert.ok(!sim.frame.events.some(e=>e.kind==='return'))
+      }
+      const sc=sim.scout!()
+      if(!sc)continue
+      const speed=SPEEDS.find(v=>sc.left(call.relay.angle,v)===0)
+      sc.dispose()
+      call.relay.speed=speed??60
+      let release=0
+      while(!sim.frame.play){
+        sim.step(call)
+        if(sim.frame.events.some(e=>e.kind==='return'))release=sim.frame.tick
+      }
+      assert.equal(release,tick)
+      if(speed){wins++;assert.equal(sim.frame.play.result,'out')}
+      assert.deepEqual(sim.frame,visit(call).frame)
+    }finally{sim.dispose()}
+  }
+  assert.ok(wins>0)
+})
+
+test('the display follows every fraction of a slow tick without changing either physics pose',()=>{
+  const {input,pick}=real[0]
+  const sim=createSimulation(input.seed,{decide,resolve})
+  try{
+    while(sim.frame.tick<pick.tick)sim.step(input)
+    const a=structuredClone(sim.frame),frames=throwFrames(sim.frame)
+    sim.step(input)
+    const b=structuredClone(sim.frame)
+    frames.push(sim.frame)
+    const stride=Math.hypot(b.runner.x-a.runner.x,b.runner.z-a.runner.z)
+    assert.ok(stride>0)
+    for(let i=1;i<=15;i++){
+      const pose=frames.sample(a.tick+i/15)
+      assert.ok(Math.abs(Math.hypot(pose.runner.x-a.runner.x,pose.runner.z-a.runner.z)-stride*i/15)<1e-9)
+      assert.ok(pose.pins.every(pin=>Math.abs(Math.hypot(...Object.values(pin.rot))-1)<1e-6))
+    }
+    assert.deepEqual(sim.frame,b)
+  }finally{sim.dispose()}
 })

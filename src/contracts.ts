@@ -110,7 +110,7 @@ export type Swing = {
   shift?:Shift,pitchZone?:PitchZone,power?:number,powerTick?:number,
   weight?:BallWeight,pitch?:PitchDelivery,deadFans?:readonly number[],deadBases?:readonly Base[],
   brokenLights?:readonly number[],hook?:-1|1,
-  /** The player in the field picks the throw: when, and along which line. `angle` runs from +z towards +x. Ignored once the ball has gone. */
+  /** The player in the field picks the throw: release tick (at least RELAY_DRAW after pickup), and direction. `angle` runs from +z towards +x. Ignored once the ball has gone. */
   relay?:{tick:number,angle:number,/** Absent means the usual hard throw. */speed?:number},
   /** Ticks between the picture a player acted on and the swing reaching the engine. It is judged on the picture. */
   lag?:number,
@@ -129,24 +129,21 @@ export type GameEvent = {
 }
 export type Pickup = {tick:number,ball:Vec,standing:Pin[],fallen?:Pin[],arrivalTick:number,base:Base,seed:number}
 export type Throw = {releaseTick:number,velocity:Vec}
-/**
- * A throw the player calls always leaves this many ticks after the pickup, so a line can be tried before it is thrown.
- * Few enough that the pins are still where they were when the player pointed at them.
- * It is a good deal harder than the one a fielder settles for. Ticks, then m/s.
- */
+/** A called throw takes eight ticks from commitment to release. Allow up to three seconds at 1/15 speed. */
+export const AIM_HZ = 8, AIM_TICKS = 3*AIM_HZ
 export const RELAY_DRAW = 8, RELAY_SPEED = 60
 /** Throws tried on a copy of the field. `left` is how many pins would still stand when the runner is in. */
 export type Scout = {left:(angle:number,speed?:number)=>number,
   /** The same throw a few ticks at a time, for a phone with a finger on it. Drop one half way with `return`. */roll:(angle:number,speed?:number)=>Generator<undefined,number,void>,
   dispose:()=>void}
-/** The stopped moment in which the player lines up a throw. The ball goes from `from` along `angle`, exactly as drawn. */
+/** The slow-motion moment in which the player lines up a throw. The ball goes from `from` along `angle`, exactly as drawn. */
 export type AimShot = {
   from:Vec,base:Base,/** From +z towards +x. */angle:number,/** Time left, 1 to 0. */left:number,
-  /** The ball is away and the clock is running again. */thrown:boolean,
+  /** The line is committed. The arm and ball move at full speed. */thrown:boolean,drawTick?:number,
   /** The pins reach `half` radians either side of `middle`. The closest is `near` metres off. */middle:number,half:number,near:number,
   /** A dead batter lies on this base. He is solid, so he has to be seen. */body:boolean
 }
-/** The render layer for a throw: the lights, the fielder, his ball, the pins, the line, and a body if there is one in the way. */
+/** The render layer for a throw: the active deck, race, line and playable pieces. */
 export const AIM_LAYER = 7
 export type Decide = (state:Pickup)=>Throw
 export type Race = {base:Base,down:number,tick:number,arrivalTick:number,clearTick?:number}
@@ -180,7 +177,7 @@ export type Park = {
   setDelivery?:(windup:number|null)=>void
   setStakes?:(stakes:Stakes)=>void
   /** Stand the fielder on the player's line with the ball drawn back. Null puts him where the simulation has him. */
-  setAim?:(aim:AimShot|null)=>void
+  setAim?:(aim:AimShot|null,frame?:Frame)=>void
   dispose:()=>void
 }
 

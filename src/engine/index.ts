@@ -3,7 +3,7 @@ import { effectiveOffset, releaseTickFor } from '../laneTiming'
 import { arrowCrossing, plateFor, rollPitch } from './flight'
 import { stepBleacherPachinko, stepFlight, type PachinkoState } from '../bleachers'
 import {
-  BALL_RADIUS as radius, BASES, center, CONTACT, deadBodyPose, FENCE, HZ, MOUND, PIN_HEIGHT, rack, RELAY_DRAW, RELAY_SPEED, STADIUM_LIGHTS,
+  AIM_TICKS, BALL_RADIUS as radius, BASES, center, CONTACT, deadBodyPose, FENCE, HZ, MOUND, PIN_HEIGHT, rack, RELAY_DRAW, RELAY_SPEED, STADIUM_LIGHTS,
   type Base, type Decisions, type Frame, type GameEvent, type Level, type Pin, type Play, type Scout,
   type BallWeight, type PitchPlan, type PitchZone, type Shift, type Simulation, type Swing, type Throw, type Vec,
 } from '../contracts'
@@ -341,7 +341,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
     }
   }
   let hit = 0, down = 0
-  let swung = false, bailed = false, returned = false, returnContact = false, relayed = false
+  let swung = false, bailed = false, returned = false, returnContact = false
   let command:Throw|undefined
   let coastTicks = 0
   let diveOrigin:Vec|undefined
@@ -668,12 +668,17 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
       if(p.z>2.5) reflect(base,0,1)
       if(!frame.fielderDown) chase(base,arrivalTick)
     }
-    // The player's own throw replaces the fielder's while he still has the ball. Physics decides what it knocks down.
-    if(command && !returned && !relayed && input.relay && input.relay.tick<=tick && tick<=frame.windup!.startTick+RELAY_DRAW){
-      relayed = true
-      const {angle,speed=RELAY_SPEED} = input.relay
-      command = {releaseTick:frame.windup!.startTick+RELAY_DRAW,velocity:{x:Math.sin(angle)*speed,y:0,z:Math.cos(angle)*speed}}
-      telegraph(base)
+    // A recorded call reserves the ball even when the house windup would finish first.
+    // Read speed at release so trials can run during the eight ticks of the arm swing.
+    if(command && !returned && input.relay){
+      const {tick:due,angle,speed=RELAY_SPEED} = input.relay
+      const earliest=frame.windup!.startTick+RELAY_DRAW
+      if(due<=earliest+(seed>1000?AIM_TICKS:0)){
+        const releaseTick=Math.max(earliest,due)
+        if(tick<(due<=earliest?due:releaseTick-RELAY_DRAW))return frame
+        command={releaseTick,velocity:{x:Math.sin(angle)*speed,y:0,z:Math.cos(angle)*speed}}
+        telegraph(base)
+      }
     }
     if(command && !returned && tick>=command.releaseTick){
       returned = true
@@ -689,9 +694,10 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
   /** Copy the field as it will be when the throw leaves, then roll one line at a time through it. Same bodies, same steps, same answer. */
   function scout():Scout|null{
     const {base,windup,arrivalTick} = frame
-    if(!base || !windup || !arrivalTick || returned || frame.tick!==windup.startTick) return null
+    if(!base || !windup || !arrivalTick || returned || frame.play) return null
     const up = frame.pins.flatMap((pin,i)=>pin.base===base && !pin.down ? [bodies[i].handle] : [])
-    const release = windup.startTick+RELAY_DRAW, latest = Math.min(arrivalTick-release,120)
+    const release = frame.tick+RELAY_DRAW, latest = Math.min(arrivalTick-release-1,120)
+    if(latest<=0) return null
     /** Take out of `standing` whatever has just gone past the angle that counts as down. */
     const fell = (on:R.World,standing:Set<number>)=>{
       for(const handle of standing){
@@ -739,7 +745,7 @@ export function createSimulation(seed:number, decisions:Decisions, opts:Options=
           fell(trial,standing)
           if(!hit) up = upright(trial,standing)
           if(i>=36 && i%6===0 && settled(trial,standing,thrown)) break
-          if(i%6===5) yield
+          if(i%3===2) yield
         }
         return earned ? standing.size : Math.max(1,standing.size)
       } finally { trial.free() }
